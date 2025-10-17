@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Input } from '../components/Input';
 import { Button } from '../components/Button';
 import { Link } from '../components/Link';
@@ -14,11 +15,8 @@ interface RegisterForm {
   telefono: string;
 }
 
-interface RegisterProps {
-  onGoToLogin: () => void;
-}
-
-export function Register({ onGoToLogin }: RegisterProps) {
+export function Register() {
+  const navigate = useNavigate();
   const [formData, setFormData] = useState<RegisterForm>({ 
     nombre: '', 
     apellido: '', 
@@ -253,14 +251,14 @@ export function Register({ onGoToLogin }: RegisterProps) {
               <span className="register-login-text">¿Ya tienes una cuenta? </span>
               <Link 
                 texto="Inicia sesión aquí" 
-                onClick={onGoToLogin}
+                onClick={() => navigate('/login')}
               />
             </div>
           </div>
 
           {/* Footer */}
           <p className="register-footer">
-            © 2025 Grupo Basari. Todos los derechos reservados.
+            © 2025 Grupo Basari de Ámericas. Todos los derechos reservados.
           </p>
         </div>
       </div>

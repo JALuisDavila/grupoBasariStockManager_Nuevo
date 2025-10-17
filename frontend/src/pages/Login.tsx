@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Input } from '../components/Input';
 import { Button } from '../components/Button';
 import { Link } from '../components/Link';
@@ -6,11 +7,8 @@ import { useValidation } from '../hooks/useValidation';
 import type { LoginForm } from '../types/auth';
 import '../styles/Login.css';
 
-interface LoginProps {
-  onGoToRegister: () => void;
-}
-
-export function Login({ onGoToRegister }: LoginProps) {
+export function Login() {
+  const navigate = useNavigate();
   const [formData, setFormData] = useState<LoginForm>({ email: '', password: '' });
   const [isLoading, setIsLoading] = useState(false);
 
@@ -41,6 +39,7 @@ export function Login({ onGoToRegister }: LoginProps) {
       console.log('Login:', formData);
       await new Promise(r => setTimeout(r, 1500));
       console.log('Login exitoso');
+      navigate('/dashboard');
     } finally {
       setIsLoading(false);
     }
@@ -144,7 +143,7 @@ export function Login({ onGoToRegister }: LoginProps) {
               <div className="login-forgot-password">
                 <Link 
                   texto="¿Olvidaste tu contraseña?" 
-                  onClick={() => console.log('Recuperar contraseña')}
+                  onClick={() => navigate('/forgot-password')}
                 />
               </div>
 
@@ -172,14 +171,14 @@ export function Login({ onGoToRegister }: LoginProps) {
               <span className="login-register-text">¿No tienes una cuenta? </span>
               <Link 
                 texto="Regístrate aquí" 
-                onClick={onGoToRegister}
+                onClick={() => navigate('/register')}
               />
             </div>
           </div>
 
           {/* Footer */}
           <p className="login-footer">
-            © 2025 Grupo Basari. Todos los derechos reservados.
+            © 2025 Grupo Basari de Ámericas. Todos los derechos reservados.
           </p>
         </div>
       </div>
