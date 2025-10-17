@@ -1,0 +1,92 @@
+/* ========================================
+   COMPONENTE INPUT - GRUPO BASARI
+   ======================================== */
+
+.input-basari-container {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Label */
+.input-basari-label {
+  display: block;
+  font-size: clamp(12px, 2.5vw, 14px);
+  font-weight: 600;
+  color: #374151;
+}
+
+.input-basari-required {
+  color: #EF4444;
+  margin-left: 4px;
+}
+
+/* Input wrapper */
+.input-basari-wrapper {
+  position: relative;
+}
+
+/* Input field */
+.input-basari-field {
+  width: 100%;
+  padding: clamp(10px, 2.5vw, 12px) clamp(14px, 3vw, 16px);
+  border: 2px solid #E5E7EB;
+  border-radius: clamp(10px, 2vw, 12px);
+  font-size: clamp(14px, 3vw, 16px);
+  color: #374151;
+  background-color: #FFFFFF;
+  transition: all 0.2s ease-in-out;
+  font-family: inherit;
+}
+
+/* Input placeholder */
+.input-basari-field::placeholder {
+  color: #9CA3AF;
+}
+
+/* Input hover (no disabled, no error) */
+.input-basari-field:not(:disabled):not(.input-error):hover {
+  border-color: #D1D5DB;
+}
+
+/* Input focus (no disabled, no error) */
+.input-basari-field:not(:disabled):not(.input-error):focus {
+  outline: none;
+  border-color: #0066FF;
+  box-shadow: 0 0 0 4px rgba(0, 102, 255, 0.1);
+}
+
+/* Input error state */
+.input-basari-field.input-error {
+  border-color: #F87171;
+  background-color: #FEF2F2;
+}
+
+.input-basari-field.input-error:focus {
+  outline: none;
+  border-color: #EF4444;
+  box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.1);
+}
+
+/* Input disabled state */
+.input-basari-field:disabled {
+  background-color: #F3F4F6;
+  border-color: #E5E7EB;
+  cursor: not-allowed;
+  color: #9CA3AF;
+}
+
+/* Error message */
+.input-basari-error {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: #EF4444;
+  font-size: clamp(12px, 2.5vw, 14px);
+  font-weight: 500;
+}
+
+.input-basari-error-icon {
+  color: #EF4444;
+}
+

@@ -1,0 +1,49 @@
+/* ========================================
+   COMPONENTE BUTTON - GRUPO BASARI
+   ======================================== */
+
+.btn-basari {
+  width: 100%;
+  padding: clamp(10px, 2.5vw, 12px) clamp(20px, 5vw, 24px);
+  border-radius: clamp(10px, 2vw, 12px);
+  font-weight: 600;
+  font-size: clamp(14px, 3vw, 16px);
+  color: #FFFFFF;
+  border: none;
+  cursor: pointer;
+  transition: all 0.2s ease-in-out;
+  font-family: inherit;
+}
+
+/* Estado normal */
+.btn-basari:not(:disabled) {
+  background: linear-gradient(135deg, #0066FF 0%, #0052CC 100%);
+  box-shadow: 0 2px 8px rgba(0, 102, 255, 0.2);
+}
+
+/* Estado hover */
+.btn-basari:not(:disabled):hover {
+  background: linear-gradient(135deg, #0052CC 0%, #003D99 100%);
+  box-shadow: 0 4px 16px rgba(0, 102, 255, 0.3);
+  transform: translateY(-1px);
+}
+
+/* Estado active */
+.btn-basari:not(:disabled):active {
+  transform: translateY(0);
+  box-shadow: 0 2px 8px rgba(0, 102, 255, 0.2);
+}
+
+/* Estado disabled */
+.btn-basari:disabled {
+  background: #9CA3AF;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+/* Estado focus */
+.btn-basari:focus {
+  outline: none;
+  box-shadow: 0 0 0 4px rgba(0, 102, 255, 0.2);
+}
+

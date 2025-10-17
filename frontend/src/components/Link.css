@@ -1,0 +1,25 @@
+/* ========================================
+   COMPONENTE LINK - GRUPO BASARI
+   ======================================== */
+
+.link-basari {
+  color: #0066FF;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s ease-in-out;
+  text-decoration: none;
+  display: inline;
+}
+
+/* Estado hover */
+.link-basari:hover {
+  color: #0052CC;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* Estado active */
+.link-basari:active {
+  color: #003D99;
+}
+

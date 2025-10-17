@@ -1,0 +1,188 @@
+import React, { useState } from 'react';
+import { Input } from '../components/Input';
+import { Button } from '../components/Button';
+import { Link } from '../components/Link';
+import { useValidation } from '../hooks/useValidation';
+import type { LoginForm } from '../types/auth';
+import '../styles/Login.css';
+
+interface LoginProps {
+  onGoToRegister: () => void;
+}
+
+export function Login({ onGoToRegister }: LoginProps) {
+  const [formData, setFormData] = useState<LoginForm>({ email: '', password: '' });
+  const [isLoading, setIsLoading] = useState(false);
+
+  const { errors, validateForm, clearFieldError } = useValidation();
+
+  const validationRules = {
+    email: {
+      required: true,
+      pattern: /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+    },
+    password: {
+      required: true,
+      minLength: 6
+    }
+  };
+
+  const handleInputChange = (field: keyof LoginForm) => (value: string) => {
+    setFormData(prev => ({ ...prev, [field]: value }));
+    clearFieldError(field);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!validateForm(formData, validationRules)) return;
+
+    setIsLoading(true);
+    try {
+      console.log('Login:', formData);
+      await new Promise(r => setTimeout(r, 1500));
+      console.log('Login exitoso');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  return (
+    <div className="login-container">
+      {/* Panel lateral izquierdo con branding */}
+      <div className="login-brand-panel">
+        {/* Elementos decorativos de fondo */}
+        <div className="brand-decoration">
+          <div className="brand-decoration-circle-1"></div>
+          <div className="brand-decoration-circle-2"></div>
+        </div>
+        
+        {/* Contenido del panel */}
+        <div className="brand-content">
+          {/* Logo/Icono */}
+          <div className="brand-logo">
+            <img 
+              src="/src/assets/grupo_basari_logo.jpeg" 
+              alt="Grupo Basari Logo" 
+              className="brand-logo-img"
+            />
+          </div>
+          
+          <h1 className="brand-title">
+            Grupo Basari
+          </h1>
+          
+          <p className="brand-subtitle">
+            Sistema de Gestión de Inventario
+          </p>
+          
+          <div className="brand-features">
+            <div className="brand-feature-item">
+              <div className="brand-feature-bullet"></div>
+              <span>Control total de tu inventario</span>
+            </div>
+            <div className="brand-feature-item">
+              <div className="brand-feature-bullet"></div>
+              <span>Gestión eficiente y moderna</span>
+            </div>
+            <div className="brand-feature-item">
+              <div className="brand-feature-bullet"></div>
+              <span>Acceso seguro y confiable</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Panel derecho con formulario */}
+      <div className="login-form-panel">
+        <div className="login-form-wrapper">
+          {/* Logo móvil */}
+          <div className="login-mobile-logo">
+            <div className="mobile-logo-icon">
+              <img 
+                src="/src/assets/grupo_basari_logo.jpeg" 
+                alt="Grupo Basari Logo" 
+                className="mobile-logo-img"
+              />
+            </div>
+            <h2 className="mobile-brand-title">Grupo Basari</h2>
+          </div>
+
+          {/* Tarjeta del formulario */}
+          <div className="login-card">
+            {/* Encabezado */}
+            <div className="login-header">
+              <h2 className="login-title">
+                Bienvenido
+              </h2>
+              <p className="login-description">
+                Ingresa tus credenciales para acceder
+              </p>
+            </div>
+
+            {/* Formulario */}
+            <form onSubmit={handleSubmit} className="login-form">
+              <Input
+                label="Correo Electrónico"
+                type="email"
+                value={formData.email}
+                onChange={handleInputChange('email')}
+                placeholder="correo@ejemplo.com"
+                error={errors.email}
+                required
+              />
+
+              <Input
+                label="Contraseña"
+                type="password"
+                value={formData.password}
+                onChange={handleInputChange('password')}
+                placeholder="Ingresa tu contraseña"
+                error={errors.password}
+                required
+              />
+
+              <div className="login-forgot-password">
+                <Link 
+                  texto="¿Olvidaste tu contraseña?" 
+                  onClick={() => console.log('Recuperar contraseña')}
+                />
+              </div>
+
+              <div className="login-submit-button">
+                <Button
+                  type="submit"
+                  texto={isLoading ? 'Iniciando sesión...' : 'Iniciar Sesión'}
+                  disabled={isLoading}
+                />
+              </div>
+            </form>
+
+            {/* Separador */}
+            <div className="login-divider">
+              <div className="login-divider-line">
+                <div className="login-divider-border"></div>
+              </div>
+              <div className="login-divider-content">
+                <span className="login-divider-text">o</span>
+              </div>
+            </div>
+
+            {/* Registro */}
+            <div className="login-register-section">
+              <span className="login-register-text">¿No tienes una cuenta? </span>
+              <Link 
+                texto="Regístrate aquí" 
+                onClick={onGoToRegister}
+              />
+            </div>
+          </div>
+
+          {/* Footer */}
+          <p className="login-footer">
+            © 2025 Grupo Basari. Todos los derechos reservados.
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
