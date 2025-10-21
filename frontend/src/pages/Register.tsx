@@ -1,78 +1,53 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Input } from '../components/Input';
-import { Button } from '../components/Button';
+import { useSignIn } from '@clerk/clerk-react';
 import { Link } from '../components/Link';
-import { useValidation } from '../hooks/useValidation';
+import { useAuth } from '../hooks/useAuth';
+import { registerUser } from '../api/auth.api';
 import '../styles/Register.css';
-
-interface RegisterForm {
-  nombre: string;
-  apellido: string;
-  email: string;
-  password: string;
-  confirmPassword: string;
-  telefono: string;
-}
 
 export function Register() {
   const navigate = useNavigate();
-  const [formData, setFormData] = useState<RegisterForm>({ 
-    nombre: '', 
-    apellido: '', 
-    email: '', 
-    password: '', 
-    confirmPassword: '',
-    telefono: ''
-  });
+  const { signIn } = useSignIn();
+  const { setUser } = useAuth();
   const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState<string>('');
 
-  const { errors, validateForm, clearFieldError } = useValidation();
-
-  const validationRules = {
-    nombre: {
-      required: true,
-      minLength: 2
-    },
-    apellido: {
-      required: true,
-      minLength: 2
-    },
-    email: {
-      required: true,
-      pattern: /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-    },
-    password: {
-      required: true,
-      minLength: 8
-    },
-    confirmPassword: {
-      required: true,
-      minLength: 8
-    },
-    telefono: {
-      required: false,
-      pattern: /^[\d\s\-\+\(\)]+$/
-    }
-  };
-
-  const handleInputChange = (field: keyof RegisterForm) => (value: string) => {
-    setFormData(prev => ({ ...prev, [field]: value }));
-    clearFieldError(field);
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!validateForm(formData, validationRules)) return;
+  /**
+   * Manejar autenticación OAuth2
+   */
+  const handleOAuthSignIn = async (provider: 'oauth_google' | 'oauth_microsoft') => {
+    if (!signIn) return;
 
     setIsLoading(true);
+    setError('');
+
     try {
-      console.log('Registro:', formData);
-      await new Promise(r => setTimeout(r, 1500));
-      console.log('Registro exitoso');
-    } finally {
+      // 1. Autenticar con Clerk OAuth2
+      const result = await signIn.authenticateWithRedirect({
+        strategy: provider,
+        redirectUrl: '/sso-callback',
+        redirectUrlComplete: '/register-complete',
+      });
+
+    } catch (err: any) {
+      setError(err.message || 'Error al iniciar sesión');
       setIsLoading(false);
     }
+  };
+
+  /**
+   * Manejar registro con Google
+   */
+  const handleGoogleSignIn = () => {
+    handleOAuthSignIn('oauth_google');
+  };
+
+  /**
+   * Manejar registro con Microsoft
+   */
+  const handleMicrosoftSignIn = () => {
+    handleOAuthSignIn('oauth_microsoft');
   };
 
   return (
@@ -144,104 +119,44 @@ export function Register() {
                 Crear Cuenta
               </h2>
               <p className="register-description">
-                Completa tus datos para comenzar
+                Usa tu cuenta de Google o Microsoft para continuar
               </p>
             </div>
 
-            {/* Formulario */}
-            <form onSubmit={handleSubmit} className="register-form">
-              {/* Nombre y Apellido en una fila */}
-              <div className="register-form-row">
-                <Input
-                  label="Nombre"
-                  type="text"
-                  value={formData.nombre}
-                  onChange={handleInputChange('nombre')}
-                  placeholder="Tu nombre"
-                  error={errors.nombre}
-                  required
-                />
-                <Input
-                  label="Apellido"
-                  type="text"
-                  value={formData.apellido}
-                  onChange={handleInputChange('apellido')}
-                  placeholder="Tu apellido"
-                  error={errors.apellido}
-                  required
-                />
+            {/* Mensaje de error */}
+            {error && (
+              <div style={{ 
+                padding: '12px', 
+                marginBottom: '20px', 
+                backgroundColor: '#fee', 
+                border: '1px solid #fcc',
+                borderRadius: '8px',
+                color: '#c33'
+              }}>
+                {error}
               </div>
-
-              <Input
-                label="Correo Electrónico"
-                type="email"
-                value={formData.email}
-                onChange={handleInputChange('email')}
-                placeholder="correo@ejemplo.com"
-                error={errors.email}
-                required
-              />
-
-              {/* Contraseñas en una fila */}
-              <div className="register-form-row">
-                <Input
-                  label="Contraseña"
-                  type="password"
-                  value={formData.password}
-                  onChange={handleInputChange('password')}
-                  placeholder="Mínimo 8 caracteres"
-                  error={errors.password}
-                  required
-                />
-                <Input
-                  label="Confirmar Contraseña"
-                  type="password"
-                  value={formData.confirmPassword}
-                  onChange={handleInputChange('confirmPassword')}
-                  placeholder="Repite tu contraseña"
-                  error={errors.confirmPassword}
-                  required
-                />
-              </div>
-
-              <Input
-                label="Teléfono (Opcional)"
-                type="text"
-                value={formData.telefono}
-                onChange={handleInputChange('telefono')}
-                placeholder="+52 55 1234 5678"
-                error={errors.telefono}
-              />
-
-              <div className="register-submit-button">
-                <Button
-                  type="submit"
-                  texto={isLoading ? 'Creando cuenta...' : 'Crear Cuenta'}
-                  disabled={isLoading}
-                />
-              </div>
-            </form>
-
-            {/* Separador */}
-            <div className="register-divider">
-              <div className="register-divider-line">
-                <div className="register-divider-border"></div>
-              </div>
-              <div className="register-divider-content">
-                <span className="register-divider-text">o regístrate con</span>
-              </div>
-            </div>
+            )}
 
             {/* Botones de autenticación externa */}
             <div className="register-external-auth">
               <div className="register-auth-buttons">
-                <button type="button" className="register-auth-btn register-google-btn">
+                <button 
+                  type="button" 
+                  className="register-auth-btn register-google-btn"
+                  onClick={handleGoogleSignIn}
+                  disabled={isLoading}
+                >
                   <span className="register-auth-icon">🔍</span>
-                  <span>Google</span>
+                  <span>{isLoading ? 'Conectando...' : 'Continuar con Google'}</span>
                 </button>
-                <button type="button" className="register-auth-btn register-microsoft-btn">
+                <button 
+                  type="button" 
+                  className="register-auth-btn register-microsoft-btn"
+                  onClick={handleMicrosoftSignIn}
+                  disabled={isLoading}
+                >
                   <span className="register-auth-icon">🏢</span>
-                  <span>Microsoft</span>
+                  <span>{isLoading ? 'Conectando...' : 'Continuar con Microsoft'}</span>
                 </button>
               </div>
             </div>

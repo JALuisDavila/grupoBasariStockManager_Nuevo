@@ -1,22 +1,36 @@
 import './Button.css';
+import type { ReactNode } from 'react';
 
-interface ButtonProps {
-    texto: string;
+export interface ButtonProps {
+    texto?: string;
+    children?: ReactNode;
     onClick?: () => void;
     disabled?: boolean;
     type?: 'button' | 'submit' | 'reset';
+    variant?: 'primary' | 'secondary' | 'danger';
     className?: string;
 }
 
-export function Button({ texto, onClick, disabled = false, type = 'button', className = '' }: ButtonProps) {
+export function Button({ 
+  texto, 
+  children, 
+  onClick, 
+  disabled = false, 
+  type = 'button', 
+  variant = 'primary',
+  className = '' 
+}: ButtonProps) {
+  const variantClass = variant === 'secondary' ? 'btn-basari-secondary' : 
+                      variant === 'danger' ? 'btn-basari-danger' : '';
+  
   return (
     <button
       type={type}
       onClick={onClick}
       disabled={disabled}
-      className={`btn-basari ${className}`}
+      className={`btn-basari ${variantClass} ${className}`}
     >
-      {texto}
+      {children || texto}
     </button>
   );
 }

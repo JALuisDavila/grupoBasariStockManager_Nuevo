@@ -22,6 +22,8 @@
   --blue-light: #E0EFFF;
   --blue-lighter: #F0F7FF;
   --background-light: #FFFFFF;
+  --error-red: #DC2626;
+  --error-bg: #FEE2E2;
 }
 
 /* Contenedor principal */
@@ -275,6 +277,29 @@
   display: flex;
   flex-direction: column;
   gap: 20px;
+}
+
+/* Mensaje de error */
+.login-error-message {
+  background-color: var(--error-bg);
+  color: var(--error-red);
+  padding: 12px 16px;
+  border-radius: 8px;
+  border-left: 4px solid var(--error-red);
+  font-size: 14px;
+  font-weight: 500;
+  animation: slideDown 0.3s ease-out;
+}
+
+@keyframes slideDown {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 /* Link de recuperación */

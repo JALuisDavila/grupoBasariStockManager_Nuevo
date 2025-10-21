@@ -1,0 +1,452 @@
+import { Request, Response } from 'express';
+import {
+  getStockGeneral,
+  getStockPorUbicacion,
+  getStockPorCaja,
+  getStockSuelto,
+  ajustarStock,
+  getAllUbicaciones,
+  createUbicacion,
+  updateUbicacion,
+  deleteUbicacion,
+  getAllCajas,
+  createCaja,
+  updateCaja,
+  deleteCaja
+} from '../services/inventory.service.js';
+
+// ==========================================
+// VISTAS DE STOCK
+// ==========================================
+
+/**
+ * Obtener stock general (consolidado por producto)
+ */
+export async function getStockGeneralController(req: Request, res: Response): Promise<void> {
+  try {
+    const stock = await getStockGeneral();
+    
+    res.status(200).json({
+      success: true,
+      data: stock
+    });
+  } catch (error) {
+    console.error('Error al obtener stock general:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Error al obtener stock general',
+      error: error instanceof Error ? error.message : 'Error desconocido'
+    });
+  }
+}
+
+/**
+ * Obtener stock por ubicación
+ */
+export async function getStockPorUbicacionController(req: Request, res: Response): Promise<void> {
+  try {
+    const stock = await getStockPorUbicacion();
+    
+    res.status(200).json({
+      success: true,
+      data: stock
+    });
+  } catch (error) {
+    console.error('Error al obtener stock por ubicación:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Error al obtener stock por ubicación',
+      error: error instanceof Error ? error.message : 'Error desconocido'
+    });
+  }
+}
+
+/**
+ * Obtener stock por caja
+ */
+export async function getStockPorCajaController(req: Request, res: Response): Promise<void> {
+  try {
+    const stock = await getStockPorCaja();
+    
+    res.status(200).json({
+      success: true,
+      data: stock
+    });
+  } catch (error) {
+    console.error('Error al obtener stock por caja:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Error al obtener stock por caja',
+      error: error instanceof Error ? error.message : 'Error desconocido'
+    });
+  }
+}
+
+/**
+ * Obtener stock suelto (sin caja)
+ */
+export async function getStockSueltoController(req: Request, res: Response): Promise<void> {
+  try {
+    const stock = await getStockSuelto();
+    
+    res.status(200).json({
+      success: true,
+      data: stock
+    });
+  } catch (error) {
+    console.error('Error al obtener stock suelto:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Error al obtener stock suelto',
+      error: error instanceof Error ? error.message : 'Error desconocido'
+    });
+  }
+}
+
+// ==========================================
+// AJUSTE DE STOCK
+// ==========================================
+
+/**
+ * Ajustar stock (entrada, salida o ajuste manual)
+ */
+export async function ajustarStockController(req: Request, res: Response): Promise<void> {
+  try {
+    const {
+      id_producto,
+      id_ubicacion,
+      id_caja,
+      tipo_movimiento,
+      cantidad,
+      tipo_stock,
+      motivo
+    } = req.body;
+
+    // Validaciones
+    if (!id_producto || !id_ubicacion) {
+      res.status(400).json({
+        success: false,
+        message: 'id_producto e id_ubicacion son requeridos'
+      });
+      return;
+    }
+
+    if (!tipo_movimiento || !['entrada', 'salida', 'ajuste'].includes(tipo_movimiento)) {
+      res.status(400).json({
+        success: false,
+        message: 'tipo_movimiento debe ser "entrada", "salida" o "ajuste"'
+      });
+      return;
+    }
+
+    if (!cantidad || cantidad <= 0) {
+      res.status(400).json({
+        success: false,
+        message: 'La cantidad debe ser mayor a 0'
+      });
+      return;
+    }
+
+    if (!motivo || motivo.trim() === '') {
+      res.status(400).json({
+        success: false,
+        message: 'El motivo es requerido'
+      });
+      return;
+    }
+
+    const stock = await ajustarStock({
+      id_producto: Number(id_producto),
+      id_ubicacion: Number(id_ubicacion),
+      id_caja: id_caja ? Number(id_caja) : null,
+      tipo_movimiento,
+      cantidad: Number(cantidad),
+      tipo_stock: tipo_stock || 'general',
+      motivo
+    });
+
+    res.status(200).json({
+      success: true,
+      data: stock,
+      message: `Stock ajustado exitosamente (${tipo_movimiento})`
+    });
+  } catch (error) {
+    console.error('Error al ajustar stock:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Error al ajustar stock',
+      error: error instanceof Error ? error.message : 'Error desconocido'
+    });
+  }
+}
+
+// ==========================================
+// GESTIÓN DE UBICACIONES
+// ==========================================
+
+/**
+ * Obtener todas las ubicaciones
+ */
+export async function getAllUbicacionesController(req: Request, res: Response): Promise<void> {
+  try {
+    const ubicaciones = await getAllUbicaciones();
+    
+    res.status(200).json({
+      success: true,
+      data: ubicaciones
+    });
+  } catch (error) {
+    console.error('Error al obtener ubicaciones:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Error al obtener ubicaciones',
+      error: error instanceof Error ? error.message : 'Error desconocido'
+    });
+  }
+}
+
+/**
+ * Crear nueva ubicación
+ */
+export async function createUbicacionController(req: Request, res: Response): Promise<void> {
+  try {
+    const { nombre, descripcion, tipo, activa } = req.body;
+
+    if (!nombre || nombre.trim() === '') {
+      res.status(400).json({
+        success: false,
+        message: 'El nombre es requerido'
+      });
+      return;
+    }
+
+    const ubicacion = await createUbicacion({
+      nombre: nombre.trim(),
+      descripcion: descripcion || null,
+      tipo: tipo || 'bodega',
+      activa: activa !== undefined ? activa : true
+    });
+
+    res.status(201).json({
+      success: true,
+      data: ubicacion,
+      message: 'Ubicación creada exitosamente'
+    });
+  } catch (error) {
+    console.error('Error al crear ubicación:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Error al crear ubicación',
+      error: error instanceof Error ? error.message : 'Error desconocido'
+    });
+  }
+}
+
+/**
+ * Actualizar ubicación
+ */
+export async function updateUbicacionController(req: Request, res: Response): Promise<void> {
+  try {
+    const id = parseInt(req.params.id);
+    
+    if (isNaN(id)) {
+      res.status(400).json({
+        success: false,
+        message: 'ID inválido'
+      });
+      return;
+    }
+
+    const { nombre, descripcion, tipo, activa } = req.body;
+
+    const ubicacion = await updateUbicacion(id, {
+      nombre,
+      descripcion,
+      tipo,
+      activa
+    });
+
+    res.status(200).json({
+      success: true,
+      data: ubicacion,
+      message: 'Ubicación actualizada exitosamente'
+    });
+  } catch (error) {
+    console.error('Error al actualizar ubicación:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Error al actualizar ubicación',
+      error: error instanceof Error ? error.message : 'Error desconocido'
+    });
+  }
+}
+
+/**
+ * Eliminar ubicación
+ */
+export async function deleteUbicacionController(req: Request, res: Response): Promise<void> {
+  try {
+    const id = parseInt(req.params.id);
+    
+    if (isNaN(id)) {
+      res.status(400).json({
+        success: false,
+        message: 'ID inválido'
+      });
+      return;
+    }
+
+    await deleteUbicacion(id);
+
+    res.status(200).json({
+      success: true,
+      message: 'Ubicación eliminada exitosamente'
+    });
+  } catch (error) {
+    console.error('Error al eliminar ubicación:', error);
+    res.status(500).json({
+      success: false,
+      message: error instanceof Error ? error.message : 'Error al eliminar ubicación',
+      error: error instanceof Error ? error.message : 'Error desconocido'
+    });
+  }
+}
+
+// ==========================================
+// GESTIÓN DE CAJAS
+// ==========================================
+
+/**
+ * Obtener todas las cajas
+ */
+export async function getAllCajasController(req: Request, res: Response): Promise<void> {
+  try {
+    const cajas = await getAllCajas();
+    
+    res.status(200).json({
+      success: true,
+      data: cajas
+    });
+  } catch (error) {
+    console.error('Error al obtener cajas:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Error al obtener cajas',
+      error: error instanceof Error ? error.message : 'Error desconocido'
+    });
+  }
+}
+
+/**
+ * Crear nueva caja
+ */
+export async function createCajaController(req: Request, res: Response): Promise<void> {
+  try {
+    const { codigo_caja, id_ubicacion, estatus } = req.body;
+
+    if (!codigo_caja || codigo_caja.trim() === '') {
+      res.status(400).json({
+        success: false,
+        message: 'El código de caja es requerido'
+      });
+      return;
+    }
+
+    if (!id_ubicacion) {
+      res.status(400).json({
+        success: false,
+        message: 'La ubicación es requerida'
+      });
+      return;
+    }
+
+    const caja = await createCaja({
+      codigo_caja: codigo_caja.trim(),
+      id_ubicacion: Number(id_ubicacion),
+      estatus: estatus || 'activa'
+    });
+
+    res.status(201).json({
+      success: true,
+      data: caja,
+      message: 'Caja creada exitosamente'
+    });
+  } catch (error) {
+    console.error('Error al crear caja:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Error al crear caja',
+      error: error instanceof Error ? error.message : 'Error desconocido'
+    });
+  }
+}
+
+/**
+ * Actualizar caja
+ */
+export async function updateCajaController(req: Request, res: Response): Promise<void> {
+  try {
+    const id = parseInt(req.params.id);
+    
+    if (isNaN(id)) {
+      res.status(400).json({
+        success: false,
+        message: 'ID inválido'
+      });
+      return;
+    }
+
+    const { codigo_caja, id_ubicacion, estatus } = req.body;
+
+    const caja = await updateCaja(id, {
+      codigo_caja,
+      id_ubicacion: id_ubicacion ? Number(id_ubicacion) : undefined,
+      estatus
+    });
+
+    res.status(200).json({
+      success: true,
+      data: caja,
+      message: 'Caja actualizada exitosamente'
+    });
+  } catch (error) {
+    console.error('Error al actualizar caja:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Error al actualizar caja',
+      error: error instanceof Error ? error.message : 'Error desconocido'
+    });
+  }
+}
+
+/**
+ * Eliminar caja
+ */
+export async function deleteCajaController(req: Request, res: Response): Promise<void> {
+  try {
+    const id = parseInt(req.params.id);
+    
+    if (isNaN(id)) {
+      res.status(400).json({
+        success: false,
+        message: 'ID inválido'
+      });
+      return;
+    }
+
+    await deleteCaja(id);
+
+    res.status(200).json({
+      success: true,
+      message: 'Caja eliminada exitosamente'
+    });
+  } catch (error) {
+    console.error('Error al eliminar caja:', error);
+    res.status(500).json({
+      success: false,
+      message: error instanceof Error ? error.message : 'Error al eliminar caja',
+      error: error instanceof Error ? error.message : 'Error desconocido'
+    });
+  }
+}
+

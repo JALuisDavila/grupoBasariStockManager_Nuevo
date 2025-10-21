@@ -4,13 +4,17 @@ import { Input } from '../components/Input';
 import { Button } from '../components/Button';
 import { Link } from '../components/Link';
 import { useValidation } from '../hooks/useValidation';
+import { useAuth } from '../hooks/useAuth';
+import { loginUser } from '../api/auth.api';
 import type { LoginForm } from '../types/auth';
 import '../styles/Login.css';
 
 export function Login() {
   const navigate = useNavigate();
+  const { setAuthenticatedUser } = useAuth();
   const [formData, setFormData] = useState<LoginForm>({ email: '', password: '' });
   const [isLoading, setIsLoading] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string>('');
 
   const { errors, validateForm, clearFieldError } = useValidation();
 
@@ -28,6 +32,7 @@ export function Login() {
   const handleInputChange = (field: keyof LoginForm) => (value: string) => {
     setFormData(prev => ({ ...prev, [field]: value }));
     clearFieldError(field);
+    setErrorMessage('');
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -35,11 +40,35 @@ export function Login() {
     if (!validateForm(formData, validationRules)) return;
 
     setIsLoading(true);
+    setErrorMessage('');
+
     try {
-      console.log('Login:', formData);
-      await new Promise(r => setTimeout(r, 1500));
-      console.log('Login exitoso');
-      navigate('/dashboard');
+      const result = await loginUser(formData.email, formData.password);
+
+      if (result.success && result.data) {
+        const usuario = result.data.usuario;
+        
+        setAuthenticatedUser({
+          id: usuario.id,
+          email: usuario.email,
+          nombre_completo: usuario.nombre_completo,
+          rol: usuario.rol,
+          pais: usuario.pais,
+          estado_sesion: usuario.estado_sesion,
+        });
+
+        // Siempre redirigir al dashboard; el acceso al panel admin será manual
+        navigate('/dashboard');
+      } else {
+        setErrorMessage(result.message || 'Error al iniciar sesión');
+      }
+
+    } catch (error: any) {
+      setErrorMessage(
+        error?.response?.data?.message || 
+        error?.message || 
+        'Error de conexión. Por favor, intenta de nuevo.'
+      );
     } finally {
       setIsLoading(false);
     }
@@ -120,6 +149,12 @@ export function Login() {
 
             {/* Formulario */}
             <form onSubmit={handleSubmit} className="login-form">
+              {errorMessage && (
+                <div className="login-error-message">
+                  {errorMessage}
+                </div>
+              )}
+
               <Input
                 label="Correo Electrónico"
                 type="email"

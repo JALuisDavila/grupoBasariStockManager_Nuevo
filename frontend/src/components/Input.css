@@ -39,6 +39,11 @@
   font-family: inherit;
 }
 
+/* Input con icono (password) */
+.input-basari-field.input-with-icon {
+  padding-right: clamp(32px, 7vw, 36px);
+}
+
 /* Input placeholder */
 .input-basari-field::placeholder {
   color: #9CA3AF;
@@ -88,5 +93,64 @@
 
 .input-basari-error-icon {
   color: #EF4444;
+}
+
+/* ========================================
+   PASSWORD TOGGLE BUTTON
+   ======================================== */
+
+.input-password-toggle {
+  position: absolute;
+  right: clamp(8px, 2vw, 10px);
+  top: 50%;
+  transform: translateY(-50%);
+  background: none;
+  border: none;
+  padding: 4px;
+  cursor: pointer;
+  color: #6B7280;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s ease-in-out;
+  border-radius: 4px;
+  z-index: 1;
+}
+
+.input-password-toggle:hover {
+  color: #0066FF;
+  background-color: rgba(0, 102, 255, 0.08);
+}
+
+.input-password-toggle:active {
+  transform: translateY(-50%) scale(0.95);
+}
+
+.input-password-toggle:focus {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(0, 102, 255, 0.2);
+}
+
+.input-eye-icon {
+  width: clamp(16px, 3.5vw, 18px);
+  height: clamp(16px, 3.5vw, 18px);
+  stroke-width: 2.5;
+}
+
+/* Animación suave al cambiar entre iconos */
+.input-password-toggle svg {
+  transition: opacity 0.15s ease-in-out;
+}
+
+/* Responsive - ajustar tamaño en móviles */
+@media (max-width: 640px) {
+  .input-password-toggle {
+    padding: 8px;
+  }
+  
+  .input-eye-icon {
+    width: 20px;
+    height: 20px;
+  }
 }
 

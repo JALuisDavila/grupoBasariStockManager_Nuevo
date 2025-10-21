@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
+import { useAuth } from '../hooks/useAuth';
 import './Sidebar.css';
 
 interface SidebarProps {
@@ -13,26 +14,40 @@ interface NavItem {
   icon: string;
   path: string;
   badge?: number;
+  adminOnly?: boolean;
 }
 
 const navItems: NavItem[] = [
   { id: 'dashboard', label: 'Dashboard', icon: '📊', path: '/dashboard' },
-  { id: 'productos', label: 'Productos', icon: '📦', path: '/productos' },
-  { id: 'categorias', label: 'Categorías', icon: '🏷️', path: '/categorias' },
-  { id: 'inventario', label: 'Inventario', icon: '📋', path: '/inventario' },
+  { id: 'productos', label: 'Productos', icon: '📦', path: '/dashboard/products' },
+  { id: 'categorias', label: 'Categorías', icon: '🏷️', path: '/dashboard/categories' },
+  { id: 'proveedores', label: 'Proveedores', icon: '🏢', path: '/dashboard/suppliers' },
+  { id: 'inventario', label: 'Inventario', icon: '📋', path: '/dashboard/inventory' },
+  { id: 'movimientos', label: 'Movimientos', icon: '🔄', path: '/dashboard/movements' },
   { id: 'reportes', label: 'Reportes', icon: '📈', path: '/reportes' },
-  { id: 'usuarios', label: 'Usuarios', icon: '👥', path: '/usuarios' },
+  { id: 'usuarios', label: 'Usuarios', icon: '👥', path: '/admin', adminOnly: true },
   { id: 'configuracion', label: 'Configuración', icon: '⚙️', path: '/configuracion' }
 ];
 
 export function Sidebar({ isOpen, onClose }: SidebarProps) {
   const navigate = useNavigate();
   const location = useLocation();
+  const { authenticatedUser } = useAuth();
 
   const handleNavClick = (path: string) => {
     navigate(path);
     onClose();
   };
+
+  // Filtrar elementos de navegación según el rol del usuario
+  const filteredNavItems = navItems.filter(item => {
+    if (item.adminOnly) {
+      // Verificar si el usuario es admin (ignorando mayúsculas/minúsculas y espacios)
+      const userRole = authenticatedUser?.rol?.toLowerCase().trim();
+      return userRole === 'admin' || userRole === 'administrador';
+    }
+    return true;
+  });
 
   return (
     <>
@@ -65,7 +80,7 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
           {/* Lista de navegación */}
           <nav className="sidebar-nav">
             <ul className="sidebar-nav-list">
-              {navItems.map((item) => (
+              {filteredNavItems.map((item) => (
                 <li key={item.id} className="sidebar-nav-item">
                   <button
                     className={`sidebar-nav-link ${

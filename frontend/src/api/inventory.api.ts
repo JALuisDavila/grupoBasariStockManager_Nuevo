@@ -1,0 +1,197 @@
+import { apiClient } from './client';
+
+// ==========================================
+// INTERFACES
+// ==========================================
+
+export interface InventoryItem {
+  id_producto: number;
+  sku: string;
+  descripcion: string;
+  stock_total: number;
+  ubicaciones: number;
+  cajas_usadas: number;
+  marca?: string;
+  categoria?: string;
+  ultimo_movimiento?: string;
+}
+
+export interface StockByLocation {
+  id_ubicacion: number;
+  ubicacion: string;
+  id_producto: number;
+  sku: string;
+  descripcion: string;
+  cantidad_en_ubicacion: number;
+  num_cajas: number;
+  tipo: string;
+}
+
+export interface StockByBox {
+  id_caja: number;
+  codigo_caja: string;
+  ubicacion: string;
+  id_producto: number;
+  sku: string;
+  descripcion: string;
+  cantidad: number;
+  tipo: string;
+  estatus: string;
+}
+
+export interface StockLoose {
+  id_ubicacion: number;
+  ubicacion: string;
+  id_producto: number;
+  sku: string;
+  descripcion: string;
+  cantidad: number;
+  tipo: string;
+}
+
+export interface Ubicacion {
+  id_ubicacion: number;
+  nombre: string;
+  descripcion: string | null;
+  tipo: 'bodega' | 'estanteria' | 'otro';
+  activa: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Caja {
+  id_caja: number;
+  codigo_caja: string;
+  id_ubicacion: number;
+  estatus: 'activa' | 'cerrada' | 'inactiva';
+  created_at: string;
+  updated_at: string;
+}
+
+// Respuestas de la API
+export interface InventoryResponse {
+  success: boolean;
+  data: InventoryItem[];
+  message?: string;
+}
+
+export interface StockByLocationResponse {
+  success: boolean;
+  data: StockByLocation[];
+  message?: string;
+}
+
+export interface StockByBoxResponse {
+  success: boolean;
+  data: StockByBox[];
+  message?: string;
+}
+
+export interface StockLooseResponse {
+  success: boolean;
+  data: StockLoose[];
+  message?: string;
+}
+
+export interface UbicacionesResponse {
+  success: boolean;
+  data: Ubicacion[];
+  message?: string;
+}
+
+export interface CajasResponse {
+  success: boolean;
+  data: Caja[];
+  message?: string;
+}
+
+// ==========================================
+// VISTAS DE STOCK
+// ==========================================
+
+/**
+ * Obtener stock general (consolidado por producto)
+ */
+export async function getStockGeneral(): Promise<InventoryResponse> {
+  try {
+    const response = await apiClient.get('/inventory/stock/general');
+    return response as unknown as InventoryResponse;
+  } catch (error: any) {
+    console.error('Error al obtener stock general:', error);
+    throw error;
+  }
+}
+
+/**
+ * Obtener stock por ubicación
+ */
+export async function getStockPorUbicacion(): Promise<StockByLocationResponse> {
+  try {
+    const response = await apiClient.get('/inventory/stock/by-location');
+    return response as unknown as StockByLocationResponse;
+  } catch (error: any) {
+    console.error('Error al obtener stock por ubicación:', error);
+    throw error;
+  }
+}
+
+/**
+ * Obtener stock por caja
+ */
+export async function getStockPorCaja(): Promise<StockByBoxResponse> {
+  try {
+    const response = await apiClient.get('/inventory/stock/by-box');
+    return response as unknown as StockByBoxResponse;
+  } catch (error: any) {
+    console.error('Error al obtener stock por caja:', error);
+    throw error;
+  }
+}
+
+/**
+ * Obtener stock suelto (sin caja)
+ */
+export async function getStockSuelto(): Promise<StockLooseResponse> {
+  try {
+    const response = await apiClient.get('/inventory/stock/loose');
+    return response as unknown as StockLooseResponse;
+  } catch (error: any) {
+    console.error('Error al obtener stock suelto:', error);
+    throw error;
+  }
+}
+
+// ==========================================
+// UBICACIONES
+// ==========================================
+
+/**
+ * Obtener todas las ubicaciones
+ */
+export async function getAllUbicaciones(): Promise<UbicacionesResponse> {
+  try {
+    const response = await apiClient.get('/inventory/locations');
+    return response as unknown as UbicacionesResponse;
+  } catch (error: any) {
+    console.error('Error al obtener ubicaciones:', error);
+    throw error;
+  }
+}
+
+// ==========================================
+// CAJAS
+// ==========================================
+
+/**
+ * Obtener todas las cajas
+ */
+export async function getAllCajas(): Promise<CajasResponse> {
+  try {
+    const response = await apiClient.get('/inventory/boxes');
+    return response as unknown as CajasResponse;
+  } catch (error: any) {
+    console.error('Error al obtener cajas:', error);
+    throw error;
+  }
+}
+

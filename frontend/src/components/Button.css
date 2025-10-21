@@ -47,3 +47,43 @@
   box-shadow: 0 0 0 4px rgba(0, 102, 255, 0.2);
 }
 
+/* ========================================
+   VARIANTE SECUNDARIA
+   ======================================== */
+
+.btn-basari-secondary:not(:disabled) {
+  background: linear-gradient(135deg, #6B7280 0%, #4B5563 100%);
+  box-shadow: 0 2px 8px rgba(107, 114, 128, 0.2);
+}
+
+.btn-basari-secondary:not(:disabled):hover {
+  background: linear-gradient(135deg, #4B5563 0%, #374151 100%);
+  box-shadow: 0 4px 16px rgba(107, 114, 128, 0.3);
+  transform: translateY(-1px);
+}
+
+.btn-basari-secondary:focus {
+  outline: none;
+  box-shadow: 0 0 0 4px rgba(107, 114, 128, 0.2);
+}
+
+/* ========================================
+   VARIANTE DANGER
+   ======================================== */
+
+.btn-basari-danger:not(:disabled) {
+  background: linear-gradient(135deg, #DC2626 0%, #B91C1C 100%);
+  box-shadow: 0 2px 8px rgba(220, 38, 38, 0.2);
+}
+
+.btn-basari-danger:not(:disabled):hover {
+  background: linear-gradient(135deg, #B91C1C 0%, #991B1B 100%);
+  box-shadow: 0 4px 16px rgba(220, 38, 38, 0.3);
+  transform: translateY(-1px);
+}
+
+.btn-basari-danger:focus {
+  outline: none;
+  box-shadow: 0 0 0 4px rgba(220, 38, 38, 0.2);
+}
+

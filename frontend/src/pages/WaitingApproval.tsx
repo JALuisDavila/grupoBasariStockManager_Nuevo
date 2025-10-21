@@ -1,9 +1,207 @@
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../hooks/useAuth';
+import { checkUserStatus } from '../api/auth.api';
 import { Button } from '../components/Button';
 import '../styles/WaitingApproval.css';
 
 export function WaitingApproval() {
   const navigate = useNavigate();
+  const { user, updateStatus, logout } = useAuth();
+  const [isChecking, setIsChecking] = useState(false);
+
+  // Verificar estado periódicamente cada 10 segundos
+  useEffect(() => {
+    if (!user) {
+      navigate('/register');
+      return;
+    }
+
+    // Verificar inmediatamente al cargar
+    verifyStatus();
+
+    // Verificar cada 10 segundos
+    const interval = setInterval(() => {
+      verifyStatus();
+    }, 10000);
+
+    return () => clearInterval(interval);
+  }, [user]);
+
+  // Proteger contra navegación (mantener al usuario aquí si está pending)
+  useEffect(() => {
+    if (user?.status === 'pending') {
+      const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+        e.preventDefault();
+        e.returnValue = '';
+      };
+
+      window.addEventListener('beforeunload', handleBeforeUnload);
+      return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+    }
+  }, [user?.status]);
+
+  const verifyStatus = async () => {
+    if (!user || isChecking) return;
+
+    setIsChecking(true);
+    try {
+      const response = await checkUserStatus(user.clerkUserId);
+
+      if (response.success && response.data) {
+        const newStatus = response.data.status;
+        
+        // Si el estado cambió, actualizar
+        if (newStatus !== user.status) {
+          updateStatus(newStatus);
+
+          // Si fue rechazado, redirigir a login después de 3 segundos
+          if (newStatus === 'rejected') {
+            setTimeout(() => {
+              logout();
+              navigate('/login');
+            }, 3000);
+          }
+        }
+      }
+    } catch (error) {
+      // Error silencioso, intentará en el próximo intervalo
+    } finally {
+      setIsChecking(false);
+    }
+  };
+
+  const handleEnterNow = () => {
+    navigate('/dashboard');
+  };
+
+  const handleEnterLater = () => {
+    // Acepta pero no entra, vuelve al login
+    navigate('/login');
+  };
+
+  const handleBackToLogin = () => {
+    logout();
+    navigate('/login');
+  };
+
+  // Vista si no hay usuario
+  if (!user) {
+    return null;
+  }
+
+  // Vista si fue RECHAZADO
+  if (user.status === 'rejected') {
+    return (
+      <div className="waiting-container">
+        <div className="waiting-content-panel" style={{ width: '100%' }}>
+          <div className="waiting-content-wrapper">
+            <div className="waiting-card">
+              <div className="waiting-icon">
+                <div className="waiting-icon-circle" style={{ backgroundColor: '#fee', color: '#c33' }}>
+                  <svg className="waiting-icon-svg" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="2"/>
+                    <path d="M8 8L16 16M16 8L8 16" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/>
+                  </svg>
+                </div>
+              </div>
+
+              <div className="waiting-header">
+                <h2 className="waiting-title" style={{ color: '#c33' }}>
+                  Solicitud Rechazada
+                </h2>
+                <p className="waiting-description">
+                  Tu solicitud de acceso ha sido rechazada
+                </p>
+              </div>
+
+              <div className="waiting-info-box" style={{ backgroundColor: '#fee', borderColor: '#fcc' }}>
+                <div className="waiting-info-icon">❌</div>
+                <div className="waiting-info-content">
+                  <p className="waiting-info-text">
+                    Lamentamos informarte que tu solicitud no pudo ser aprobada en este momento.
+                    Serás redirigido al inicio de sesión...
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Vista si fue APROBADO
+  if (user.status === 'approved') {
+    return (
+      <div className="waiting-container">
+        <div className="waiting-content-panel" style={{ width: '100%' }}>
+          <div className="waiting-content-wrapper">
+            <div className="waiting-card">
+              <div className="waiting-icon">
+                <div className="waiting-icon-circle" style={{ backgroundColor: '#efe', color: '#3c3' }}>
+                  <svg className="waiting-icon-svg" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="2"/>
+                    <path d="M8 12L11 15L16 9" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
+                  </svg>
+                </div>
+              </div>
+
+              <div className="waiting-header">
+                <h2 className="waiting-title" style={{ color: '#3c3' }}>
+                  ¡Solicitud Aprobada!
+                </h2>
+                <p className="waiting-description">
+                  Tu cuenta ha sido aprobada exitosamente
+                </p>
+              </div>
+
+              <div className="waiting-info-box" style={{ backgroundColor: '#efe', borderColor: '#cfc' }}>
+                <div className="waiting-info-icon">🎉</div>
+                <div className="waiting-info-content">
+                  <p className="waiting-info-title">¡Bienvenido a Grupo Basari!</p>
+                  <p className="waiting-info-text">
+                    Tu solicitud ha sido aprobada. Ya puedes acceder al sistema de gestión de inventario.
+                  </p>
+                </div>
+              </div>
+
+              <div className="waiting-divider">
+                <div className="waiting-divider-line">
+                  <div className="waiting-divider-border"></div>
+                </div>
+              </div>
+
+              {/* 2 BOTONES para elegir */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                <Button
+                  texto="Entrar Ahora al Dashboard"
+                  onClick={handleEnterNow}
+                />
+                <button
+                  onClick={handleEnterLater}
+                  style={{
+                    padding: '12px 24px',
+                    backgroundColor: 'transparent',
+                    color: '#666',
+                    border: '1px solid #ddd',
+                    borderRadius: '8px',
+                    cursor: 'pointer',
+                    fontSize: '16px',
+                    fontWeight: '500',
+                  }}
+                >
+                  Entrar Más Tarde
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Vista por defecto: PENDING (esperando aprobación)
   return (
     <div className="waiting-container">
       {/* Panel lateral izquierdo con branding */}
@@ -142,11 +340,24 @@ export function WaitingApproval() {
               </div>
             </div>
 
+            {/* Indicador de verificación en tiempo real */}
+            {isChecking && (
+              <div style={{ 
+                textAlign: 'center', 
+                padding: '8px', 
+                fontSize: '14px', 
+                color: '#666',
+                fontStyle: 'italic'
+              }}>
+                🔄 Verificando estado...
+              </div>
+            )}
+
             {/* Botón de acción */}
             <div className="waiting-action-button">
               <Button
-                texto="Volver al Inicio de Sesión"
-                onClick={() => navigate('/login')}
+                texto="Cerrar Sesión"
+                onClick={handleBackToLogin}
               />
             </div>
 

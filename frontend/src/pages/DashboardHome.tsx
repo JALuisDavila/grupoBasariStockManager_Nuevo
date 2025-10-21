@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import './DashboardHome.css';
+import '../styles/DashboardHome.css';
 
 interface StatCard {
   id: string;
