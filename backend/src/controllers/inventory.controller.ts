@@ -12,7 +12,9 @@ import {
   getAllCajas,
   createCaja,
   updateCaja,
-  deleteCaja
+  deleteCaja,
+  buscarStockProducto,
+  buscarCaja
 } from '../services/inventory.service.js';
 
 // ==========================================
@@ -445,6 +447,87 @@ export async function deleteCajaController(req: Request, res: Response): Promise
     res.status(500).json({
       success: false,
       message: error instanceof Error ? error.message : 'Error al eliminar caja',
+      error: error instanceof Error ? error.message : 'Error desconocido'
+    });
+  }
+}
+
+// ==========================================
+// BÚSQUEDA DE STOCK
+// ==========================================
+
+/**
+ * Buscar stock disponible de un producto con prioridad en Bodega Oficina
+ * GET /api/inventory/search/:sku
+ */
+export async function buscarStockProductoController(req: Request, res: Response): Promise<void> {
+  try {
+    const { sku } = req.params;
+
+    console.log('🚀 [BÚSQUEDA STOCK] Request recibida para SKU:', sku);
+
+    if (!sku) {
+      res.status(400).json({
+        success: false,
+        message: 'SKU o EAN requerido'
+      });
+      return;
+    }
+
+    const result = await buscarStockProducto(sku);
+
+    console.log('📋 [BÚSQUEDA STOCK] Resultado:', result.success ? 'ÉXITO' : 'ERROR');
+
+    if (result.success) {
+      res.status(200).json(result);
+    } else {
+      res.status(404).json(result);
+    }
+  } catch (error) {
+    console.error('❌ [BÚSQUEDA STOCK] Error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Error al buscar stock del producto',
+      error: error instanceof Error ? error.message : 'Error desconocido'
+    });
+  }
+}
+
+/**
+ * Buscar caja por código y listar productos dentro
+ * GET /api/inventory/search-box/:codigo
+ */
+export async function buscarCajaController(req: Request, res: Response): Promise<void> {
+  try {
+    const { codigo } = req.params;
+
+    console.log('🚀 [BÚSQUEDA CAJA] Request recibida para código:', codigo);
+
+    if (!codigo) {
+      res.status(400).json({
+        success: false,
+        message: 'Código de caja requerido'
+      });
+      return;
+    }
+
+    const result = await buscarCaja(codigo);
+
+    console.log('📋 [BÚSQUEDA CAJA] Resultado:', result.success ? 'ÉXITO' : 'ERROR');
+    if (result.success && result.data) {
+      console.log('📦 Es caja mixta:', result.data.es_mixta);
+    }
+
+    if (result.success) {
+      res.status(200).json(result);
+    } else {
+      res.status(404).json(result);
+    }
+  } catch (error) {
+    console.error('❌ [BÚSQUEDA CAJA] Error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Error al buscar la caja',
       error: error instanceof Error ? error.message : 'Error desconocido'
     });
   }

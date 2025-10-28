@@ -2,6 +2,47 @@
    MOVEMENTS PAGE STYLES
    ======================================== */
 
+/* CLASES RESPONSIVE PARA TABLA */
+@media (max-width: 768px) {
+  .hide-mobile {
+    display: none !important;
+  }
+}
+
+@media (max-width: 1024px) {
+  .hide-tablet {
+    display: none !important;
+  }
+}
+
+/* Ajustes para tabla responsive */
+.movements-table {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.movements-table table {
+  min-width: 600px;
+}
+
+@media (max-width: 768px) {
+  .movements-table table {
+    min-width: 100%;
+    font-size: 0.85rem;
+  }
+  
+  .action-btn-small {
+    padding: 4px 8px !important;
+    font-size: 0.85rem !important;
+  }
+  
+  .type-badge,
+  .status-badge {
+    padding: 4px 6px !important;
+    font-size: 0.75rem !important;
+  }
+}
+
 /* Contenedor del formulario */
 .movements-form-container {
   background: white;
@@ -748,5 +789,199 @@
     padding: 3px 8px;
     font-size: 0.65rem;
   }
+}
+
+/* ========================================
+   BÚSQUEDA DE PRODUCTOS
+   ======================================== */
+.search-container {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  position: relative;
+}
+
+.search-container .form-input {
+  flex: 1;
+  padding: 12px 16px;
+  border: 2px solid #e2e8f0;
+  border-radius: 8px;
+  font-size: 14px;
+  transition: all 0.2s ease;
+  background: white;
+}
+
+.search-container .form-input:focus {
+  outline: none;
+  border-color: #0ea5e9;
+  box-shadow: 0 0 0 3px rgba(14, 165, 233, 0.1);
+}
+
+.search-container .form-input:disabled {
+  background: #f8fafc;
+  color: #64748b;
+  cursor: not-allowed;
+}
+
+.search-container .search-btn {
+  min-width: 50px;
+  height: 44px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  font-size: 16px;
+  transition: all 0.2s ease;
+}
+
+.search-container .search-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+}
+
+.search-container .search-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.product-found {
+  margin-top: 12px;
+  padding: 16px;
+  background: linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 100%);
+  border: 2px solid #0ea5e9;
+  border-radius: 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  box-shadow: 0 2px 8px rgba(14, 165, 233, 0.1);
+  animation: slideIn 0.3s ease-out;
+}
+
+@keyframes slideIn {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.product-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.product-info strong {
+  color: #0ea5e9;
+  font-size: 14px;
+}
+
+.product-info span {
+  color: #64748b;
+  font-size: 13px;
+}
+
+.clear-btn {
+  background: none;
+  border: none;
+  color: #64748b;
+  cursor: pointer;
+  padding: 4px;
+  border-radius: 4px;
+  transition: all 0.2s ease;
+}
+
+.clear-btn:hover {
+  background: #e2e8f0;
+  color: #dc2626;
+}
+
+.error-message {
+  margin-top: 12px;
+  padding: 12px;
+  background: linear-gradient(135deg, #fef2f2 0%, #fee2e2 100%);
+  border: 2px solid #fca5a5;
+  border-radius: 8px;
+  color: #dc2626;
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: 0 2px 8px rgba(220, 38, 38, 0.1);
+  animation: shake 0.3s ease-out;
+}
+
+@keyframes shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-5px); }
+  75% { transform: translateX(5px); }
+}
+
+/* Stock Info Card - Para Ventas */
+.stock-info-card {
+  margin-top: 16px;
+  padding: 16px;
+  background: linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 100%);
+  border: 2px solid #bae6fd;
+  border-radius: 12px;
+  box-shadow: 0 4px 12px rgba(59, 130, 246, 0.1);
+}
+
+.stock-ubicacion {
+  padding: 12px;
+  background: white;
+  border-radius: 8px;
+  margin-bottom: 8px;
+  border-left: 3px solid #94a3b8;
+  transition: all 0.2s ease;
+}
+
+.stock-ubicacion:last-child {
+  margin-bottom: 0;
+}
+
+.stock-ubicacion.recomendada {
+  border-left-color: #3b82f6;
+  background: linear-gradient(90deg, #eff6ff 0%, white 100%);
+  box-shadow: 0 2px 8px rgba(59, 130, 246, 0.15);
+}
+
+.stock-ubicacion-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  color: #1e293b;
+  font-size: 0.9rem;
+}
+
+.badge-recomendada {
+  padding: 2px 8px;
+  background: #3b82f6;
+  color: white;
+  border-radius: 4px;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.stock-detalle {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 0.85rem;
+  color: #64748b;
+}
+
+.stock-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.stock-item strong {
+  color: #1e293b;
+  font-weight: 600;
 }
 

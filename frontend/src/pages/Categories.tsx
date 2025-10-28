@@ -3,6 +3,8 @@ import { Button } from '../components/Button';
 import { Input } from '../components/Input';
 import { getAllCategories, createCategory, updateCategory, deleteCategory } from '../api/categories.api';
 import type { Category, CreateCategoryData, UpdateCategoryData } from '../api/categories.api';
+import { useAuth } from '../hooks/useAuth';
+import { canCreateCatalog } from '../utils/permissions';
 import '../styles/Categories.css';
 import '../styles/DashboardHome.css';
 
@@ -14,6 +16,8 @@ interface CategoryFormData {
 }
 
 export function Categories() {
+  const { authenticatedUser } = useAuth();
+  const canCreate = canCreateCatalog(authenticatedUser?.rol);
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -233,7 +237,20 @@ export function Categories() {
                 {isEditing ? 'Editar Categoría' : 'Nueva Categoría'}
               </h2>
 
-              <form onSubmit={handleSubmit} className="categories-form">
+              {!canCreate && (
+                <div style={{ 
+                  padding: '20px', 
+                  background: '#fef3c7', 
+                  border: '1px solid #fbbf24', 
+                  borderRadius: '8px',
+                  color: '#92400e',
+                  textAlign: 'center'
+                }}>
+                  ⚠️ Solo los administradores y configurador de catálogo pueden crear categorías
+                </div>
+              )}
+
+              <form onSubmit={handleSubmit} className="categories-form" style={{ display: !canCreate && !isEditing ? 'none' : 'block' }}>
                 <div className="form-group">
                   <label>Nombre de la Categoría *</label>
                   <Input
@@ -321,22 +338,24 @@ export function Categories() {
                       </span>
                     </div>
 
-                    <div className="category-actions">
-                      <Button
-                        onClick={() => handleEdit(category)}
-                        variant="secondary"
-                        className="category-edit-btn"
-                      >
-                        Editar
-                      </Button>
-                      <Button
-                        onClick={() => handleDelete(category)}
-                        variant="danger"
-                        className="category-delete-btn"
-                      >
-                        Eliminar
-                      </Button>
-                    </div>
+                    {canCreateCatalog(authenticatedUser?.rol) && (
+                      <div className="category-actions">
+                        <Button
+                          onClick={() => handleEdit(category)}
+                          variant="secondary"
+                          className="category-edit-btn"
+                        >
+                          Editar
+                        </Button>
+                        <Button
+                          onClick={() => handleDelete(category)}
+                          variant="danger"
+                          className="category-delete-btn"
+                        >
+                          Eliminar
+                        </Button>
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>

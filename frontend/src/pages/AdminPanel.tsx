@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
+import { canAccessAdminPanel, isAdminRegional } from '../utils/permissions';
 import { 
   getPendingRequests, 
   approveUserRequest, 
@@ -23,6 +24,7 @@ interface PendingRequest {
   created_at: string;
 }
 
+// Tipo para usuarios confirmados (del backend)
 interface ConfirmedUser {
   id: string;
   solicitud_id: string;
@@ -30,22 +32,25 @@ interface ConfirmedUser {
   email: string;
   provider: string;
   nombre_completo: string;
-  rol: 'admin' | 'manager' | 'empleado';
+  rol: 'admin_global' | 'admin_regional' | 'gestor_inventario' | 'configurador_catalogo' | 'aprobador_movimientos' | 'analista_reporte' | 'visualizador_externo'; // Roles del sistema
   pais: 'mexico' | 'colombia';
+  profile_image_url: string | null;
   created_at: string;
   created_by: string;
   is_active: boolean;
   estado_sesion: 'online' | 'offline' | 'idle';
   ultima_conexion: string;
   tiempo_activo: string;
+  acceso_finanzas: boolean;
 }
 
 interface ApprovalForm {
   nombre_completo: string;
-  rol: 'admin' | 'manager' | 'empleado';
+  rol: 'admin_global' | 'admin_regional' | 'gestor_inventario' | 'configurador_catalogo' | 'aprobador_movimientos' | 'analista_reporte' | 'visualizador_externo';
   pais: 'mexico' | 'colombia';
   password: string;
   confirmPassword: string;
+  acceso_finanzas: boolean;
 }
 
 export function AdminPanel() {
@@ -58,31 +63,49 @@ export function AdminPanel() {
   const [error, setError] = useState<string>('');
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<'pending' | 'confirmed'>('pending');
+  const [isCheckingAuth, setIsCheckingAuth] = useState(true);
   
   // Estado para el modal de aprobación
   const [selectedRequest, setSelectedRequest] = useState<PendingRequest | null>(null);
   const [approvalForm, setApprovalForm] = useState<ApprovalForm>({
     nombre_completo: '',
-    rol: 'empleado',
+    rol: 'gestor_inventario',
     pais: 'mexico',
     password: '',
-    confirmPassword: ''
+    confirmPassword: '',
+    acceso_finanzas: false
   });
   const [isApproving, setIsApproving] = useState(false);
+  
+  // Estado para el modal de edición
+  const [selectedUser, setSelectedUser] = useState<ConfirmedUser | null>(null);
+  const [editForm, setEditForm] = useState({
+    rol: 'gestor_inventario' as 'admin_global' | 'admin_regional' | 'gestor_inventario' | 'configurador_catalogo' | 'aprobador_movimientos' | 'analista_reporte' | 'visualizador_externo',
+    pais: 'mexico' as 'mexico' | 'colombia',
+    acceso_finanzas: false
+  });
+  const [isEditing, setIsEditing] = useState(false);
 
   // Verificar que el usuario sea admin
   useEffect(() => {
-    if (!authenticatedUser) {
-      navigate('/login');
-      return;
-    }
+    // Esperar a que el contexto termine de cargar el usuario desde localStorage
+    const timer = setTimeout(() => {
+      setIsCheckingAuth(false);
+      
+      // Si después del delay no hay usuario autenticado, redirigir
+      if (!authenticatedUser) {
+        navigate('/login');
+        return;
+      }
 
-    // Verificar rol de admin (ignorando mayúsculas/minúsculas y espacios)
-    const userRole = authenticatedUser.rol?.toLowerCase().trim();
-    if (userRole !== 'admin' && userRole !== 'administrador') {
-      navigate('/dashboard');
-      return;
-    }
+      // Verificar rol de admin usando el sistema de permisos
+      if (!canAccessAdminPanel(authenticatedUser.rol)) {
+        navigate('/dashboard');
+        return;
+      }
+    }, 100); // Esperar 100ms para que el contexto cargue el usuario
+
+    return () => clearTimeout(timer);
   }, [authenticatedUser, navigate]);
 
   // Cargar datos según la pestaña activa
@@ -125,7 +148,7 @@ export function AdminPanel() {
       const result = await getConfirmedUsers(authenticatedUser.email);
 
       if (result.success && result.data) {
-        setConfirmedUsers(result.data);
+        setConfirmedUsers(result.data as any);
       } else {
         setError(result.message || 'Error al cargar usuarios confirmados');
       }
@@ -138,12 +161,21 @@ export function AdminPanel() {
 
   const handleApproveClick = (request: PendingRequest) => {
     setSelectedRequest(request);
+    
+    // Si es admin_regional, auto-asignar su país
+    let defaultPais: 'mexico' | 'colombia' = 'mexico';
+    if (authenticatedUser && isAdminRegional(authenticatedUser.rol)) {
+      // authenticatedUser.pais es UserCountry que es equivalente a 'mexico' | 'colombia'
+      defaultPais = authenticatedUser.pais as 'mexico' | 'colombia';
+    }
+    
     setApprovalForm({
       nombre_completo: '',
-      rol: 'empleado',
-      pais: 'mexico',
+      rol: 'gestor_inventario',
+      pais: defaultPais,
       password: '',
-      confirmPassword: ''
+      confirmPassword: '',
+      acceso_finanzas: false
     });
   };
 
@@ -172,6 +204,7 @@ export function AdminPanel() {
         rol: approvalForm.rol,
         pais: approvalForm.pais,
         password: approvalForm.password,
+        acceso_finanzas: approvalForm.acceso_finanzas,
         adminEmail: authenticatedUser.email
       });
 
@@ -214,7 +247,70 @@ export function AdminPanel() {
     }
   };
 
-  if (!authenticatedUser || authenticatedUser.rol !== 'admin') {
+  // ==========================================
+  // FUNCIONES PARA EDITAR USUARIOS
+  // ==========================================
+
+  const handleEditClick = (user: ConfirmedUser) => {
+    setSelectedUser(user);
+    setEditForm({
+      rol: user.rol,
+      pais: user.pais,
+      acceso_finanzas: user.acceso_finanzas
+    });
+  };
+
+  const handleEditSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+
+    if (!selectedUser || !authenticatedUser?.email) return;
+
+    // Bloquear edición de su propio rol (pero sí puede editar acceso_finanzas)
+    // Nota: authenticatedUser.rol puede tener valores como 'admin_global' que no coinciden con los roles simples del backend
+    const userIsSelf = selectedUser.id === authenticatedUser.id;
+    if (userIsSelf) {
+      alert('⚠️ Estás editando tu propio perfil. El rol se mantendrá sin cambios por seguridad.');
+    }
+
+    try {
+      setIsEditing(true);
+
+      // Aquí llamaremos a la API para actualizar el usuario
+      const response = await fetch('http://localhost:5000/api/admin/update-user', {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          user_id: selectedUser.id,
+          rol: editForm.rol,
+          pais: editForm.pais,
+          acceso_finanzas: editForm.acceso_finanzas,
+          adminEmail: authenticatedUser.email
+        })
+      });
+
+      const result = await response.json();
+
+      if (result.success) {
+        alert('¡Usuario actualizado exitosamente!');
+        setSelectedUser(null);
+        loadConfirmedUsers(); // Recargar lista
+      } else {
+        alert(result.message || 'Error al actualizar usuario');
+      }
+    } catch (err: any) {
+      alert(err?.message || 'Error de conexión');
+    } finally {
+      setIsEditing(false);
+    }
+  };
+
+  if (isCheckingAuth) {
+    return null;
+  }
+
+  if (!authenticatedUser || !canAccessAdminPanel(authenticatedUser.rol)) {
     return null;
   }
 
@@ -319,6 +415,12 @@ export function AdminPanel() {
                 <div className="users-grid">
                   {confirmedUsers.map((user) => (
                     <div key={user.id} className="user-card">
+                      <div className="user-header">
+                        <div className="user-status-indicator">
+                          <div className={`status-dot status-${user.estado_sesion || 'offline'}`}></div>
+                          <span className="user-status-text">{user.estado_sesion || 'offline'}</span>
+                        </div>
+                      </div>
                       <div className="user-info">
                         <h3 className="user-name">{user.nombre_completo}</h3>
                         <p className="user-detail">
@@ -341,6 +443,21 @@ export function AdminPanel() {
                           <span className="detail-label">Última conexión:</span> 
                           <span className="detail-value">{new Date(user.ultima_conexion).toLocaleString()}</span>
                         </p>
+                        <p className="user-detail">
+                          <span className="detail-label">Acceso Finanzas:</span> 
+                          <span className={`detail-value ${user.acceso_finanzas ? '✅ SÍ' : '❌ NO'}`}>
+                            {user.acceso_finanzas ? '✅ SÍ' : '❌ NO'}
+                          </span>
+                        </p>
+                      </div>
+                      <div className="user-actions">
+                        <Button 
+                          variant="primary" 
+                          onClick={() => handleEditClick(user)}
+                          className="action-btn"
+                        >
+                          ✏️ Editar
+                        </Button>
                       </div>
                     </div>
                   ))}
@@ -390,14 +507,16 @@ export function AdminPanel() {
                       onChange={(e) => 
                         setApprovalForm(prev => ({ 
                           ...prev, 
-                          rol: e.target.value as 'admin' | 'manager' | 'empleado' 
+                          rol: e.target.value as typeof approvalForm.rol
                         }))
                       }
                       className="select-input"
                     >
-                      <option value="empleado">Empleado</option>
-                      <option value="manager">Manager</option>
-                      <option value="admin">Admin</option>
+                      <option value="gestor_inventario">Gestor de Inventario</option>
+                      <option value="configurador_catalogo">Configurador de Catálogo</option>
+                      <option value="aprobador_movimientos">Aprobador de Movimientos</option>
+                      <option value="analista_reporte">Analista de Reportes</option>
+                      <option value="visualizador_externo">Visualizador Externo</option>
                     </select>
                   </div>
 
@@ -412,10 +531,16 @@ export function AdminPanel() {
                         }))
                       }
                       className="select-input"
+                      disabled={authenticatedUser && isAdminRegional(authenticatedUser.rol)}
                     >
                       <option value="mexico">México</option>
                       <option value="colombia">Colombia</option>
                     </select>
+                    {authenticatedUser && isAdminRegional(authenticatedUser.rol) && (
+                      <p style={{ fontSize: '0.85em', color: '#3b82f6', marginTop: '5px' }}>
+                        ℹ️ Solo puedes aprobar usuarios de {authenticatedUser.pais === 'mexico' ? 'México' : 'Colombia'}
+                      </p>
+                    )}
                   </div>
                 </div>
 
@@ -441,6 +566,23 @@ export function AdminPanel() {
                   placeholder="Repetir contraseña"
                 />
 
+                <div className="form-checkbox-group">
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={approvalForm.acceso_finanzas}
+                      onChange={(e) => 
+                        setApprovalForm(prev => ({ ...prev, acceso_finanzas: e.target.checked }))
+                      }
+                      style={{ cursor: 'pointer' }}
+                    />
+                    <span>💼 Permitir acceso al módulo de Finanzas</span>
+                  </label>
+                  <p style={{ fontSize: '0.85em', color: '#666', marginTop: '5px', marginLeft: '26px' }}>
+                    El usuario podrá ver y usar el menú de Finanzas independientemente de su rol
+                  </p>
+                </div>
+
                 <div className="modal-actions">
                   <Button 
                     type="button" 
@@ -456,6 +598,125 @@ export function AdminPanel() {
                     disabled={isApproving}
                   >
                     {isApproving ? 'Aprobando...' : 'Aprobar Usuario'}
+                  </Button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal de Edición de Usuario */}
+      {selectedUser && (
+        <div className="modal-overlay" onClick={() => setSelectedUser(null)}>
+          <div className="modal-content" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3>Editar Usuario</h3>
+              <button 
+                className="modal-close" 
+                onClick={() => setSelectedUser(null)}
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="modal-body">
+              <p className="modal-info">
+                <strong>Usuario:</strong> {selectedUser.nombre_completo}<br />
+                <strong>Email:</strong> {selectedUser.email}
+              </p>
+
+              {selectedUser.id === authenticatedUser?.id && (
+                <div style={{ 
+                  padding: '15px', 
+                  background: '#fef3c7', 
+                  border: '1px solid #fbbf24', 
+                  borderRadius: '8px',
+                  color: '#92400e',
+                  marginBottom: '20px'
+                }}>
+                  ⚠️ Estás editando tu propio perfil. No podrás cambiar tu propio rol.
+                </div>
+              )}
+
+              <form onSubmit={handleEditSubmit} className="approval-form">
+                <div className="form-row">
+                  <div className="form-group">
+                    <label>Rol</label>
+                    <select
+                      value={editForm.rol}
+                      onChange={(e) => 
+                        setEditForm(prev => ({ 
+                          ...prev, 
+                          rol: e.target.value as typeof editForm.rol
+                        }))
+                      }
+                      className="select-input"
+                      disabled={selectedUser.id === authenticatedUser?.id}
+                    >
+                      <option value="gestor_inventario">Gestor de Inventario</option>
+                      <option value="configurador_catalogo">Configurador de Catálogo</option>
+                      <option value="aprobador_movimientos">Aprobador de Movimientos</option>
+                      <option value="analista_reporte">Analista de Reportes</option>
+                      <option value="visualizador_externo">Visualizador Externo</option>
+                    </select>
+                    {selectedUser.id === authenticatedUser?.id && (
+                      <p style={{ fontSize: '0.85em', color: '#f59e0b', marginTop: '5px' }}>
+                        No puedes cambiar tu propio rol
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="form-group">
+                    <label>País</label>
+                    <select
+                      value={editForm.pais}
+                      onChange={(e) => 
+                        setEditForm(prev => ({ 
+                          ...prev, 
+                          pais: e.target.value as 'mexico' | 'colombia' 
+                        }))
+                      }
+                      className="select-input"
+                    >
+                      <option value="mexico">México</option>
+                      <option value="colombia">Colombia</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="form-checkbox-group">
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={editForm.acceso_finanzas}
+                      onChange={(e) => 
+                        setEditForm(prev => ({ ...prev, acceso_finanzas: e.target.checked }))
+                      }
+                      style={{ cursor: 'pointer' }}
+                    />
+                    <span>💼 Permitir acceso al módulo de Finanzas</span>
+                  </label>
+                  <p style={{ fontSize: '0.85em', color: '#666', marginTop: '5px', marginLeft: '26px' }}>
+                    El usuario podrá ver y usar el menú de Finanzas independientemente de su rol
+                  </p>
+                </div>
+
+                <div className="modal-actions">
+                  <Button 
+                    type="button" 
+                    variant="secondary" 
+                    onClick={() => setSelectedUser(null)}
+                    disabled={isEditing}
+                  >
+                    Cancelar
+                  </Button>
+                  <Button 
+                    type="submit" 
+                    variant="primary"
+                    disabled={isEditing}
+                  >
+                    {isEditing ? 'Guardando...' : 'Guardar Cambios'}
                   </Button>
                 </div>
               </form>

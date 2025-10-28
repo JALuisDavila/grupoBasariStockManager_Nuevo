@@ -79,8 +79,11 @@
   cursor: pointer;
   transition: all 0.2s ease;
   backdrop-filter: blur(10px);
-  margin-left: auto;
   margin-right: 20px;
+}
+
+.navbar-spacer {
+  flex: 1;
 }
 
 .navbar-menu-btn:hover {
@@ -351,6 +354,210 @@
 
 .navbar {
   animation: slideDown 0.3s ease-out;
+}
+
+/* ========================================
+   USUARIOS ONLINE EN NAVBAR (SOLO ADMINS)
+   ======================================== */
+
+.navbar-online-users {
+  position: relative;
+  margin-right: 16px;
+}
+
+.online-users-list {
+  display: flex;
+  align-items: center;
+  gap: -8px;
+}
+
+.online-user-avatar {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 2px solid white;
+  margin-left: -8px;
+  cursor: pointer;
+  transition: transform 0.2s ease;
+}
+
+.online-user-avatar:hover {
+  transform: scale(1.1);
+  z-index: 10;
+}
+
+.online-user-avatar:first-child {
+  margin-left: 0;
+}
+
+.online-user-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+}
+
+.online-indicator {
+  position: absolute;
+  bottom: -2px;
+  right: -2px;
+  width: 12px;
+  height: 12px;
+  border: 2px solid white;
+  border-radius: 50%;
+  animation: pulse-online 2s ease-in-out infinite;
+}
+
+.online-indicator.indicator-online {
+  background: #10b981;
+  animation: pulse-online 2s ease-in-out infinite;
+}
+
+.online-indicator.indicator-idle {
+  background: #f59e0b;
+  animation: pulse-idle 2s ease-in-out infinite;
+}
+
+@keyframes pulse-online {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(16, 185, 129, 0);
+  }
+}
+
+@keyframes pulse-idle {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.7);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(245, 158, 11, 0);
+  }
+}
+
+.online-users-more {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: white;
+  border: 2px solid white;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  margin-left: -8px;
+}
+
+.online-users-more:hover {
+  transform: scale(1.1);
+  box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
+}
+
+/* Panel de usuarios online */
+.online-users-panel {
+  position: absolute;
+  top: calc(100% + 12px);
+  right: 0;
+  background: white;
+  border-radius: 16px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
+  width: 320px;
+  max-height: 400px;
+  overflow: hidden;
+  animation: slideDown 0.3s ease;
+  z-index: 1000;
+}
+
+@keyframes slideDown {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.panel-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 16px 20px;
+  border-bottom: 1px solid #e5e7eb;
+  background: linear-gradient(135deg, #f9fafb 0%, #f3f4f6 100%);
+}
+
+.panel-header h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: #1f2937;
+}
+
+.panel-close {
+  background: transparent;
+  border: none;
+  font-size: 20px;
+  cursor: pointer;
+  color: #6b7280;
+  transition: color 0.2s ease;
+  padding: 4px;
+  line-height: 1;
+}
+
+.panel-close:hover {
+  color: #1f2937;
+}
+
+.panel-users-list {
+  max-height: 340px;
+  overflow-y: auto;
+}
+
+.panel-user-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 20px;
+  transition: background 0.2s ease;
+}
+
+.panel-user-item:hover {
+  background: #f9fafb;
+}
+
+.panel-user-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid #e5e7eb;
+}
+
+.panel-user-info {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.panel-user-name {
+  font-weight: 600;
+  font-size: 14px;
+  color: #1f2937;
+}
+
+.panel-user-email {
+  font-size: 12px;
+  color: #6b7280;
+}
+
+.panel-user-status {
+  font-size: 16px;
 }
 
 /* ========================================

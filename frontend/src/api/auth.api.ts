@@ -38,7 +38,7 @@ interface UsuarioAceptado {
   email: string;
   provider: string;
   nombre_completo: string;
-  rol: 'admin' | 'manager' | 'empleado';
+  rol: string; // Puede ser cualquiera de los roles del sistema
   pais: 'mexico' | 'colombia';
   created_at: string;
   created_by: string;
@@ -46,6 +46,7 @@ interface UsuarioAceptado {
   estado_sesion: 'online' | 'offline' | 'idle';
   ultima_conexion: string;
   tiempo_activo: string;
+  acceso_finanzas?: boolean; // Campo opcional para compatibilidad
 }
 
 interface LoginResponse {
@@ -149,9 +150,10 @@ export async function getPendingRequests(
 export async function approveUserRequest(data: {
   solicitud_id: string;
   nombre_completo: string;
-  rol: 'admin' | 'manager' | 'empleado';
+  rol: 'admin_global' | 'admin_regional' | 'gestor_inventario' | 'configurador_catalogo' | 'aprobador_movimientos' | 'analista_reporte' | 'visualizador_externo';
   pais: 'mexico' | 'colombia';
   password: string;
+  acceso_finanzas?: boolean;
   adminEmail: string;
 }): Promise<ApiResponse<any>> {
   try {
@@ -191,14 +193,14 @@ export async function rejectUserRequest(
  */
 export async function getConfirmedUsers(
   adminEmail: string
-): Promise<ApiResponse<UsuarioAceptado[]>> {
+): Promise<ApiResponse<any[]>> {
   try {
     const response = await apiClient.get('/admin/confirmed-users', {
       headers: {
         'x-user-email': adminEmail
       }
     });
-    return response as unknown as ApiResponse<UsuarioAceptado[]>;
+    return response as unknown as ApiResponse<any[]>;
   } catch (error: any) {
     throw error;
   }

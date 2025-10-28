@@ -231,14 +231,19 @@
    RESPONSIVE DESIGN
    ======================================== */
 
-/* Desktop - Sidebar siempre visible */
+/* Desktop - Sidebar colapsable */
 @media (min-width: 1024px) {
   .sidebar {
     position: fixed;
-    transform: translateX(0);
-    height: calc(100vh - 70px);
-    top: 70px;
+    height: 100vh;
+    top: 0;
     width: clamp(260px, 20vw, 300px);
+    /* Cerrado por defecto, se abre con .sidebar-open */
+    transform: translateX(-100%);
+  }
+  
+  .sidebar-open {
+    transform: translateX(0);
   }
   
   .sidebar-overlay {
@@ -246,7 +251,8 @@
   }
   
   .sidebar-close-btn {
-    display: none;
+    /* Mostrar botón en desktop para poder cerrar */
+    display: flex;
   }
   
   .sidebar-header {

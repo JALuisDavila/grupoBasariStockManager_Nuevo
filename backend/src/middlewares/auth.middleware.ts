@@ -142,13 +142,15 @@ export async function verifyAdminRole(
       return;
     }
 
-    // Verificar rol de admin (ignorando mayúsculas/minúsculas y espacios)
+    // Verificar rol de admin (admin_global o admin_regional)
     const userRole = usuario.rol?.toLowerCase().trim();
     
-    if (userRole !== 'admin' && userRole !== 'administrador') {
+    const rolesAdmin = ['admin_global', 'admin_regional'];
+    
+    if (!rolesAdmin.includes(userRole)) {
       res.status(403).json({
         success: false,
-        message: 'Acceso denegado. Se requiere rol de administrador.'
+        message: 'Acceso denegado. Se requiere rol de administrador global o regional.'
       });
       return;
     }
@@ -169,6 +171,40 @@ export async function verifyAdminRole(
     res.status(500).json({
       success: false,
       message: 'Error al verificar permisos de administrador',
+      error: error instanceof Error ? error.message : 'Error desconocido'
+    });
+  }
+}
+
+/**
+ * Verifica que el usuario esté autenticado (para usar con nuestro sistema de login)
+ * Obtiene el userId del header o del body
+ */
+export async function verifyAuth(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    // Obtener userId del header o del body
+    const userId = req.headers['x-user-id'] as string || req.body?.userId;
+
+    if (!userId) {
+      res.status(401).json({
+        success: false,
+        message: 'Usuario no autenticado'
+      });
+      return;
+    }
+
+    // Agregar userId al request para uso posterior
+    (req as any).userId = userId;
+    next();
+
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: 'Error al verificar autenticación',
       error: error instanceof Error ? error.message : 'Error desconocido'
     });
   }

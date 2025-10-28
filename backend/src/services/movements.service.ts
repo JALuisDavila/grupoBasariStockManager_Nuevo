@@ -1,0 +1,1375 @@
+// ==========================================
+// SERVICE: MOVIMIENTOS DE INVENTARIO
+// ==========================================
+import { supabase } from '../config/supabase.js';
+import type {
+  Movimiento,
+  MovimientoCompleto,
+  CreateMovimientoData,
+  UpdateMovimientoData,
+  CreateMovimientosLoteData,
+  MovimientosFiltros,
+  MovimientosCreatedResponse
+} from '../types/index.js';
+
+// ==========================================
+// OBTENER TODOS LOS MOVIMIENTOS
+// ==========================================
+export async function getAllMovimientos(filtros?: MovimientosFiltros): Promise<MovimientoCompleto[]> {
+  try {
+    // Intentar hacer el JOIN con usuarios_aceptados
+    let query = supabase
+      .from('movimientos')
+      .select(`
+        *,
+        productos!id_producto (sku, descripcion),
+        ubicaciones_origen:ubicaciones!id_ubicacion_origen (nombre),
+        ubicaciones_destino:ubicaciones!id_ubicacion_destino (nombre),
+        cajas_origen:cajas!id_caja_origen (codigo_caja),
+        cajas_destino:cajas!id_caja_destino (codigo_caja),
+        proveedores!id_proveedor (nombre),
+        canales!id_canal (nombre)
+      `)
+      .order('fecha_creacion', { ascending: false });
+
+    // Aplicar filtros
+    if (filtros?.estado) {
+      query = query.eq('estado', filtros.estado);
+    }
+    if (filtros?.tipo_movimiento) {
+      query = query.eq('tipo_movimiento', filtros.tipo_movimiento);
+    }
+    if (filtros?.id_producto) {
+      query = query.eq('id_producto', filtros.id_producto);
+    }
+    if (filtros?.id_ubicacion_origen) {
+      query = query.eq('id_ubicacion_origen', filtros.id_ubicacion_origen);
+    }
+    if (filtros?.id_ubicacion_destino) {
+      query = query.eq('id_ubicacion_destino', filtros.id_ubicacion_destino);
+    }
+    if (filtros?.fecha_desde) {
+      query = query.gte('fecha_creacion', filtros.fecha_desde);
+    }
+    if (filtros?.fecha_hasta) {
+      query = query.lte('fecha_creacion', filtros.fecha_hasta);
+    }
+    if (filtros?.creado_por) {
+      query = query.eq('creado_por', filtros.creado_por);
+    }
+    if (filtros?.aprobado_por) {
+      query = query.eq('aprobado_por', filtros.aprobado_por);
+    }
+    if (filtros?.numero_envio_full) {
+      query = query.eq('numero_envio_full', filtros.numero_envio_full);
+    }
+
+    const { data, error } = await query;
+
+    if (error) throw error;
+
+    // Intentar obtener datos de usuarios si la tabla existe
+    const datosUsuarios: Record<string, { email?: string; nombre_completo?: string }> = {};
+    
+    if (data && data.length > 0) {
+      const userIds = new Set<string>();
+      data.forEach((mov: any) => {
+        if (mov.creado_por) userIds.add(mov.creado_por);
+        if (mov.aprobado_por) userIds.add(mov.aprobado_por);
+      });
+
+      // Intentar obtener usuarios de la tabla usuarios_aceptados
+      try {
+        const { data: usuarios } = await supabase
+          .from('usuarios_aceptados')
+          .select('id, email, nombre_completo')
+          .in('id', Array.from(userIds));
+
+        if (usuarios) {
+          usuarios.forEach(user => {
+            datosUsuarios[user.id] = {
+              email: user.email,
+              nombre_completo: user.nombre_completo
+            };
+          });
+        }
+      } catch (userError) {
+        console.log('⚠️ No se pudo obtener datos de usuarios (tabla puede no existir):', userError);
+      }
+    }
+
+    // Mapear datos con información completa
+    const movimientosCompletos: MovimientoCompleto[] = (data || []).map((mov: any) => {
+      const usuarioCreador = datosUsuarios[mov.creado_por] || {};
+      const usuarioAprobador = datosUsuarios[mov.aprobado_por] || {};
+      
+      return {
+        ...mov,
+        producto_sku: mov.productos?.sku,
+        producto_descripcion: mov.productos?.descripcion,
+        ubicacion_origen_nombre: mov.ubicaciones_origen?.nombre,
+        ubicacion_destino_nombre: mov.ubicaciones_destino?.nombre,
+        caja_origen_codigo: mov.cajas_origen?.codigo_caja,
+        caja_destino_codigo: mov.cajas_destino?.codigo_caja,
+        proveedor_nombre: mov.proveedores?.nombre,
+        canal_nombre: mov.canales?.nombre,
+        creado_por_email: usuarioCreador.email,
+        creado_por_nombre: usuarioCreador.nombre_completo,
+        aprobado_por_email: usuarioAprobador.email,
+        aprobado_por_nombre: usuarioAprobador.nombre_completo
+      };
+    });
+
+    return movimientosCompletos;
+  } catch (error) {
+    console.error('Error al obtener movimientos:', error);
+    throw error;
+  }
+}
+
+// ==========================================
+// OBTENER MOVIMIENTO POR ID
+// ==========================================
+export async function getMovimientoById(id: number): Promise<MovimientoCompleto | null> {
+  try {
+    const { data, error } = await supabase
+      .from('movimientos')
+      .select(`
+        *,
+        productos!id_producto (sku, descripcion),
+        ubicaciones_origen:ubicaciones!id_ubicacion_origen (nombre),
+        ubicaciones_destino:ubicaciones!id_ubicacion_destino (nombre),
+        cajas_origen:cajas!id_caja_origen (codigo_caja),
+        cajas_destino:cajas!id_caja_destino (codigo_caja),
+        proveedores!id_proveedor (nombre),
+        canales!id_canal (nombre)
+      `)
+      .eq('id_movimiento', id)
+      .single();
+
+    if (error) throw error;
+    if (!data) return null;
+
+    // Intentar obtener datos de usuarios
+    let usuarioCreador = {};
+    let usuarioAprobador = {};
+    
+    try {
+      if (data.creado_por) {
+        const { data: usuario } = await supabase
+          .from('usuarios_aceptados')
+          .select('email, nombre_completo')
+          .eq('id', data.creado_por)
+          .single();
+        if (usuario) usuarioCreador = usuario;
+      }
+      
+      if (data.aprobado_por) {
+        const { data: aprobador } = await supabase
+          .from('usuarios_aceptados')
+          .select('email, nombre_completo')
+          .eq('id', data.aprobado_por)
+          .single();
+        if (aprobador) usuarioAprobador = aprobador;
+      }
+    } catch (userError) {
+      console.log('⚠️ No se pudo obtener datos de usuarios:', userError);
+    }
+
+    const movimientoCompleto: MovimientoCompleto = {
+      ...data,
+      producto_sku: data.productos?.sku,
+      producto_descripcion: data.productos?.descripcion,
+      ubicacion_origen_nombre: data.ubicaciones_origen?.nombre,
+      ubicacion_destino_nombre: data.ubicaciones_destino?.nombre,
+      caja_origen_codigo: data.cajas_origen?.codigo_caja,
+      caja_destino_codigo: data.cajas_destino?.codigo_caja,
+      proveedor_nombre: data.proveedores?.nombre,
+      canal_nombre: data.canales?.nombre,
+      creado_por_email: (usuarioCreador as any)?.email,
+      creado_por_nombre: (usuarioCreador as any)?.nombre_completo,
+      aprobado_por_email: (usuarioAprobador as any)?.email,
+      aprobado_por_nombre: (usuarioAprobador as any)?.nombre_completo
+    };
+
+    return movimientoCompleto;
+  } catch (error) {
+    console.error(`Error al obtener movimiento ${id}:`, error);
+    throw error;
+  }
+}
+
+// ==========================================
+// CREAR UN SOLO MOVIMIENTO
+// ==========================================
+export async function createMovimiento(movimientoData: CreateMovimientoData): Promise<Movimiento> {
+  try {
+    const { data, error } = await supabase
+      .from('movimientos')
+      .insert([movimientoData])
+      .select()
+      .single();
+
+    if (error) throw error;
+
+    return data;
+  } catch (error) {
+    console.error('Error al crear movimiento:', error);
+    throw error;
+  }
+}
+
+// ==========================================
+// CREAR MÚLTIPLES MOVIMIENTOS (LOTE)
+// ==========================================
+export async function createMovimientosLote(
+  loteData: CreateMovimientosLoteData
+): Promise<MovimientosCreatedResponse> {
+  try {
+    const { tipo_movimiento, tipo_ajuste, id_proveedor, id_canal, numero_envio_full, items, creado_por } = loteData;
+
+    // Mapear items a movimientos individuales
+    const movimientos: CreateMovimientoData[] = items.map(item => ({
+      id_producto: item.id_producto,
+      id_ubicacion_origen: item.id_ubicacion_origen || null,
+      id_caja_origen: item.id_caja_origen || null,
+      tipo_stock_origen: item.tipo_stock_origen || null,
+      id_ubicacion_destino: item.id_ubicacion_destino || null,
+      id_caja_destino: item.id_caja_destino || null, // Se establecerá después de crear/buscar la caja si no existe
+      tipo_stock_destino: item.tipo_stock_destino || null,
+      tipo_movimiento,
+      tipo_ajuste: tipo_ajuste || null,
+      cantidad: item.cantidad,
+      id_proveedor: id_proveedor || null,
+      id_canal: id_canal || null,
+      numero_envio_full: numero_envio_full || null,
+      estado: 'pendiente',
+      creado_por,
+      // Guardar el código de caja (solo para destino en ingresos)
+      caja_destino_codigo: item.caja_destino_codigo || null
+    }));
+
+    // Insertar todos los movimientos
+    const { data, error } = await supabase
+      .from('movimientos')
+      .insert(movimientos)
+      .select('*');
+
+    if (error) throw error;
+
+    // Si es INGRESO DE MERCANCIA con caja destino, crear las cajas temporales
+    if (tipo_movimiento === 'ingreso_mercancia' && data && data.length > 0) {
+      console.log(`📦 Creando cajas temporales para ${data?.length} ingresos...`);
+      
+      // Agrupar todos los items por caja destino para manejar cajas mixeadas
+      const cajasMap = new Map<string, { codigo_caja: string; id_ubicacion: number; items: any[] }>();
+      
+      items.forEach((item, index) => {
+        if (item.caja_destino_codigo) {
+          const codigoCaja = item.caja_destino_codigo;
+          const idUbicacion = item.id_ubicacion_destino || data[0].id_ubicacion_destino;
+          
+          if (!cajasMap.has(codigoCaja)) {
+            cajasMap.set(codigoCaja, {
+              codigo_caja: codigoCaja,
+              id_ubicacion: idUbicacion,
+              items: []
+            });
+          }
+          
+          // Asociar el movimiento correspondiente con esta caja
+          cajasMap.get(codigoCaja)!.items.push({
+            ...item,
+            id_movimiento: data[index]?.id_movimiento
+          });
+        }
+      });
+      
+      console.log(`📊 Cajas únicas encontradas: ${cajasMap.size}`);
+      
+      // Procesar cada caja única
+      for (const [codigoCaja, cajaInfo] of cajasMap) {
+        console.log(`🔍 Procesando caja: ${codigoCaja} (${cajaInfo.items.length} productos)`);
+        
+        // Verificar si la caja ya existe
+        const { data: cajaExistente } = await supabase
+          .from('cajas')
+          .select('id_caja')
+          .eq('codigo_caja', codigoCaja)
+          .maybeSingle();
+
+        if (!cajaExistente) {
+          console.log(`✨ Creando nueva caja mixeada: ${codigoCaja}`);
+          
+          // Crear caja temporal ligada al primer movimiento
+          const { data: nuevaCaja, error: errorCaja } = await supabase
+            .from('cajas')
+            .insert([{
+              codigo_caja: codigoCaja,
+              id_ubicacion: cajaInfo.id_ubicacion,
+              estatus: 'activa',
+              id_movimiento: cajaInfo.items[0]?.id_movimiento || data[0]?.id_movimiento || null
+            }])
+            .select('id_caja')
+            .single();
+
+          if (errorCaja) {
+            console.error(`❌ Error al crear caja temporal ${codigoCaja}:`, errorCaja);
+            throw errorCaja;
+          } else {
+            console.log(`✅ Caja mixeada creada: ${codigoCaja} (ID: ${nuevaCaja.id_caja})`);
+            
+            // Actualizar TODOS los movimientos que usan esta caja con el id_caja_destino
+            for (const item of cajaInfo.items) {
+              if (item.id_movimiento) {
+                await supabase
+                  .from('movimientos')
+                  .update({ id_caja_destino: nuevaCaja.id_caja })
+                  .eq('id_movimiento', item.id_movimiento);
+              }
+            }
+            
+            console.log(`✅ ${cajaInfo.items.length} movimientos vinculados a la caja ${codigoCaja}`);
+          }
+        } else {
+          console.log(`⚠️ La caja ${codigoCaja} ya existe (ID: ${cajaExistente.id_caja})`);
+          
+          // Actualizar TODOS los movimientos con el id_caja existente
+          for (const item of cajaInfo.items) {
+            if (item.id_movimiento) {
+              await supabase
+                .from('movimientos')
+                .update({ id_caja_destino: cajaExistente.id_caja })
+                .eq('id_movimiento', item.id_movimiento);
+            }
+          }
+          
+          console.log(`✅ ${cajaInfo.items.length} movimientos vinculados a la caja existente ${codigoCaja}`);
+        }
+      }
+    }
+
+    // Si es un AJUSTE, aprobar y ejecutar inmediatamente
+    if (tipo_movimiento === 'ajuste' && data && data.length > 0) {
+      console.log(`🔧 Ajuste detectado, ejecutando inmediatamente...`);
+      for (const movimiento of data) {
+        await aprobarMovimiento(movimiento.id_movimiento);
+      }
+      return {
+        success: true,
+        message: `Ajuste ejecutado correctamente`,
+        data: {
+          movimientos_creados: data.length,
+          ids: data.map(m => m.id_movimiento)
+        }
+      };
+    }
+
+    // Si es un movimiento de SALIDA (NO TRASLADO), crear reservas automáticamente
+    const movimientosDeSalida = ['ventas', 'salida_full', 'salida_consigna', 'salida_consigna_bw'];
+    const movimientosConReserva = movimientosDeSalida; // REMOVIDO traslado_bodegas
+    
+    if (movimientosConReserva.includes(tipo_movimiento)) {
+      console.log(`🔒 Creando reservas automáticas para ${data?.length} movimientos de tipo "${tipo_movimiento}"`);
+      
+      for (const movimiento of (data || [])) {
+        await crearReservaAutomatica(movimiento);
+      }
+    }
+    
+    // Si es TRASLADO, ejecutar inmediatamente (NO crear reserva)
+    if (tipo_movimiento === 'traslado_bodegas' && data && data.length > 0) {
+      console.log(`🔄 Traslado de bodegas detectado, ejecutando inmediatamente...`);
+      
+      try {
+        for (const movimiento of data) {
+          try {
+            // Ejecutar el traslado
+            await aprobarTraslado(movimiento);
+            
+            // Marcar el movimiento como aprobado
+            const { error: errorUpdate } = await supabase
+              .from('movimientos')
+              .update({
+                estado: 'aprobado',
+                fecha_aprobacion: new Date().toISOString(),
+                aprobado_por: creado_por // Auto-aprobado
+              })
+              .eq('id_movimiento', movimiento.id_movimiento);
+            
+            if (errorUpdate) {
+              console.error(`❌ Error al aprobar movimiento ${movimiento.id_movimiento}:`, errorUpdate);
+            } else {
+              console.log(`✅ Movimiento ${movimiento.id_movimiento} ejecutado y aprobado`);
+            }
+          } catch (error) {
+            console.error(`❌ Error al procesar movimiento ${movimiento.id_movimiento}:`, error);
+          }
+        }
+        
+        return {
+          success: true,
+          message: `Traslado de bodegas ejecutado y aprobado correctamente`,
+          data: {
+            movimientos_creados: data.length,
+            ids: data.map(m => m.id_movimiento)
+          }
+        };
+      } catch (error) {
+        console.error('❌ Error al ejecutar traslado:', error);
+        throw error;
+      }
+    }
+
+    return {
+      success: true,
+      message: `${data?.length || 0} movimientos creados exitosamente`,
+      data: {
+        movimientos_creados: data?.length || 0,
+        ids: data?.map((m: any) => m.id_movimiento) || []
+      }
+    };
+  } catch (error) {
+    console.error('Error al crear movimientos en lote:', error);
+    return {
+      success: false,
+      message: 'Error al crear movimientos en lote'
+    };
+  }
+}
+
+// ==========================================
+// CREAR RESERVA AUTOMÁTICA (al guardar como pendiente)
+// ==========================================
+async function crearReservaAutomatica(movimiento: Movimiento): Promise<void> {
+  try {
+    const {
+      id_producto,
+      cantidad,
+      id_ubicacion_origen,
+      id_caja_origen,
+      tipo_stock_origen
+    } = movimiento;
+
+    // Validar que tiene origen
+    if (!id_ubicacion_origen || !tipo_stock_origen) {
+      console.log('⚠️ Movimiento sin origen, no se crea reserva');
+      return;
+    }
+
+    console.log(`🔒 Creando reserva: Producto ${id_producto}, Cantidad ${cantidad}, Ubicación ${id_ubicacion_origen}, Caja ${id_caja_origen || 'suelta'}`);
+
+    // PASO 1: Buscar stock disponible (tipo 'general')
+    let query = supabase
+      .from('stock')
+      .select('*')
+      .eq('id_producto', id_producto)
+      .eq('id_ubicacion', id_ubicacion_origen)
+      .eq('tipo', 'general');
+
+    // Si hay caja, filtrar por id_caja; si no, buscar sueltos (id_caja IS NULL)
+    if (id_caja_origen) {
+      query = query.eq('id_caja', id_caja_origen);
+    } else {
+      query = query.is('id_caja', null);
+    }
+
+    const { data: stockGeneral, error: errorBusqueda } = await query.single();
+
+    if (errorBusqueda || !stockGeneral) {
+      const cajaInfo = id_caja_origen ? `Caja: ${id_caja_origen}` : 'Suelto';
+      throw new Error(`No se encontró stock general para reservar. Producto: ${id_producto}, Ubicación: ${id_ubicacion_origen}, ${cajaInfo}`);
+    }
+
+    // Validar que hay suficiente stock
+    if (stockGeneral.cantidad < cantidad) {
+      throw new Error(`Stock insuficiente. Disponible: ${stockGeneral.cantidad}, Requerido: ${cantidad}`);
+    }
+
+    // PASO 2: Restar del stock general
+    const nuevaCantidadGeneral = stockGeneral.cantidad - cantidad;
+    const { error: errorRestaGeneral } = await supabase
+      .from('stock')
+      .update({ 
+        cantidad: nuevaCantidadGeneral,
+        updated_at: new Date().toISOString()
+      })
+      .eq('id_stock', stockGeneral.id_stock);
+
+    if (errorRestaGeneral) throw errorRestaGeneral;
+
+    console.log(`✅ Stock general actualizado: ${stockGeneral.cantidad} → ${nuevaCantidadGeneral}`);
+
+    // PASO 3: Crear o actualizar registro de reserva
+    let queryReserva = supabase
+      .from('stock')
+      .select('*')
+      .eq('id_producto', id_producto)
+      .eq('id_ubicacion', id_ubicacion_origen)
+      .eq('tipo', 'reserva');
+
+    if (id_caja_origen) {
+      queryReserva = queryReserva.eq('id_caja', id_caja_origen);
+    } else {
+      queryReserva = queryReserva.is('id_caja', null);
+    }
+
+    const { data: stockReserva, error: errorBusquedaReserva } = await queryReserva.single();
+
+    if (stockReserva) {
+      // Ya existe un registro de reserva, sumarle
+      const nuevaCantidadReserva = stockReserva.cantidad + cantidad;
+      const { error: errorUpdateReserva } = await supabase
+        .from('stock')
+        .update({ 
+          cantidad: nuevaCantidadReserva,
+          updated_at: new Date().toISOString()
+        })
+        .eq('id_stock', stockReserva.id_stock);
+
+      if (errorUpdateReserva) throw errorUpdateReserva;
+      console.log(`✅ Reserva actualizada: ${stockReserva.cantidad} → ${nuevaCantidadReserva}`);
+    } else {
+      // No existe, crear nuevo registro de reserva
+      const { error: errorInsertReserva } = await supabase
+        .from('stock')
+        .insert([{
+          id_producto,
+          id_ubicacion: id_ubicacion_origen,
+          id_caja: id_caja_origen,
+          tipo: 'reserva',
+          cantidad
+        }]);
+
+      if (errorInsertReserva) throw errorInsertReserva;
+      console.log(`✅ Nueva reserva creada: ${cantidad} unidades`);
+    }
+
+    console.log(`🎉 Reserva automática completada para movimiento ${movimiento.id_movimiento}`);
+  } catch (error) {
+    console.error('❌ Error al crear reserva automática:', error);
+    throw error;
+  }
+}
+
+// ==========================================
+// ACTUALIZAR MOVIMIENTO (APROBAR/RECHAZAR)
+// ==========================================
+export async function updateMovimiento(
+  id: number,
+  updateData: UpdateMovimientoData
+): Promise<Movimiento> {
+  try {
+    // Obtener el movimiento actual antes de actualizarlo
+    const { data: movimientoActual, error: errorGet } = await supabase
+      .from('movimientos')
+      .select('*')
+      .eq('id_movimiento', id)
+      .single();
+
+    if (errorGet || !movimientoActual) {
+      throw new Error(`Movimiento ${id} no encontrado`);
+    }
+
+    // Si se está aprobando o rechazando, agregar fecha
+    if (updateData.estado && updateData.estado !== 'pendiente') {
+      updateData.fecha_aprobacion = new Date().toISOString();
+    }
+
+    const { data, error } = await supabase
+      .from('movimientos')
+      .update(updateData)
+      .eq('id_movimiento', id)
+      .select()
+      .single();
+
+    if (error) throw error;
+
+    // Si se aprobó, aplicar al stock
+    if (updateData.estado === 'aprobado') {
+      await aprobarMovimiento(data);
+    }
+
+    // Si se rechazó, devolver reserva
+    if (updateData.estado === 'rechazado') {
+      await rechazarMovimiento(data);
+    }
+
+    return data;
+  } catch (error) {
+    console.error(`Error al actualizar movimiento ${id}:`, error);
+    throw error;
+  }
+}
+
+// ==========================================
+// APROBAR MOVIMIENTO (eliminar reserva y restar stock)
+// ==========================================
+async function aprobarMovimiento(movimiento: Movimiento): Promise<void> {
+  try {
+    const {
+      id_producto,
+      tipo_movimiento,
+      cantidad,
+      id_ubicacion_origen,
+      id_caja_origen
+    } = movimiento;
+
+    console.log(`✅ Aprobando movimiento ${movimiento.id_movimiento} de tipo "${tipo_movimiento}"`);
+    console.log(`🔍 DEBUG: tipo_movimiento exacto = "${tipo_movimiento}" (length: ${tipo_movimiento?.length})`);
+    console.log(`🔍 DEBUG: ¿Es traslado? ${tipo_movimiento === 'traslado_bodegas'}`);
+
+    // LÓGICA ESPECÍFICA PARA INGRESO DE MERCANCÍA
+    if (tipo_movimiento === 'ingreso_mercancia') {
+      await manejarIngresoMercancia(movimiento);
+      return;
+    }
+
+    // LÓGICA ESPECÍFICA PARA RETIRO DE FULL Y DEVOLUCIONES (siempre a Bodega Oficina)
+    if (tipo_movimiento === 'retiro_full' || tipo_movimiento === 'devolucion') {
+      await manejarRetornoProductos(movimiento);
+      return;
+    }
+
+    // LÓGICA ESPECÍFICA PARA TRASLADO ENTRE BODEGAS
+    if (tipo_movimiento === 'traslado_bodegas') {
+      console.log('🔄 Detectado traslado_bodegas, llamando aprobarTraslado...');
+      await aprobarTraslado(movimiento);
+      console.log('✅ aprobarTraslado completado');
+      return;
+    }
+
+    // LÓGICA ESPECÍFICA PARA AJUSTES
+    if (tipo_movimiento === 'ajuste') {
+      await manejarAjuste(movimiento);
+      return;
+    }
+
+    // LÓGICA PARA MOVIMIENTOS DE SALIDA
+    const movimientosDeSalida = ['ventas', 'salida_full', 'salida_consigna', 'salida_consigna_bw'];
+    if (movimientosDeSalida.includes(tipo_movimiento)) {
+      // PASO 1: Buscar y eliminar el stock reservado
+      let queryAprobacion = supabase
+        .from('stock')
+        .select('*')
+        .eq('id_producto', id_producto)
+        .eq('id_ubicacion', id_ubicacion_origen!)
+        .eq('tipo', 'reserva');
+
+      if (id_caja_origen) {
+        queryAprobacion = queryAprobacion.eq('id_caja', id_caja_origen);
+      } else {
+        queryAprobacion = queryAprobacion.is('id_caja', null);
+      }
+
+      const { data: stockReserva, error: errorBusqueda } = await queryAprobacion.single();
+
+      if (!stockReserva) {
+        throw new Error(`No se encontró stock reservado para el movimiento ${movimiento.id_movimiento}`);
+      }
+
+      // PASO 2: Restar la cantidad del movimiento de la reserva
+      const nuevaCantidadReserva = stockReserva.cantidad - cantidad;
+
+      if (nuevaCantidadReserva < 0) {
+        throw new Error(`Reserva insuficiente. Reservado: ${stockReserva.cantidad}, Requerido: ${cantidad}`);
+      }
+
+      if (nuevaCantidadReserva === 0) {
+        // Eliminar el registro si se quedó en 0
+        const { error: errorDelete } = await supabase
+          .from('stock')
+          .delete()
+          .eq('id_stock', stockReserva.id_stock);
+
+        if (errorDelete) throw errorDelete;
+        console.log(`🗑️ Stock reservado eliminado (cantidad = 0)`);
+        
+        // Si es de caja, verificar si el stock general de la caja quedó en 0 y marcarlo como inactivo
+        if (id_caja_origen) {
+          const { data: stockCaja, error: errorBusquedaCaja } = await supabase
+            .from('stock')
+            .select('*')
+            .eq('id_producto', id_producto)
+            .eq('id_ubicacion', id_ubicacion_origen)
+            .eq('id_caja', id_caja_origen)
+            .eq('tipo', 'general')
+            .single();
+            
+          if (stockCaja && stockCaja.cantidad === 0) {
+            // Eliminar el registro de stock general en 0
+            const { error: errorDeleteStock } = await supabase
+              .from('stock')
+              .delete()
+              .eq('id_stock', stockCaja.id_stock);
+              
+            if (errorDeleteStock) {
+              console.error('⚠️ Error al eliminar stock en 0:', errorDeleteStock);
+            } else {
+              console.log(`🗑️ Registro de stock general en 0 eliminado`);
+            }
+            
+            // Marcar la caja como inactiva
+            const { error: errorUpdateCaja } = await supabase
+              .from('cajas')
+              .update({ 
+                activa: false,
+                updated_at: new Date().toISOString()
+              })
+              .eq('id_caja', id_caja_origen);
+              
+            if (errorUpdateCaja) {
+              console.error('⚠️ Error al marcar caja como inactiva:', errorUpdateCaja);
+            } else {
+              console.log(`🔴 Caja ${id_caja_origen} marcada como inactiva (stock en 0)`);
+            }
+          }
+        }
+      } else {
+        // Actualizar la cantidad restante
+        const { error: errorUpdate } = await supabase
+          .from('stock')
+          .update({ 
+            cantidad: nuevaCantidadReserva,
+            updated_at: new Date().toISOString()
+          })
+          .eq('id_stock', stockReserva.id_stock);
+
+        if (errorUpdate) throw errorUpdate;
+        console.log(`✅ Stock reservado actualizado: ${stockReserva.cantidad} → ${nuevaCantidadReserva}`);
+      }
+
+      console.log(`🎉 Movimiento aprobado: ${cantidad} unidades de producto ${id_producto} eliminadas del stock`);
+      return;
+    }
+
+    // Para otros tipos de movimientos, usar la lógica anterior
+    console.log(`⚠️ Tipo de movimiento "${tipo_movimiento}" no maneja reservas automáticas`);
+  } catch (error) {
+    console.error('❌ Error al aprobar movimiento:', error);
+    throw error;
+  }
+}
+
+// ==========================================
+// APROBAR TRASLADO ENTRE BODEGAS (mover ubicación, NO cantidad)
+// ==========================================
+async function aprobarTraslado(movimiento: Movimiento): Promise<void> {
+  try {
+    const {
+      id_producto,
+      id_ubicacion_origen,
+      id_ubicacion_destino,
+      id_caja_origen
+    } = movimiento;
+
+    console.log(`🔄 Trasladando producto ${id_producto}`);
+    console.log(`   Origen: Ubicación ${id_ubicacion_origen}, Caja ${id_caja_origen || 'suelto'}`);
+    console.log(`   Destino: Ubicación ${id_ubicacion_destino}`);
+
+    // Validar que tiene origen y destino
+    if (!id_ubicacion_origen || !id_ubicacion_destino) {
+      throw new Error('El traslado debe tener ubicación de origen y destino');
+    }
+
+    // PASO 1: Si es CAJA, mover la caja y TODO su stock (NO solo el producto actual)
+    if (id_caja_origen) {
+      console.log(`📦 Trasladando CAJA completa: ${id_caja_origen}`);
+      
+      // 1.1. Obtener el código de la caja
+      const { data: cajaInfo, error: errorCajaInfo } = await supabase
+        .from('cajas')
+        .select('codigo_caja')
+        .eq('id_caja', id_caja_origen)
+        .single();
+      
+      if (errorCajaInfo || !cajaInfo) {
+        throw new Error(`No se encontró la caja ${id_caja_origen}`);
+      }
+
+      // 1.2. Actualizar la ubicación de la caja en tabla cajas
+      const { error: errorUpdateCaja } = await supabase
+        .from('cajas')
+        .update({ 
+          id_ubicacion: id_ubicacion_destino,
+          updated_at: new Date().toISOString()
+        })
+        .eq('id_caja', id_caja_origen);
+
+      if (errorUpdateCaja) throw errorUpdateCaja;
+      console.log(`📦 Caja ${cajaInfo.codigo_caja} (ID: ${id_caja_origen}) movida a ubicación ${id_ubicacion_destino}`);
+
+      // 1.3. Actualizar la ubicación de TODO el stock de esta caja (NO solo el producto del movimiento)
+      const { data: todoStock, error: errorStock } = await supabase
+        .from('stock')
+        .select('id_stock, id_producto')
+        .eq('id_caja', id_caja_origen);
+
+      if (errorStock) throw errorStock;
+
+      if (todoStock && todoStock.length > 0) {
+        // Actualizar TODA la caja (todos los productos dentro)
+        const { error: errorUpdateTodoStock } = await supabase
+          .from('stock')
+          .update({ 
+            id_ubicacion: id_ubicacion_destino,
+            updated_at: new Date().toISOString()
+          })
+          .eq('id_caja', id_caja_origen);
+
+        if (errorUpdateTodoStock) throw errorUpdateTodoStock;
+        console.log(`✅ ${todoStock.length} registros de stock de la caja actualizados a ubicación ${id_ubicacion_destino}`);
+      }
+
+      console.log(`🎉 Caja completa trasladada exitosamente`);
+    } else {
+      // PASO 2: Si es SUELTO, cambiar ubicación (NO restar/sumar, solo mover)
+      console.log(`🏷️ Trasladando stock SUELTO`);
+      
+      // 2.1. Actualizar ubicación del stock suelto
+      const { error: errorUpdateSuelto } = await supabase
+        .from('stock')
+        .update({ 
+          id_ubicacion: id_ubicacion_destino,
+          updated_at: new Date().toISOString()
+        })
+        .eq('id_producto', id_producto)
+        .eq('id_ubicacion', id_ubicacion_origen)
+        .eq('tipo', 'general')
+        .is('id_caja', null);
+
+      if (errorUpdateSuelto) {
+        // Si falla, probablemente ya existe stock en destino - entonces no hacer nada
+        console.log(`⚠️ No se pudo actualizar stock suelto: ${errorUpdateSuelto.message}`);
+        console.log(`📝 Verificar manualmente si ya existe stock en destino`);
+      } else {
+        console.log(`✅ Stock suelto actualizado a ubicación ${id_ubicacion_destino}`);
+      }
+    }
+
+    console.log(`🎉 Traslado completado: de ubicación ${id_ubicacion_origen} → ${id_ubicacion_destino}`);
+  } catch (error) {
+    console.error('❌ Error al aprobar traslado:', error);
+    throw error;
+  }
+}
+
+// ==========================================
+// RECHAZAR MOVIMIENTO (devolver reserva a stock general)
+// ==========================================
+async function rechazarMovimiento(movimiento: Movimiento): Promise<void> {
+  try {
+    const {
+      id_producto,
+      tipo_movimiento,
+      cantidad,
+      id_ubicacion_origen,
+      id_caja_origen
+    } = movimiento;
+
+    console.log(`❌ Rechazando movimiento ${movimiento.id_movimiento} de tipo "${tipo_movimiento}"`);
+
+    // Si es INGRESO DE MERCANCIA, eliminar las cajas temporales creadas
+    if (tipo_movimiento === 'ingreso_mercancia') {
+      // Buscar todas las cajas ligadas a este movimiento
+      const { data: cajasMovimiento, error: errorBusquedaCajas } = await supabase
+        .from('cajas')
+        .select('id_caja, codigo_caja')
+        .eq('id_movimiento', movimiento.id_movimiento);
+        
+      if (errorBusquedaCajas) {
+        console.error(`⚠️ Error al buscar cajas del movimiento:`, errorBusquedaCajas);
+      } else if (cajasMovimiento && cajasMovimiento.length > 0) {
+        for (const caja of cajasMovimiento) {
+          // Verificar si la caja tiene stock
+          const { data: stockCaja } = await supabase
+            .from('stock')
+            .select('*')
+            .eq('id_caja', caja.id_caja);
+            
+          if (!stockCaja || stockCaja.length === 0) {
+            // La caja no tiene stock, eliminarla
+            const { error: errorDeleteCaja } = await supabase
+              .from('cajas')
+              .delete()
+              .eq('id_caja', caja.id_caja);
+              
+            if (errorDeleteCaja) {
+              console.error(`⚠️ Error al eliminar caja temporal ${caja.codigo_caja}:`, errorDeleteCaja);
+            } else {
+              console.log(`🗑️ Caja temporal eliminada: ${caja.codigo_caja} (ID: ${caja.id_caja})`);
+            }
+          } else {
+            console.log(`⚠️ La caja ${caja.codigo_caja} tiene stock, no se elimina`);
+          }
+        }
+      }
+      return; // No devolver reserva para ingresos
+    }
+    
+    // Solo devolver reserva si es un movimiento de salida (NO traslado)
+    const movimientosDeSalida = ['ventas', 'salida_full', 'salida_consigna', 'salida_consigna_bw'];
+    
+    // Si es traslado, no hacer nada (porque ya se ejecutó y no tiene reserva)
+    if (tipo_movimiento === 'traslado_bodegas') {
+      console.log(`⚠️ Traslados no tienen reservas para devolver`);
+      return;
+    }
+    
+    if (!movimientosDeSalida.includes(tipo_movimiento)) {
+      console.log(`⚠️ Tipo de movimiento "${tipo_movimiento}" no maneja reservas automáticas`);
+      return;
+    }
+
+    // PASO 1: Buscar el stock reservado
+    let queryRechazoReserva = supabase
+      .from('stock')
+      .select('*')
+      .eq('id_producto', id_producto)
+      .eq('id_ubicacion', id_ubicacion_origen!)
+      .eq('tipo', 'reserva');
+
+    if (id_caja_origen) {
+      queryRechazoReserva = queryRechazoReserva.eq('id_caja', id_caja_origen);
+    } else {
+      queryRechazoReserva = queryRechazoReserva.is('id_caja', null);
+    }
+
+    const { data: stockReserva, error: errorBusquedaReserva } = await queryRechazoReserva.single();
+
+    if (!stockReserva) {
+      console.log(`⚠️ No se encontró stock reservado para devolver (puede que ya se haya procesado)`);
+      return;
+    }
+
+    // PASO 2: Devolver al stock general
+    let queryRechazoGeneral = supabase
+      .from('stock')
+      .select('*')
+      .eq('id_producto', id_producto)
+      .eq('id_ubicacion', id_ubicacion_origen!)
+      .eq('tipo', 'general');
+
+    if (id_caja_origen) {
+      queryRechazoGeneral = queryRechazoGeneral.eq('id_caja', id_caja_origen);
+    } else {
+      queryRechazoGeneral = queryRechazoGeneral.is('id_caja', null);
+    }
+
+    const { data: stockGeneral, error: errorBusquedaGeneral } = await queryRechazoGeneral.single();
+
+    if (stockGeneral) {
+      // Sumar de vuelta al stock general
+      const nuevaCantidadGeneral = stockGeneral.cantidad + cantidad;
+      const { error: errorUpdateGeneral } = await supabase
+        .from('stock')
+        .update({ 
+          cantidad: nuevaCantidadGeneral,
+          updated_at: new Date().toISOString()
+        })
+        .eq('id_stock', stockGeneral.id_stock);
+
+      if (errorUpdateGeneral) throw errorUpdateGeneral;
+      console.log(`✅ Stock general restaurado: ${stockGeneral.cantidad} → ${nuevaCantidadGeneral}`);
+    } else {
+      // Crear nuevo registro de stock general si no existe
+      const { error: errorInsertGeneral } = await supabase
+        .from('stock')
+        .insert([{
+          id_producto,
+          id_ubicacion: id_ubicacion_origen!,
+          id_caja: id_caja_origen,
+          tipo: 'general',
+          cantidad
+        }]);
+
+      if (errorInsertGeneral) throw errorInsertGeneral;
+      console.log(`✅ Stock general creado: ${cantidad} unidades`);
+    }
+
+    // PASO 3: Restar de la reserva
+    const nuevaCantidadReserva = stockReserva.cantidad - cantidad;
+
+    if (nuevaCantidadReserva === 0) {
+      // Eliminar el registro si se quedó en 0
+      const { error: errorDelete } = await supabase
+        .from('stock')
+        .delete()
+        .eq('id_stock', stockReserva.id_stock);
+
+      if (errorDelete) throw errorDelete;
+      console.log(`🗑️ Stock reservado eliminado (devuelto completamente)`);
+    } else {
+      // Actualizar la cantidad restante
+      const { error: errorUpdate } = await supabase
+        .from('stock')
+        .update({ 
+          cantidad: nuevaCantidadReserva,
+          updated_at: new Date().toISOString()
+        })
+        .eq('id_stock', stockReserva.id_stock);
+
+      if (errorUpdate) throw errorUpdate;
+      console.log(`✅ Stock reservado actualizado: ${stockReserva.cantidad} → ${nuevaCantidadReserva}`);
+    }
+
+    console.log(`🎉 Movimiento rechazado: ${cantidad} unidades devueltas al stock general`);
+  } catch (error) {
+    console.error('❌ Error al rechazar movimiento:', error);
+    throw error;
+  }
+}
+
+// ==========================================
+// MANEJAR AJUSTES
+// ==========================================
+async function manejarAjuste(movimiento: Movimiento): Promise<void> {
+  const { tipo_ajuste } = movimiento;
+
+  console.log(`🔧 Procesando ajuste de tipo: ${tipo_ajuste}`);
+
+  switch (tipo_ajuste) {
+    case 'liberar_productos':
+      await manejarLiberacionProductos(movimiento);
+      break;
+    case 'cambiar_tipo':
+      await manejarCambioTipoStock(movimiento);
+      break;
+    default:
+      throw new Error(`Tipo de ajuste "${tipo_ajuste}" no implementado`);
+  }
+}
+
+// ==========================================
+// CAMBIAR TIPO DE STOCK A DAMAGED (marcar como merma)
+// ==========================================
+async function manejarCambioTipoStock(movimiento: Movimiento): Promise<void> {
+  try {
+    const {
+      id_producto,
+      cantidad,
+      id_ubicacion_origen,
+      id_caja_origen
+    } = movimiento;
+
+    console.log(`🏷️ Cambiando tipo de stock a DAMAGED: ${cantidad} unidades del producto ${id_producto}`);
+    console.log(`   Ubicación: ${id_ubicacion_origen}, Caja: ${id_caja_origen || 'suelto'}`);
+
+    if (!id_ubicacion_origen) {
+      throw new Error('Se requiere ubicación de origen');
+    }
+
+    // PASO 1: RESTAR de stock "general"
+    await actualizarStock({
+      id_producto,
+      id_ubicacion: id_ubicacion_origen,
+      id_caja: id_caja_origen || null,
+      tipo: 'general',
+      cantidad: -cantidad // RESTAR
+    });
+
+    console.log(`✅ Stock general reducido en ${cantidad} unidades`);
+
+    // PASO 2: SUMAR a stock "damaged" (en la MISMA ubicación)
+    await actualizarStock({
+      id_producto,
+      id_ubicacion: id_ubicacion_origen,
+      id_caja: id_caja_origen || null,
+      tipo: 'damaged',
+      cantidad: +cantidad // SUMAR
+    });
+
+    console.log(`✅ ${cantidad} unidades marcadas como DAMAGED (merma) en ubicación ${id_ubicacion_origen}`);
+  } catch (error) {
+    console.error('❌ Error al cambiar tipo de stock:', error);
+    throw error;
+  }
+}
+
+// ==========================================
+// LIBERAR PRODUCTOS DE CAJA (pasar de caja a sueltos)
+// ==========================================
+async function manejarLiberacionProductos(movimiento: Movimiento): Promise<void> {
+  try {
+    const {
+      id_producto,
+      cantidad,
+      id_ubicacion_origen,
+      id_caja_origen,
+      id_ubicacion_destino
+    } = movimiento;
+
+    console.log(`📦 Liberando ${cantidad} productos de caja ${id_caja_origen}`);
+    console.log(`   Origen: Ubicación ${id_ubicacion_origen}, Caja ${id_caja_origen}`);
+    console.log(`   Destino: Ubicación ${id_ubicacion_destino} (SUELTOS)`);
+
+    // Validar que tiene caja de origen
+    if (!id_caja_origen) {
+      throw new Error('La liberación de productos requiere una caja de origen');
+    }
+
+    if (!id_ubicacion_destino) {
+      throw new Error('La liberación de productos requiere una ubicación de destino');
+    }
+
+    // PASO 1: RESTAR de la caja
+    await actualizarStock({
+      id_producto,
+      id_ubicacion: id_ubicacion_origen!,
+      id_caja: id_caja_origen,
+      tipo: 'general',
+      cantidad: -cantidad // RESTAR
+    });
+
+    console.log(`✅ Stock de caja reducido en ${cantidad} unidades`);
+
+    // PASO 2: SUMAR como sueltos en destino
+    await actualizarStock({
+      id_producto,
+      id_ubicacion: id_ubicacion_destino,
+      id_caja: null, // SUELTOS
+      tipo: 'general',
+      cantidad: +cantidad // SUMAR
+    });
+
+    console.log(`✅ ${cantidad} productos liberados como sueltos en ubicación ${id_ubicacion_destino}`);
+  } catch (error) {
+    console.error('❌ Error al liberar productos:', error);
+    throw error;
+  }
+}
+
+// ==========================================
+// MANEJAR RETORNO DE PRODUCTOS (retiro_full, devolucion)
+// Siempre van a Bodega Oficina (id = 4), solo sueltos
+// ==========================================
+async function manejarRetornoProductos(movimiento: Movimiento): Promise<void> {
+  try {
+    const {
+      id_producto,
+      cantidad,
+      tipo_movimiento
+    } = movimiento;
+
+    const BODEGA_OFICINA_ID = 4;
+
+    console.log(`📦 Procesando ${tipo_movimiento}: ${cantidad} unidades del producto ${id_producto}`);
+    console.log(`📍 Destino: Bodega Oficina (id_ubicacion: ${BODEGA_OFICINA_ID})`);
+
+    // Validar que el producto existe
+    const { data: producto, error: errorProducto } = await supabase
+      .from('productos')
+      .select('id_producto, sku, descripcion')
+      .eq('id_producto', id_producto)
+      .single();
+
+    if (errorProducto || !producto) {
+      throw new Error(`Producto con ID ${id_producto} no encontrado`);
+    }
+
+    // Sumar al stock suelto en Bodega Oficina (tipo 'general', sin caja)
+    await actualizarStock({
+      id_producto,
+      id_ubicacion: BODEGA_OFICINA_ID,
+      id_caja: null, // Siempre suelto
+      tipo: 'general',
+      cantidad: +cantidad // Sumar
+    });
+
+    console.log(`✅ ${tipo_movimiento} aplicado: ${cantidad} unidades de ${producto.sku} agregadas a Bodega Oficina (sueltas)`);
+  } catch (error) {
+    console.error(`❌ Error al manejar ${movimiento.tipo_movimiento}:`, error);
+    throw error;
+  }
+}
+
+// ==========================================
+// MANEJAR INGRESO DE MERCANCÍA
+// ==========================================
+async function manejarIngresoMercancia(movimiento: Movimiento): Promise<void> {
+  try {
+    const {
+      id_producto,
+      cantidad,
+      id_ubicacion_destino,
+      tipo_stock_destino
+    } = movimiento;
+
+    // Obtener el código de caja del movimiento desde la tabla movimientos
+    const { data: movimientoCompleto, error: errorMovimiento } = await supabase
+      .from('movimientos')
+      .select('caja_destino_codigo')
+      .eq('id_movimiento', movimiento.id_movimiento)
+      .single();
+
+    if (errorMovimiento) {
+      throw new Error(`Error al obtener movimiento completo: ${errorMovimiento.message}`);
+    }
+
+    const caja_destino_codigo = movimientoCompleto?.caja_destino_codigo;
+
+    // Validar que el producto existe
+    const { data: producto, error: errorProducto } = await supabase
+      .from('productos')
+      .select('id_producto, sku, descripcion')
+      .eq('id_producto', id_producto)
+      .single();
+
+    if (errorProducto || !producto) {
+      throw new Error(`Producto con ID ${id_producto} no encontrado`);
+    }
+
+    // Si es una caja, usar la caja temporal que ya se creó al guardar como pendiente
+    let id_caja_final = movimiento.id_caja_destino;
+    
+    if (id_caja_final) {
+      console.log(`✅ Usando caja existente: ${id_caja_final}`);
+    }
+
+    // Actualizar o crear registro de stock
+    await actualizarStock({
+      id_producto,
+      id_ubicacion: id_ubicacion_destino!,
+      id_caja: id_caja_final,
+      tipo: tipo_stock_destino!,
+      cantidad: +cantidad // Sumar
+    });
+
+    console.log(`✅ Ingreso de mercancía aplicado: ${cantidad} unidades de ${producto.sku} en ubicación ${id_ubicacion_destino}`);
+  } catch (error) {
+    console.error('Error al manejar ingreso de mercancía:', error);
+    throw error;
+  }
+}
+
+// ==========================================
+// ACTUALIZAR STOCK (Helper)
+// ==========================================
+interface ActualizarStockParams {
+  id_producto: number;
+  id_ubicacion: number;
+  id_caja: number | null;
+  tipo: 'general' | 'reserva' | 'damaged';
+  cantidad: number; // Positivo para sumar, negativo para restar
+}
+
+async function actualizarStock(params: ActualizarStockParams): Promise<void> {
+  const { id_producto, id_ubicacion, id_caja, tipo, cantidad } = params;
+
+  try {
+    // Verificar si existe el registro de stock
+    let queryStock = supabase
+      .from('stock')
+      .select('*')
+      .eq('id_producto', id_producto)
+      .eq('id_ubicacion', id_ubicacion)
+      .eq('tipo', tipo);
+
+    if (id_caja) {
+      queryStock = queryStock.eq('id_caja', id_caja);
+    } else {
+      queryStock = queryStock.is('id_caja', null);
+    }
+
+    const { data: stockExistente, error: errorBusqueda } = await queryStock.single();
+
+    if (stockExistente) {
+      // Actualizar stock existente
+      const nuevaCantidad = stockExistente.cantidad + cantidad;
+
+      if (nuevaCantidad < 0) {
+        throw new Error(`Stock insuficiente. Disponible: ${stockExistente.cantidad}, Requerido: ${Math.abs(cantidad)}`);
+      }
+
+      const { error: errorUpdate } = await supabase
+        .from('stock')
+        .update({ 
+          cantidad: nuevaCantidad,
+          updated_at: new Date().toISOString()
+        })
+        .eq('id_stock', stockExistente.id_stock);
+
+      if (errorUpdate) throw errorUpdate;
+    } else {
+      // Crear nuevo registro de stock
+      if (cantidad < 0) {
+        throw new Error('No se puede restar stock de un registro que no existe');
+      }
+
+      const { error: errorInsert } = await supabase
+        .from('stock')
+        .insert([{
+          id_producto,
+          id_ubicacion,
+          id_caja,
+          tipo,
+          cantidad
+        }]);
+
+      if (errorInsert) throw errorInsert;
+    }
+  } catch (error) {
+    console.error('Error al actualizar stock:', error);
+    throw error;
+  }
+}
+
+// ==========================================
+// ELIMINAR MOVIMIENTO (Solo si está pendiente)
+// ==========================================
+export async function deleteMovimiento(id: number): Promise<void> {
+  try {
+    // Verificar que esté pendiente
+    const { data: movimiento } = await supabase
+      .from('movimientos')
+      .select('estado')
+      .eq('id_movimiento', id)
+      .single();
+
+    if (movimiento?.estado !== 'pendiente') {
+      throw new Error('Solo se pueden eliminar movimientos pendientes');
+    }
+
+    const { error } = await supabase
+      .from('movimientos')
+      .delete()
+      .eq('id_movimiento', id);
+
+    if (error) throw error;
+  } catch (error) {
+    console.error(`Error al eliminar movimiento ${id}:`, error);
+    throw error;
+  }
+}
+
+// ==========================================
+// OBTENER ESTADÍSTICAS DE MOVIMIENTOS
+// ==========================================
+export async function getEstadisticasMovimientos() {
+  try {
+    const { data, error } = await supabase
+      .from('movimientos')
+      .select('estado, tipo_movimiento');
+
+    if (error) throw error;
+
+    const estadisticas = {
+      total: data?.length || 0,
+      pendientes: data?.filter(m => m.estado === 'pendiente').length || 0,
+      aprobados: data?.filter(m => m.estado === 'aprobado').length || 0,
+      rechazados: data?.filter(m => m.estado === 'rechazado').length || 0,
+      por_tipo: {} as Record<string, number>
+    };
+
+    // Contar por tipo
+    data?.forEach(m => {
+      estadisticas.por_tipo[m.tipo_movimiento] = (estadisticas.por_tipo[m.tipo_movimiento] || 0) + 1;
+    });
+
+    return estadisticas;
+  } catch (error) {
+    console.error('Error al obtener estadísticas:', error);
+    throw error;
+  }
+}
+

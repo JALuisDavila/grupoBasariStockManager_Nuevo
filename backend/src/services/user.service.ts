@@ -6,7 +6,9 @@ import type {
   LoginRequestBody,
   LoginResponse,
   UpdateSessionData,
-  SessionStatus
+  SessionStatus,
+  UserRole,
+  UserCountry
 } from '../types/index.js';
 
 // Importar bcryptjs (compatible con ES modules y TypeScript)
@@ -74,7 +76,8 @@ export async function createAcceptedUser(
       created_by: adminId,
       estado_sesion: 'offline' as SessionStatus,
       ultima_conexion: new Date().toISOString(),
-      tiempo_activo: '0 seconds'
+      tiempo_activo: '0 seconds',
+      acceso_finanzas: userData.acceso_finanzas || false // Permiso para Finanzas (por defecto false)
     };
 
     const { data, error } = await supabase
@@ -197,14 +200,27 @@ export async function updateSessionStatus(
   sessionData: UpdateSessionData
 ): Promise<ApiResponse<void>> {
   try {
-    const { error } = await supabase
+    console.log('🔍 [DEBUG updateSessionStatus] userId:', userId);
+    console.log('🔍 [DEBUG updateSessionStatus] sessionData:', sessionData);
+    
+    // Remover userId del sessionData si viene en el body (no es un campo de la tabla)
+    const { userId: _, ...cleanSessionData } = sessionData as any;
+    
+    console.log('🔍 [DEBUG updateSessionStatus] cleanSessionData:', cleanSessionData);
+    
+    const { data, error } = await supabase
       .from('usuarios_aceptados')
-      .update(sessionData)
-      .eq('id', userId);
+      .update(cleanSessionData)
+      .eq('id', userId)
+      .select()
+      .single();
 
     if (error) {
+      console.error('❌ [DEBUG updateSessionStatus] Error:', error);
       throw new Error(error.message);
     }
+
+    console.log('✅ [DEBUG updateSessionStatus] Actualizado:', data);
 
     return {
       success: true,
@@ -250,6 +266,53 @@ export async function getActiveUsers(): Promise<ApiResponse<UsuarioAceptado[]>> 
     return {
       success: false,
       message: 'Error al obtener usuarios activos',
+      error: errorMessage
+    };
+  }
+}
+
+/**
+ * Actualizar datos de un usuario existente
+ */
+export async function updateUser(
+  userId: string,
+  updateData: {
+    rol?: UserRole;
+    pais?: UserCountry;
+    acceso_finanzas?: boolean;
+  }
+): Promise<ApiResponse<UsuarioAceptado>> {
+  try {
+    const updates: any = {};
+
+    if (updateData.rol !== undefined) updates.rol = updateData.rol;
+    if (updateData.pais !== undefined) updates.pais = updateData.pais;
+    if (updateData.acceso_finanzas !== undefined) updates.acceso_finanzas = updateData.acceso_finanzas;
+
+    const { data, error } = await supabase
+      .from('usuarios_aceptados')
+      .update(updates)
+      .eq('id', userId)
+      .select()
+      .single();
+
+    if (error) {
+      throw new Error(`Error en Supabase: ${error.message}`);
+    }
+
+    const { password_hash, ...usuarioSinPassword } = data;
+
+    return {
+      success: true,
+      message: 'Usuario actualizado exitosamente',
+      data: usuarioSinPassword as UsuarioAceptado
+    };
+
+  } catch (error) {
+    const errorMessage = error instanceof Error ? error.message : 'Error desconocido';
+    return {
+      success: false,
+      message: 'Error al actualizar usuario',
       error: errorMessage
     };
   }

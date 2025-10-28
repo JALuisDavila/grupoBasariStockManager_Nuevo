@@ -7,7 +7,7 @@ import type {
   CreateCategoriaData,
   Proveedor,
   CreateProveedorData,
-  Canal,
+  // Canal,
   Marca,
   CreateMarcaData,
   ProductsResponse,
@@ -31,6 +31,40 @@ interface ApiResponse<T> {
 // ==========================================
 
 /**
+ * Interfaz para filtros de productos
+ */
+export interface ProductosFiltros {
+  page?: number;
+  limit?: number;
+  search?: string;
+  marca_id?: number;
+  categoria_id?: number;
+  proveedor_id?: number;
+  canal_id?: number;
+  estado?: string;
+  order_by?: string;
+  order_direction?: 'asc' | 'desc';
+}
+
+/**
+ * Respuesta paginada de productos
+ */
+export interface ProductosPaginados {
+  productos: ProductoCompleto[];
+  total: number;
+  page: number;
+  limit: number;
+  total_pages: number;
+}
+
+export interface ProductosPaginadosResponse {
+  success: boolean;
+  message: string;
+  data?: ProductosPaginados;
+  error?: string;
+}
+
+/**
  * Obtener todos los productos
  */
 export async function getAllProducts(): Promise<ProductsResponse> {
@@ -42,6 +76,36 @@ export async function getAllProducts(): Promise<ProductsResponse> {
     return {
       success: false,
       message: 'Error al obtener productos',
+      error: error instanceof Error ? error.message : 'Error desconocido'
+    };
+  }
+}
+
+/**
+ * Obtener productos con paginación
+ */
+export async function getProductsPaginated(filtros: ProductosFiltros = {}): Promise<ProductosPaginadosResponse> {
+  try {
+    const params = new URLSearchParams();
+    
+    if (filtros.page) params.append('page', filtros.page.toString());
+    if (filtros.limit) params.append('limit', filtros.limit.toString());
+    if (filtros.search) params.append('search', filtros.search);
+    if (filtros.marca_id) params.append('marca_id', filtros.marca_id.toString());
+    if (filtros.categoria_id) params.append('categoria_id', filtros.categoria_id.toString());
+    if (filtros.proveedor_id) params.append('proveedor_id', filtros.proveedor_id.toString());
+    if (filtros.canal_id) params.append('canal_id', filtros.canal_id.toString());
+    if (filtros.estado) params.append('estado', filtros.estado);
+    if (filtros.order_by) params.append('order_by', filtros.order_by);
+    if (filtros.order_direction) params.append('order_direction', filtros.order_direction);
+
+    const response = await apiClient.get(`/products/paginated?${params.toString()}`);
+    return response as unknown as ProductosPaginadosResponse;
+  } catch (error) {
+    console.error('Error al obtener productos paginados:', error);
+    return {
+      success: false,
+      message: 'Error al obtener productos paginados',
       error: error instanceof Error ? error.message : 'Error desconocido'
     };
   }
@@ -113,7 +177,7 @@ export async function updateProduct(id: number, updateData: UpdateProductoData):
       Object.entries(updateData).forEach(([key, value]) => {
         if (key === 'imagenes') {
           // Agregar archivos de imágenes
-          updateData.imagenes?.forEach((file, index) => {
+          updateData.imagenes?.forEach((file) => {
             formData.append('imagenes', file);
           });
         } else if (key === 'canales' && Array.isArray(value)) {

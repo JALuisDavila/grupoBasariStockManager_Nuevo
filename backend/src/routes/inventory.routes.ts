@@ -7,6 +7,9 @@ import {
   getStockSueltoController,
   // Ajuste de stock
   ajustarStockController,
+  // Búsqueda de stock
+  buscarStockProductoController,
+  buscarCajaController,
   // Ubicaciones
   getAllUbicacionesController,
   createUbicacionController,
@@ -48,6 +51,24 @@ router.get('/stock/by-box', getStockPorCajaController);
  * Obtener stock suelto (sin caja)
  */
 router.get('/stock/loose', getStockSueltoController);
+
+// ==========================================
+// BÚSQUEDA DE STOCK
+// ==========================================
+
+/**
+ * GET /api/inventory/search/:sku
+ * Buscar stock disponible de un producto con prioridad en Bodega Oficina
+ * Busca por SKU o EAN
+ */
+router.get('/search/:sku', buscarStockProductoController);
+
+/**
+ * GET /api/inventory/search-box/:codigo
+ * Buscar caja por código y listar productos dentro
+ * Detecta si es caja mixta (múltiples productos)
+ */
+router.get('/search-box/:codigo', buscarCajaController);
 
 // ==========================================
 // AJUSTE DE STOCK

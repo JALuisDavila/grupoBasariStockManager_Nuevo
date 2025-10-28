@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { Button } from '../components/Button';
 import { Input } from '../components/Input';
+import { useAuth } from '../hooks/useAuth';
+import { canCreateCatalog } from '../utils/permissions';
 import { getAllSuppliers, createSupplier, updateSupplier, deleteSupplier } from '../api/suppliers.api';
 import type { Supplier, CreateSupplierData, UpdateSupplierData } from '../api/suppliers.api';
 import '../styles/Suppliers.css';
@@ -16,6 +18,9 @@ interface SupplierFormData {
 }
 
 export function Suppliers() {
+  const { authenticatedUser } = useAuth();
+  const canCreate = canCreateCatalog(authenticatedUser?.rol);
+  
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -251,7 +256,20 @@ export function Suppliers() {
                 {isEditing ? 'Editar Proveedor' : 'Nuevo Proveedor'}
               </h2>
 
-              <form onSubmit={handleSubmit} className="suppliers-form">
+              {!canCreate && !isEditing && (
+                <div style={{ 
+                  padding: '20px', 
+                  background: '#fef3c7', 
+                  border: '1px solid #fbbf24', 
+                  borderRadius: '8px',
+                  color: '#92400e',
+                  textAlign: 'center'
+                }}>
+                  ⚠️ Solo los administradores y configurador de catálogo pueden crear proveedores
+                </div>
+              )}
+
+              <form onSubmit={handleSubmit} className="suppliers-form" style={{ display: !canCreate && !isEditing ? 'none' : 'block' }}>
                 <div className="form-group">
                   <label>Nombre del Proveedor *</label>
                   <Input
@@ -393,22 +411,24 @@ export function Suppliers() {
                       </span>
                     </div>
 
-                    <div className="supplier-actions">
-                      <Button
-                        onClick={() => handleEdit(supplier)}
-                        variant="secondary"
-                        className="supplier-edit-btn"
-                      >
-                        Editar
-                      </Button>
-                      <Button
-                        onClick={() => handleDelete(supplier)}
-                        variant="danger"
-                        className="supplier-delete-btn"
-                      >
-                        Eliminar
-                      </Button>
-                    </div>
+                    {canCreateCatalog(authenticatedUser?.rol) && (
+                      <div className="supplier-actions">
+                        <Button
+                          onClick={() => handleEdit(supplier)}
+                          variant="secondary"
+                          className="supplier-edit-btn"
+                        >
+                          Editar
+                        </Button>
+                        <Button
+                          onClick={() => handleDelete(supplier)}
+                          variant="danger"
+                          className="supplier-delete-btn"
+                        >
+                          Eliminar
+                        </Button>
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>

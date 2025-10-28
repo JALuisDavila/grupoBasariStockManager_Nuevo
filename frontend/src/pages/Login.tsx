@@ -50,11 +50,21 @@ export function Login() {
         
         setAuthenticatedUser({
           id: usuario.id,
+          solicitud_id: usuario.solicitud_id,
+          id_clerk_user: usuario.id_clerk_user,
           email: usuario.email,
+          provider: usuario.provider as 'google' | 'microsoft',
           nombre_completo: usuario.nombre_completo,
-          rol: usuario.rol,
+          rol: usuario.rol as any,
           pais: usuario.pais,
+          profile_image_url: null,
+          created_at: usuario.created_at,
+          created_by: usuario.created_by,
+          is_active: usuario.is_active,
           estado_sesion: usuario.estado_sesion,
+          ultima_conexion: usuario.ultima_conexion,
+          tiempo_activo: usuario.tiempo_activo,
+          acceso_finanzas: usuario.acceso_finanzas || false
         });
 
         // Siempre redirigir al dashboard; el acceso al panel admin será manual

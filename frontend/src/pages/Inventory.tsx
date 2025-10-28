@@ -7,6 +7,7 @@ import {
   getStockPorCaja,
   getStockSuelto
 } from '../api/inventory.api';
+import { apiClient } from '../api/client';
 import type {
   InventoryItem,
   StockByLocation,
@@ -39,6 +40,9 @@ export function Inventory() {
   const [locationFilter, setLocationFilter] = useState('all');
   const [boxFilter, setBoxFilter] = useState('all');
   const [typeFilter, setTypeFilter] = useState('all');
+  
+  // Ubicaciones reales
+  const [ubicaciones, setUbicaciones] = useState<Array<{id_ubicacion: number, nombre: string}>>([]);
 
   // Cargar datos según la vista activa
   useEffect(() => {
@@ -90,6 +94,27 @@ export function Inventory() {
       setLoading(false);
     }
   };
+
+  // Cargar ubicaciones reales
+  const loadUbicaciones = async () => {
+    try {
+      const response: any = await apiClient.get('/inventory/locations');
+      if (response && response.data) {
+        const ubicacionesActivas = response.data.filter((u: any) => u.activa);
+        setUbicaciones(ubicacionesActivas.map((u: any) => ({
+          id_ubicacion: u.id_ubicacion,
+          nombre: u.nombre
+        })));
+      }
+    } catch (error) {
+      console.error('Error al cargar ubicaciones:', error);
+    }
+  };
+
+  // Cargar ubicaciones al inicio
+  useEffect(() => {
+    loadUbicaciones();
+  }, []);
 
   // Aplicar filtros según la vista activa
   useEffect(() => {
@@ -210,8 +235,8 @@ export function Inventory() {
             </tr>
           </thead>
           <tbody>
-            {filteredData.map((item: InventoryItem) => (
-              <tr key={item.id_producto}>
+            {filteredData.map((item: InventoryItem, index: number) => (
+              <tr key={`product-${item.id_producto}-${item.sku}-${index}`}>
                 <td className="sku-cell">{item.sku}</td>
                 <td className="product-cell">
                   <div className="product-info">
@@ -245,7 +270,7 @@ export function Inventory() {
           </thead>
           <tbody>
             {filteredData.map((item: StockByLocation, index: number) => (
-              <tr key={index}>
+              <tr key={`location-${item.id_producto}-${item.id_ubicacion}-${item.tipo}-${index}`}>
                 <td>
                   <span className="location-badge">{item.ubicacion}</span>
                 </td>
@@ -278,8 +303,8 @@ export function Inventory() {
             </tr>
           </thead>
           <tbody>
-            {filteredData.map((item: StockByBox) => (
-              <tr key={item.id_caja}>
+            {filteredData.map((item: StockByBox, index: number) => (
+              <tr key={`${item.id_caja}-${item.id_producto}-${item.tipo}-${index}`}>
                 <td className="sku-cell">{item.codigo_caja}</td>
                 <td>
                   <span className="location-badge">{item.ubicacion}</span>
@@ -316,7 +341,7 @@ export function Inventory() {
           </thead>
           <tbody>
             {filteredData.map((item: StockLoose, index: number) => (
-              <tr key={index}>
+              <tr key={`loose-${item.id_producto}-${item.id_ubicacion}-${item.tipo}-${index}`}>
                 <td>
                   <span className="location-badge">{item.ubicacion}</span>
                 </td>
@@ -460,8 +485,11 @@ export function Inventory() {
                 className="filter-select"
               >
                 <option value="all">Todas</option>
-                <option value="bodega principal">Bodega Principal</option>
-                <option value="bodega secundaria">Bodega Secundaria</option>
+                {ubicaciones.map(u => (
+                  <option key={u.id_ubicacion} value={u.nombre.toLowerCase()}>
+                    {u.nombre}
+                  </option>
+                ))}
               </select>
             </div>
           )}

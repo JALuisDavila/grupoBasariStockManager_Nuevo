@@ -14,7 +14,7 @@ export type AuthProvider = 'google' | 'microsoft';
 export type RequestStatus = 'pending' | 'approved' | 'rejected';
 
 // Roles de usuario
-export type UserRole = 'admin' | 'manager' | 'empleado';
+export type UserRole = 'admin_global' | 'admin_regional' | 'gestor_inventario' | 'configurador_catalogo' | 'aprobador_movimientos' | 'analista_reporte' | 'visualizador_externo';
 
 // Países disponibles
 export type UserCountry = 'mexico' | 'colombia';
@@ -39,6 +39,7 @@ export interface AuthenticatedUser {
   estado_sesion: SessionStatus;
   ultima_conexion: string;
   tiempo_activo: string;
+  acceso_finanzas: boolean; // Permiso independiente para acceder al módulo de Finanzas
 }
 
 // Datos de solicitud
@@ -73,6 +74,7 @@ export interface UsuarioAceptado {
   estado_sesion: SessionStatus;
   ultima_conexion: string;
   tiempo_activo: string;
+  acceso_finanzas: boolean; // Permiso independiente para acceder al módulo de Finanzas
 }
 
 // Respuesta de login

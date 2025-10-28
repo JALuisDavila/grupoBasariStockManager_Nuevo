@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
+import { useOnlineUsers } from '../hooks/useOnlineUsers';
+import { isAdminGlobal, isAdminRegional } from '../utils/permissions';
 import './Navbar.css';
 
 interface NavbarProps {
@@ -11,8 +13,21 @@ interface NavbarProps {
 export function Navbar({ isSidebarOpen, onToggleSidebar }: NavbarProps) {
   const navigate = useNavigate();
   const { authenticatedUser, logout } = useAuth();
+  const { onlineUsers } = useOnlineUsers();
   const [showProfileDropdown, setShowProfileDropdown] = useState(false);
+  const [showOnlineUsersPanel, setShowOnlineUsersPanel] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const onlineUsersRef = useRef<HTMLDivElement>(null);
+  
+  // Verificar si el usuario es admin
+  const isAdmin = authenticatedUser && (isAdminGlobal(authenticatedUser.rol) || isAdminRegional(authenticatedUser.rol));
+  
+  // Filtrar solo otros usuarios (excluir el usuario actual)
+  const otherUsers = onlineUsers.filter(user => user.id !== authenticatedUser?.id);
+  
+  // Usuarios visibles en navbar (máximo 4)
+  const visibleUsers = otherUsers.slice(0, 4);
+  const additionalUsers = otherUsers.length - 4;
 
   const handleLogout = () => {
     setShowProfileDropdown(false);
@@ -35,16 +50,19 @@ export function Navbar({ isSidebarOpen, onToggleSidebar }: NavbarProps) {
       if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
         setShowProfileDropdown(false);
       }
+      if (onlineUsersRef.current && !onlineUsersRef.current.contains(event.target as Node)) {
+        setShowOnlineUsersPanel(false);
+      }
     };
 
-    if (showProfileDropdown) {
+    if (showProfileDropdown || showOnlineUsersPanel) {
       document.addEventListener('mousedown', handleClickOutside);
     }
 
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
     };
-  }, [showProfileDropdown]);
+  }, [showProfileDropdown, showOnlineUsersPanel]);
 
   return (
     <nav className="navbar">
@@ -71,6 +89,73 @@ export function Navbar({ isSidebarOpen, onToggleSidebar }: NavbarProps) {
           </span>
           <span className="navbar-menu-text">Navegación</span>
         </button>
+
+        {/* Spacer para centrar */}
+        <div className="navbar-spacer"></div>
+
+        {/* Usuarios Online (Solo para admins) - Sin incluirte a ti */}
+        {isAdmin && otherUsers.length > 0 && (
+          <div className="navbar-online-users" ref={onlineUsersRef}>
+            <div className="online-users-list">
+              {visibleUsers.map((user) => (
+                  <div 
+                    key={user.id}
+                    className="online-user-avatar"
+                    title={`${user.nombre_completo}\n${user.email}\nEstado: ${user.estado_sesion}`}
+                  >
+                    <img 
+                      src={user.profile_image_url || "/src/assets/grupo_basari_logo.jpeg"} 
+                      alt={user.nombre_completo}
+                    />
+                    <div className={`online-indicator indicator-${user.estado_sesion}`}></div>
+                  </div>
+                ))}
+              
+              {additionalUsers > 0 && (
+                <button 
+                  className="online-users-more"
+                  onClick={() => setShowOnlineUsersPanel(!showOnlineUsersPanel)}
+                >
+                  +{additionalUsers}
+                </button>
+              )}
+            </div>
+
+            {/* Mini Panel con todos los usuarios online */}
+            {showOnlineUsersPanel && (
+              <div className="online-users-panel">
+                <div className="panel-header">
+                  <h3>Otros Usuarios Activos ({otherUsers.length})</h3>
+                  <button 
+                    className="panel-close"
+                    onClick={() => setShowOnlineUsersPanel(false)}
+                  >
+                    ✕
+                  </button>
+                </div>
+                <div className="panel-users-list">
+                  {otherUsers.map((user) => (
+                    <div key={user.id} className="panel-user-item">
+                      <img 
+                        src={user.profile_image_url || "/src/assets/grupo_basari_logo.jpeg"} 
+                        alt={user.nombre_completo}
+                        className="panel-user-avatar"
+                      />
+                      <div className="panel-user-info">
+                        <span className="panel-user-name">{user.nombre_completo}</span>
+                        <span className="panel-user-email">{user.email}</span>
+                      </div>
+                      <div className={`panel-user-status status-${user.estado_sesion}`}>
+                        {user.estado_sesion === 'online' && '🟢'}
+                        {user.estado_sesion === 'idle' && '🟡'}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Perfil de usuario */}
         <div className="navbar-profile" ref={dropdownRef}>

@@ -21,6 +21,18 @@ export interface ProductDimensions {
   alto: number;
 }
 
+// Stock
+export interface Stock {
+  id_stock: number;
+  id_producto: number;
+  id_ubicacion: number;
+  id_caja: number | null;
+  cantidad: number;
+  tipo: 'general' | 'reserva' | 'damaged';
+  created_at: string;
+  updated_at: string;
+}
+
 // Marca
 export interface Marca {
   id_marca: number;
@@ -95,7 +107,8 @@ export interface ProductoCompleto extends Producto {
   proveedor?: Proveedor;
   marca_info?: Marca; // Información completa de la marca
   imagenes?: ImagenProducto[];
-  canales?: ProductoCanal[];
+  canales?: Canal[]; // Array de canales completos (desde tabla intermedia)
+  stock_real?: Stock[];
 }
 
 // Producto por canal
@@ -322,4 +335,84 @@ export interface SupplierFormData {
   telefono: string;
   direccion: string;
   rfc: string;
+}
+
+// Filtros para productos paginados
+export interface ProductosFiltros {
+  page?: number;
+  limit?: number;
+  search?: string;
+  marca_id?: number;
+  categoria_id?: number;
+  proveedor_id?: number;
+  canal_id?: number;
+  estado?: string;
+  order_by?: string;
+  order_direction?: 'asc' | 'desc';
+}
+// ==========================================
+// FINANZAS - HISTORIAL DE PRECIOS
+// ==========================================
+
+// Monedas soportadas
+export type Moneda = 'MXN' | 'USD' | 'EUR' | 'COP' | 'ARS';
+
+// Estructura completa de historial de precios
+export interface HistorialPrecio {
+  id: number;
+  id_producto: number;
+  precio: number;
+  fecha_registro: string;
+  observaciones?: string;
+  id_usuario: string;
+  nombre_usuario?: string;
+  accion?: 'registro' | 'actualizacion' | 'eliminacion';
+  created_at: string;
+  updated_at: string;
+  usuario?: {
+    id: string;
+    nombre_completo: string;
+    email: string;
+  };
+}
+
+// Datos para CREAR un nuevo precio
+export interface CreateHistorialPrecioData {
+  id_producto: number;
+  fecha: string;
+  precio: number;
+  moneda?: Moneda; // Default: 'MXN'
+  comentario?: string;
+}
+
+// Estadísticas de precios por producto
+export interface EstadisticasPrecio {
+  id_producto: number;
+  precio_actual: number;
+  precio_maximo: number;
+  precio_minimo: number;
+  precio_promedio: number;
+  total_registros: number;
+  stock_general: number;
+  valor_stock: number;
+  moneda: Moneda;
+  ultima_actualizacion: string;
+}
+
+// Producto con estadísticas de precio
+export interface ProductoConPrecio {
+  id_producto: number;
+  sku: string;
+  descripcion: string;
+  stock_total: number;
+  estadisticas_precio?: EstadisticasPrecio;
+}
+
+// Valor total del stock
+export interface ValorTotalStock {
+  valor_total: number;
+  total_productos: number;
+  productos_con_precio: number;
+  productos_sin_precio: number;
+  moneda: Moneda;
 }

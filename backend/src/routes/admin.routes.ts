@@ -2,7 +2,8 @@ import { Router } from 'express';
 import {
   getPendingRequests_Controller,
   approveUser,
-  rejectUser
+  rejectUser,
+  updateUserController
 } from '../controllers/admin.controller.js';
 import { getActiveUsers } from '../services/user.service.js';
 import { verifyAdminRole } from '../middlewares/auth.middleware.js';
@@ -26,6 +27,9 @@ router.post('/approve-user', verifyAdminRole, approveUser);
 
 // POST /api/admin/reject-user - Rechazar usuario
 router.post('/reject-user', verifyAdminRole, rejectUser);
+
+// PATCH /api/admin/update-user - Actualizar usuario existente
+router.patch('/update-user', verifyAdminRole, updateUserController);
 
 // GET /api/admin/confirmed-users - Obtener usuarios confirmados
 router.get('/confirmed-users', async (req, res) => {

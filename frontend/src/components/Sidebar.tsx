@@ -1,6 +1,11 @@
-import { useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
+import {
+  canAccessAdminPanel,
+  canAccessFinanzasMenu,
+  canAccessReportesMenu,
+  canAccessCatalogMenus
+} from '../utils/permissions';
 import './Sidebar.css';
 
 interface SidebarProps {
@@ -22,9 +27,10 @@ const navItems: NavItem[] = [
   { id: 'productos', label: 'Productos', icon: '📦', path: '/dashboard/products' },
   { id: 'categorias', label: 'Categorías', icon: '🏷️', path: '/dashboard/categories' },
   { id: 'proveedores', label: 'Proveedores', icon: '🏢', path: '/dashboard/suppliers' },
-  { id: 'inventario', label: 'Inventario', icon: '📋', path: '/dashboard/inventory' },
   { id: 'movimientos', label: 'Movimientos', icon: '🔄', path: '/dashboard/movements' },
-  { id: 'reportes', label: 'Reportes', icon: '📈', path: '/reportes' },
+  { id: 'inventory', label: 'Inventario', icon: '📦', path: '/dashboard/inventory'},
+  { id: 'finanzas', label: 'Finanzas', icon: '💰', path: '/dashboard/finanzas' },
+  { id: 'reportes', label: 'Reportes', icon: '📈', path: '/dashboard/reports' },
   { id: 'usuarios', label: 'Usuarios', icon: '👥', path: '/admin', adminOnly: true },
   { id: 'configuracion', label: 'Configuración', icon: '⚙️', path: '/configuracion' }
 ];
@@ -36,16 +42,39 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
 
   const handleNavClick = (path: string) => {
     navigate(path);
-    onClose();
+    // Solo cierra el sidebar en móvil al navegar
+    if (window.innerWidth < 1024) {
+      onClose();
+    }
   };
 
   // Filtrar elementos de navegación según el rol del usuario
   const filteredNavItems = navItems.filter(item => {
-    if (item.adminOnly) {
-      // Verificar si el usuario es admin (ignorando mayúsculas/minúsculas y espacios)
-      const userRole = authenticatedUser?.rol?.toLowerCase().trim();
-      return userRole === 'admin' || userRole === 'administrador';
+    if (!authenticatedUser) return false;
+    
+    const userRole = authenticatedUser.rol;
+    
+    if (item.id === 'usuarios') {
+      // Solo admins pueden ver el panel de usuarios
+      return canAccessAdminPanel(userRole);
     }
+    
+    if (item.id === 'finanzas') {
+      // Verificar el campo acceso_finanzas del usuario (independiente del rol)
+      return canAccessFinanzasMenu(authenticatedUser);
+    }
+    
+    if (item.id === 'reportes') {
+      // Solo admins y analista_reporte
+      return canAccessReportesMenu(userRole);
+    }
+    
+    // Productos, Categorías y Proveedores - EXCLUYE aprobador_movimientos
+    if (item.id === 'productos' || item.id === 'categorias' || item.id === 'proveedores') {
+      return canAccessCatalogMenus(userRole);
+    }
+    
+    // Todos los demás menús son visibles por todos (excepto visualizador_externo se filtrará en cada página)
     return true;
   });
 
@@ -105,7 +134,7 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
               <div className="sidebar-footer-icon">ℹ️</div>
               <div className="sidebar-footer-text">
                 <p className="sidebar-footer-title">Sistema de Inventario</p>
-                <p className="sidebar-footer-subtitle">Grupo Basari v1.0</p>
+                <p className="sidebar-footer-subtitle">Grupo Basari v7.0</p>
               </div>
             </div>
           </div>

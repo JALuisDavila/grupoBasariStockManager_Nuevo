@@ -6,6 +6,9 @@ import productsRoutes from './products.routes.js';
 import categoriesRoutes from './categories.routes.js';
 import suppliersRoutes from './suppliers.routes.js';
 import inventoryRoutes from './inventory.routes.js';
+import movementsRoutes from './movements.routes.js';
+import finanzasRoutes from './finanzas.routes.js';
+import reportsRoutes from './reports.routes.js';
 
 // ==========================================
 // RUTAS PRINCIPALES DEL API
@@ -33,5 +36,14 @@ router.use('/products/suppliers', suppliersRoutes);
 
 // Rutas de inventario: /api/inventory/*
 router.use('/inventory', inventoryRoutes);
+
+// Rutas de movimientos: /api/movements/*
+router.use('/movements', movementsRoutes);
+
+// Rutas de Finanzas: /api/finanzas/*
+router.use('/finanzas', finanzasRoutes);
+
+// Rutas de Reportes: /api/reports/*
+router.use('/reports', reportsRoutes);
 
 export default router;

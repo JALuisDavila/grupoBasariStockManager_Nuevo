@@ -13,6 +13,8 @@ import { Inventory } from './pages/Inventory';
 import { Movements } from './pages/Movements';
 import { DashboardLayout } from './layouts/DashboardLayout';
 import { DashboardHome } from './pages/DashboardHome';
+import { Finanzas } from './pages/Finanzas';
+import { Reports } from './pages/Reports';
 
 export const router = createBrowserRouter([
   {
@@ -78,6 +80,14 @@ export const router = createBrowserRouter([
       {
         path: 'movements',
         element: <Movements />
+      },
+      {
+        path: 'finanzas',
+        element: <Finanzas />
+      },
+      {
+        path: 'reports',
+        element: <Reports />
       }
     ]
   }

@@ -2,6 +2,7 @@ import { Router } from 'express';
 import multer from 'multer';
 import {
   getAllProductsController,
+  getProductsPaginatedController,
   getProductByIdController,
   getProductBySkuController,
   createProductController,
@@ -14,7 +15,8 @@ import {
   getAllChannelsController,
   getAllBrandsController,
   createBrandController,
-  downloadTemplateController
+  downloadProductTemplateController,
+  importProductsController
 } from '../controllers/products.controller.js';
 
 // Configurar multer para manejar archivos
@@ -41,7 +43,13 @@ const router = Router();
 // ==========================================
 
 // Descargar plantilla de importación (debe ir antes de /:id para evitar conflictos)
-router.get('/template', downloadTemplateController);
+router.get('/template/download', downloadProductTemplateController);
+
+// Importar productos desde Excel
+router.post('/import', upload.single('file'), importProductsController);
+
+// Obtener productos con paginación (debe ir antes de /:id)
+router.get('/paginated', getProductsPaginatedController);
 
 // Obtener todos los productos
 router.get('/', getAllProductsController);

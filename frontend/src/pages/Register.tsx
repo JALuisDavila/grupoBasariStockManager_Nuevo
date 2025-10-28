@@ -2,14 +2,11 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSignIn } from '@clerk/clerk-react';
 import { Link } from '../components/Link';
-import { useAuth } from '../hooks/useAuth';
-import { registerUser } from '../api/auth.api';
 import '../styles/Register.css';
 
 export function Register() {
   const navigate = useNavigate();
   const { signIn } = useSignIn();
-  const { setUser } = useAuth();
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string>('');
 
@@ -24,7 +21,7 @@ export function Register() {
 
     try {
       // 1. Autenticar con Clerk OAuth2
-      const result = await signIn.authenticateWithRedirect({
+      await signIn.authenticateWithRedirect({
         strategy: provider,
         redirectUrl: '/sso-callback',
         redirectUrlComplete: '/register-complete',

@@ -1,8 +1,12 @@
 import { useState, useEffect } from 'react';
+import { useAuth } from '../hooks/useAuth';
+import { canCreateCatalog } from '../utils/permissions';
 import { Button } from '../components/Button';
 import { Input } from '../components/Input';
+import { Pagination } from '../components/Pagination';
 import {
   getAllProducts,
+  getProductsPaginated,
   createProduct,
   updateProduct,
   deleteProduct,
@@ -19,24 +23,66 @@ import type {
   Proveedor,
   Marca,
   Canal,
-  ProductFormData
+  ProductFormData,
+  ProductosFiltros
 } from '../types/products';
 import '../styles/DashboardHome.css';
 import '../styles/Products.css';
+import '../styles/ProductsTable.css';
+
+type ViewMode = 'cards' | 'table';
 
 export const Products: React.FC = () => {
+  const { authenticatedUser } = useAuth();
+  
+  // Vista activa
+  const [viewMode, setViewMode] = useState<ViewMode>('cards');
+  
+  // Datos
   const [products, setProducts] = useState<ProductoCompleto[]>([]);
   const [categories, setCategories] = useState<Categoria[]>([]);
   const [suppliers, setSuppliers] = useState<Proveedor[]>([]);
   const [brands, setBrands] = useState<Marca[]>([]);
   const [channels, setChannels] = useState<Canal[]>([]);
+  
+  // Estados generales
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [editingProduct, setEditingProduct] = useState<ProductoCompleto | null>(null);
+  
+  // Filtros para vista de cards
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('');
   const [selectedStatus, setSelectedStatus] = useState<string>('');
+  
+  // Paginación para vista de tabla
+  const [currentPage, setCurrentPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalItems, setTotalItems] = useState(0);
+  const [itemsPerPage] = useState(200);
+  
+  // Filtros para vista de tabla
+  const [tableSearch, setTableSearch] = useState('');
+  const [tableMarca, setTableMarca] = useState<string>('');
+  const [tableCategoria, setTableCategoria] = useState<string>('');
+  const [tableProveedor, setTableProveedor] = useState<string>('');
+  const [tableEstado, setTableEstado] = useState<string>('');
+  const [tableOrderBy, setTableOrderBy] = useState<string>('created_at');
+  const [tableOrderDirection, setTableOrderDirection] = useState<'asc' | 'desc'>('desc');
+
+  // Función para cambiar el ordenamiento
+  const handleSort = (column: string) => {
+    if (tableOrderBy === column) {
+      // Si es la misma columna, cambiar dirección
+      setTableOrderDirection(tableOrderDirection === 'asc' ? 'desc' : 'asc');
+    } else {
+      // Si es nueva columna, ordenar ascendente
+      setTableOrderBy(column);
+      setTableOrderDirection('asc');
+    }
+    setCurrentPage(1); // Reset a página 1
+  };
 
   // Estados del formulario
   const [formData, setFormData] = useState<ProductFormData>({
@@ -68,6 +114,13 @@ export const Products: React.FC = () => {
   useEffect(() => {
     loadInitialData();
   }, []);
+
+  // Cargar productos según vista activa
+  useEffect(() => {
+    if (viewMode === 'table') {
+      loadProductsPaginated();
+    }
+  }, [viewMode, currentPage, tableSearch, tableMarca, tableCategoria, tableProveedor, tableEstado, tableOrderBy, tableOrderDirection]);
 
   const loadInitialData = async () => {
     try {
@@ -102,6 +155,39 @@ export const Products: React.FC = () => {
     } catch (error) {
       setError('Error al cargar los datos');
       console.error('Error:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Cargar productos paginados para vista de tabla
+  const loadProductsPaginated = async () => {
+    try {
+      setLoading(true);
+      const filtros: ProductosFiltros = {
+        page: currentPage,
+        limit: itemsPerPage,
+        search: tableSearch || undefined,
+        marca_id: tableMarca ? parseInt(tableMarca) : undefined,
+        categoria_id: tableCategoria ? parseInt(tableCategoria) : undefined,
+        proveedor_id: tableProveedor ? parseInt(tableProveedor) : undefined,
+        estado: tableEstado || undefined,
+        order_by: tableOrderBy,
+        order_direction: tableOrderDirection
+      };
+
+      const response = await getProductsPaginated(filtros);
+
+      if (response.success && response.data) {
+        setProducts(response.data.productos);
+        setTotalPages(response.data.total_pages);
+        setTotalItems(response.data.total);
+      } else {
+        setError('Error al cargar productos');
+      }
+    } catch (err) {
+      console.error('Error al cargar productos paginados:', err);
+      setError('Error al cargar productos');
     } finally {
       setLoading(false);
     }
@@ -350,7 +436,7 @@ export const Products: React.FC = () => {
     
     // Cargar canales del producto si existen
     if (product.canales && product.canales.length > 0) {
-      setSelectedChannels(product.canales.map(c => c.id_canal));
+      setSelectedChannels(product.canales.map((c: any) => c.id_canal));
     } else {
       setSelectedChannels([]);
     }
@@ -411,12 +497,14 @@ export const Products: React.FC = () => {
           >
             📥 Descargar Plantilla
           </button>
-          <button
-            onClick={() => setShowForm(true)}
-            className="dashboard-action-btn dashboard-action-btn-primary"
-          >
-            ➕ Nuevo Producto
-          </button>
+          {canCreateCatalog(authenticatedUser?.rol) && (
+            <button
+              onClick={() => setShowForm(true)}
+              className="dashboard-action-btn dashboard-action-btn-primary"
+            >
+              ➕ Nuevo Producto
+            </button>
+          )}
         </div>
       </div>
 
@@ -428,43 +516,62 @@ export const Products: React.FC = () => {
           </div>
         )}
 
-        {/* Filtros */}
-        <div className="products-filters">
-          <Input
-            type="text"
-            placeholder="Buscar por SKU, descripción o marca..."
-            value={searchTerm}
-            onChange={(value: string) => setSearchTerm(value)}
-            className="search-input"
-          />
-
-          <select
-            value={selectedCategory}
-            onChange={(e) => setSelectedCategory(e.target.value)}
-            className="filter-select"
+        {/* Toggle de vistas */}
+        <div className="products-view-toggle">
+          <button
+            className={`view-toggle-btn ${viewMode === 'cards' ? 'active' : ''}`}
+            onClick={() => setViewMode('cards')}
           >
-            <option value="">Todas las categorías</option>
-            {categories.map(category => (
-              <option key={category.id_categoria} value={category.id_categoria.toString()}>
-                {category.nombre}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={selectedStatus}
-            onChange={(e) => setSelectedStatus(e.target.value)}
-            className="filter-select"
+            🎴 Vista de Cards
+          </button>
+          <button
+            className={`view-toggle-btn ${viewMode === 'table' ? 'active' : ''}`}
+            onClick={() => setViewMode('table')}
           >
-            <option value="">Todos los estados</option>
-            <option value="activo">Activo</option>
-            <option value="inactivo">Inactivo</option>
-            <option value="descontinuado">Descontinuado</option>
-          </select>
+            📊 Vista de Tabla
+          </button>
         </div>
 
-        {/* Lista de productos */}
-        <div className="products-list">
+        {/* Vista de Cards */}
+        {viewMode === 'cards' && (
+          <>
+            {/* Filtros para vista de cards */}
+            <div className="products-filters">
+              <Input
+                type="text"
+                placeholder="Buscar por SKU, descripción o marca..."
+                value={searchTerm}
+                onChange={(value: string) => setSearchTerm(value)}
+                className="search-input"
+              />
+
+              <select
+                value={selectedCategory}
+                onChange={(e) => setSelectedCategory(e.target.value)}
+                className="filter-select"
+              >
+                <option value="">Todas las categorías</option>
+                {categories.map(category => (
+                  <option key={category.id_categoria} value={category.id_categoria.toString()}>
+                    {category.nombre}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={selectedStatus}
+                onChange={(e) => setSelectedStatus(e.target.value)}
+                className="filter-select"
+              >
+                <option value="">Todos los estados</option>
+                <option value="activo">Activo</option>
+                <option value="inactivo">Inactivo</option>
+                <option value="descontinuado">Descontinuado</option>
+              </select>
+            </div>
+
+            {/* Lista de productos en cards */}
+            <div className="products-list">
           {filteredProducts.length === 0 ? (
             <div className="products-empty">
               <p>No se encontraron productos</p>
@@ -502,29 +609,300 @@ export const Products: React.FC = () => {
                     {product.categoria && <p><strong>Categoría:</strong> {product.categoria.nombre}</p>}
                     {product.proveedor && <p><strong>Proveedor:</strong> {product.proveedor.nombre}</p>}
                     {product.canales && product.canales.length > 0 && (
-                      <p><strong>Canales:</strong> {product.canales.length} activo(s)</p>
+                      <p><strong>Canales:</strong> {product.canales.map((c: any) => c.nombre).join(', ')}</p>
                     )}
                   </div>
 
-                  <div className="product-actions">
-                    <Button
-                      onClick={() => handleEdit(product)}
-                      className="btn-secondary btn-sm"
-                    >
-                      Editar
-                    </Button>
-                    <Button
-                      onClick={() => handleDelete(product.id_producto)}
-                      className="btn-danger btn-sm"
-                    >
-                      Eliminar
-                    </Button>
-                  </div>
+                  {canCreateCatalog(authenticatedUser?.rol) && (
+                    <div className="product-actions">
+                      <Button
+                        onClick={() => handleEdit(product)}
+                        className="btn-secondary btn-sm"
+                      >
+                        Editar
+                      </Button>
+                      <Button
+                        onClick={() => handleDelete(product.id_producto)}
+                        className="btn-danger btn-sm"
+                      >
+                        Eliminar
+                      </Button>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
           )}
         </div>
+          </>
+        )}
+
+        {/* Vista de Tabla */}
+        {viewMode === 'table' && (
+          <>
+            {/* Filtros avanzados para vista de tabla */}
+            <div className="table-filters">
+              <div className="table-filter-group">
+                <label className="table-filter-label">🔍 Buscar</label>
+                <Input
+                  type="text"
+                  placeholder="SKU, EAN, Descripción..."
+                  value={tableSearch}
+                  onChange={(value: string) => {
+                    setTableSearch(value);
+                    setCurrentPage(1); // Reset a página 1 al buscar
+                  }}
+                />
+              </div>
+
+              <div className="table-filter-group">
+                <label className="table-filter-label">🏷️ Marca</label>
+                <select
+                  value={tableMarca}
+                  onChange={(e) => {
+                    setTableMarca(e.target.value);
+                    setCurrentPage(1);
+                  }}
+                  className="table-filter-select"
+                >
+                  <option value="">Todas las marcas</option>
+                  {brands.map(brand => (
+                    <option key={brand.id_marca} value={brand.id_marca.toString()}>
+                      {brand.nombre}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="table-filter-group">
+                <label className="table-filter-label">📂 Categoría</label>
+                <select
+                  value={tableCategoria}
+                  onChange={(e) => {
+                    setTableCategoria(e.target.value);
+                    setCurrentPage(1);
+                  }}
+                  className="table-filter-select"
+                >
+                  <option value="">Todas las categorías</option>
+                  {categories.map(category => (
+                    <option key={category.id_categoria} value={category.id_categoria.toString()}>
+                      {category.nombre}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="table-filter-group">
+                <label className="table-filter-label">🏢 Proveedor</label>
+                <select
+                  value={tableProveedor}
+                  onChange={(e) => {
+                    setTableProveedor(e.target.value);
+                    setCurrentPage(1);
+                  }}
+                  className="table-filter-select"
+                >
+                  <option value="">Todos los proveedores</option>
+                  {suppliers.map(supplier => (
+                    <option key={supplier.id_proveedor} value={supplier.id_proveedor.toString()}>
+                      {supplier.nombre}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="table-filter-group">
+                <label className="table-filter-label">📊 Estado</label>
+                <select
+                  value={tableEstado}
+                  onChange={(e) => {
+                    setTableEstado(e.target.value);
+                    setCurrentPage(1);
+                  }}
+                  className="table-filter-select"
+                >
+                  <option value="">Todos los estados</option>
+                  <option value="activo">Activo</option>
+                  <option value="inactivo">Inactivo</option>
+                  <option value="descontinuado">Descontinuado</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Tabla de productos */}
+            {loading ? (
+              <div className="products-table-loading">
+                <div className="loading-spinner-table"></div>
+                <p>Cargando productos...</p>
+              </div>
+            ) : products.length === 0 ? (
+              <div className="products-table-empty">
+                <div className="products-table-empty-icon">📦</div>
+                <h3>No se encontraron productos</h3>
+                <p>Intenta ajustar los filtros de búsqueda</p>
+              </div>
+            ) : (
+              <>
+                <div className="products-table-container">
+                  <div className="products-table-wrapper">
+                    <table className="products-table">
+                      <thead>
+                        <tr>
+                          <th className="product-image-cell">Imagen</th>
+                          <th 
+                            className="product-sku-cell sortable" 
+                            onClick={() => handleSort('sku')}
+                            title="Ordenar por SKU"
+                          >
+                            SKU / EAN {tableOrderBy === 'sku' && (tableOrderDirection === 'asc' ? '↑' : '↓')}
+                          </th>
+                          <th 
+                            className="product-desc-cell sortable"
+                            onClick={() => handleSort('descripcion')}
+                            title="Ordenar por Descripción"
+                          >
+                            Descripción {tableOrderBy === 'descripcion' && (tableOrderDirection === 'asc' ? '↑' : '↓')}
+                          </th>
+                          <th className="product-brand-cell">Marca</th>
+                          <th>Categoría</th>
+                          <th>Proveedor</th>
+                          <th className="product-tags-cell">Canales</th>
+                          <th 
+                            className="product-status-cell sortable"
+                            onClick={() => handleSort('estatus')}
+                            title="Ordenar por Estado"
+                          >
+                            Estado {tableOrderBy === 'estatus' && (tableOrderDirection === 'asc' ? '↑' : '↓')}
+                          </th>
+                          {canCreateCatalog(authenticatedUser?.rol) && (
+                            <th className="product-actions-cell">Acciones</th>
+                          )}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {products.map(product => (
+                          <tr key={product.id_producto}>
+                            {/* Imagen */}
+                            <td className="product-image-cell">
+                              {product.imagenes && product.imagenes.length > 0 ? (
+                                <img
+                                  src={product.imagenes[0].url}
+                                  alt={product.sku}
+                                  className="product-image-thumb"
+                                  onError={(e) => {
+                                    e.currentTarget.style.display = 'none';
+                                  }}
+                                />
+                              ) : (
+                                <div className="product-no-image">📦</div>
+                              )}
+                            </td>
+
+                            {/* SKU / EAN */}
+                            <td className="product-sku-cell">
+                              <div>{product.sku}</div>
+                              {(product.ean || product.upc) && (
+                                <span className="product-ean">{product.ean || product.upc}</span>
+                              )}
+                            </td>
+
+                            {/* Descripción */}
+                            <td className="product-desc-cell">
+                              <span className="product-desc-name">{product.descripcion}</span>
+                              {product.descripcion_corta && (
+                                <div className="product-desc-short">{product.descripcion_corta}</div>
+                              )}
+                            </td>
+
+                            {/* Marca */}
+                            <td className="product-brand-cell">
+                              {(product.marca_info || product.marca) ? (
+                                <span className="product-brand-badge">
+                                  {product.marca_info?.nombre || product.marca}
+                                </span>
+                              ) : (
+                                '-'
+                              )}
+                            </td>
+
+                            {/* Categoría */}
+                            <td>
+                              {product.categoria ? product.categoria.nombre : '-'}
+                            </td>
+
+                            {/* Proveedor */}
+                            <td>
+                              {product.proveedor ? product.proveedor.nombre : '-'}
+                            </td>
+
+                            {/* Canales */}
+                            <td className="product-tags-cell">
+                              {product.canales && product.canales.length > 0 ? (
+                                <div className="product-tags">
+                                  {product.canales.slice(0, 2).map((c: any, idx: number) => (
+                                    <span key={idx} className="product-tag">
+                                      {c.nombre || 'Canal'}
+                                    </span>
+                                  ))}
+                                  {product.canales.length > 2 && (
+                                    <span className="product-tag more">
+                                      +{product.canales.length - 2}
+                                    </span>
+                                  )}
+                                </div>
+                              ) : (
+                                '-'
+                              )}
+                            </td>
+
+                            {/* Estado */}
+                            <td className="product-status-cell">
+                              <span className={`product-status-badge ${product.estatus || 'activo'}`}>
+                                {product.estatus || 'activo'}
+                              </span>
+                            </td>
+
+                            {/* Acciones */}
+                            {canCreateCatalog(authenticatedUser?.rol) && (
+                              <td className="product-actions-cell">
+                                <div className="product-actions">
+                                  <button
+                                    onClick={() => handleEdit(product)}
+                                    className="product-action-btn edit"
+                                    title="Editar"
+                                  >
+                                    ✏️
+                                  </button>
+                                  <button
+                                    onClick={() => handleDelete(product.id_producto)}
+                                    className="product-action-btn delete"
+                                    title="Eliminar"
+                                  >
+                                    🗑️
+                                  </button>
+                                </div>
+                              </td>
+                            )}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                {/* Paginación */}
+                <Pagination
+                  currentPage={currentPage}
+                  totalPages={totalPages}
+                  totalItems={totalItems}
+                  itemsPerPage={itemsPerPage}
+                  onPageChange={setCurrentPage}
+                />
+              </>
+            )}
+          </>
+        )}
 
         {/* Formulario modal */}
         {showForm && (

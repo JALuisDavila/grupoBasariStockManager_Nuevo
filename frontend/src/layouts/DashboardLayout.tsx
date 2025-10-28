@@ -2,16 +2,22 @@ import { useState } from 'react';
 import { Outlet } from 'react-router-dom';
 import { Navbar } from '../components/Navbar';
 import { Sidebar } from '../components/Sidebar';
+import { useSessionTracker } from '../hooks/useSessionTracker';
 import './DashboardLayout.css';
 
 export function DashboardLayout() {
-  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  // Activar tracking automático de sesión
+  useSessionTracker();
+  
+  // En desktop empieza abierto, en móvil cerrado
+  const [isSidebarOpen, setIsSidebarOpen] = useState(window.innerWidth >= 1024);
 
   const toggleSidebar = () => {
     setIsSidebarOpen(!isSidebarOpen);
   };
 
   const closeSidebar = () => {
+    // Cierra el sidebar (funciona en móvil y desktop)
     setIsSidebarOpen(false);
   };
 

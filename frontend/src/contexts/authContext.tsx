@@ -96,7 +96,30 @@ export function AuthProvider({ children }: AuthProviderProps) {
   };
 
   // Función para cerrar sesión
-  const logout = () => {
+  const logout = async () => {
+    // Actualizar estado a offline antes de cerrar sesión
+    if (authenticatedUser) {
+      try {
+        const baseUrl = import.meta.env.VITE_API_URL || 'http://localhost:5000';
+        const apiUrl = baseUrl.endsWith('/api') ? baseUrl : `${baseUrl}/api`;
+        
+        await fetch(`${apiUrl}/user/update-session`, {
+          method: 'PUT',
+          headers: { 
+            'Content-Type': 'application/json',
+            'x-user-id': authenticatedUser.id
+          },
+          body: JSON.stringify({
+            estado_sesion: 'offline',
+            ultima_conexion: new Date().toISOString(),
+            userId: authenticatedUser.id
+          })
+        });
+      } catch (error) {
+        console.error('Error al actualizar estado de sesión:', error);
+      }
+    }
+    
     setUserState(null);
     setAuthenticatedUserState(null);
     clearUserData();

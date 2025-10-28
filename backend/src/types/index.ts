@@ -3,8 +3,6 @@
 // NO componentes UI - Solo definiciones de datos
 // ==========================================
 
-// Importar tipos de multer
-import type { Express } from 'express-serve-static-core';
 
 // Tipo para archivos de multer
 export interface MulterFile {
@@ -266,7 +264,7 @@ export interface UserAuthData {
 // ==========================================
 
 // Roles disponibles
-export type UserRole = 'admin' | 'manager' | 'empleado';
+export type UserRole = 'admin_global' | 'admin_regional' | 'gestor_inventario' | 'configurador_catalogo' | 'aprobador_movimientos' | 'analista_reporte' | 'visualizador_externo';
 
 // Países disponibles
 export type UserCountry = 'mexico' | 'colombia';
@@ -292,6 +290,7 @@ export interface UsuarioAceptado {
   estado_sesion: SessionStatus;
   ultima_conexion: string;
   tiempo_activo: string;
+  acceso_finanzas: boolean; // Permiso independiente para acceder al módulo de Finanzas
 }
 
 // Datos para CREAR un usuario aceptado
@@ -301,6 +300,7 @@ export interface CreateUsuarioAceptadoData {
   rol: UserRole;
   pais: UserCountry;
   password: string;
+  acceso_finanzas?: boolean; // Permiso para acceder al módulo de Finanzas (opcional, por defecto false)
 }
 
 // Datos para ACTUALIZAR estado de sesión
@@ -437,6 +437,7 @@ export interface Producto {
   estatus: ProductStatus;
   id_categoria?: number;
   id_proveedor?: number;
+  id_canal?: number[]; // Array de IDs de canales
   created_at: string;
   updated_at: string;
 }
@@ -446,8 +447,9 @@ export interface ProductoCompleto extends Producto {
   categoria?: Categoria;
   proveedor?: Proveedor;
   marca_info?: Marca; // Información completa de la marca
+  canales?: Canal[]; // Array de canales (si se hace JOIN)
   imagenes?: ImagenProducto[];
-  canales?: ProductoCanal[];
+  stock_real?: Stock[];
 }
 
 // Producto por canal
@@ -581,4 +583,252 @@ export interface UpdateProveedorData {
   direccion?: string;
   rfc?: string;
   activo?: boolean;
+}
+
+// ==========================================
+// MOVIMIENTOS DE INVENTARIO
+// ==========================================
+
+// Tipos de movimiento
+export type TipoMovimiento = 
+  | 'ingreso_mercancia'
+  | 'ventas'
+  | 'devolucion'
+  | 'salida_full'
+  | 'retiro_full'
+  | 'salida_consigna'
+  | 'salida_consigna_bw'
+  | 'traslado_bodegas'
+  | 'ajuste';
+
+// Tipos de ajuste (solo para tipo_movimiento = 'ajuste')
+export type TipoAjuste =
+  | 'cuadrar_stock'
+  | 'reubicar_caja'
+  | 'liberar_productos'
+  | 'meter_productos'
+  | 'cambiar_tipo';
+
+// Estados del movimiento
+export type EstadoMovimiento = 'pendiente' | 'aprobado' | 'rechazado';
+
+// Tipos de stock
+export type TipoStock = 'general' | 'reserva' | 'damaged';
+
+// Estructura completa de un movimiento
+export interface Movimiento {
+  id_movimiento: number;
+  id_producto: number;
+  
+  // Origen
+  id_ubicacion_origen: number | null;
+  id_caja_origen: number | null;
+  tipo_stock_origen: TipoStock | null;
+  
+  // Destino
+  id_ubicacion_destino: number | null;
+  id_caja_destino: number | null;
+  tipo_stock_destino: TipoStock | null;
+  caja_destino_codigo: string | null; // Código de caja de destino
+  
+  // Tipo de movimiento
+  tipo_movimiento: TipoMovimiento;
+  tipo_ajuste: TipoAjuste | null;
+  
+  // Cantidad
+  cantidad: number;
+  
+  // Referencias externas
+  id_proveedor: number | null;
+  id_canal: number | null;
+  numero_envio_full: string | null; // Número de envío Full (Amazon/ML)
+  
+  // Estado y motivo
+  estado: EstadoMovimiento;
+  motivo: string | null;
+  
+  // Auditoría
+  creado_por: string;
+  aprobado_por: string | null;
+  fecha_creacion: string;
+  fecha_aprobacion: string | null;
+  
+  // Relación con otros movimientos
+  movimiento_cancelado_id: number | null;
+}
+
+// Movimiento con información completa (joined con otras tablas)
+export interface MovimientoCompleto extends Movimiento {
+  // Producto
+  producto_sku?: string;
+  producto_descripcion?: string;
+  
+  // Origen
+  ubicacion_origen_nombre?: string;
+  
+  // Destino
+  ubicacion_destino_nombre?: string;
+  
+  // Referencias
+  proveedor_nombre?: string;
+  canal_nombre?: string;
+  
+  // Usuarios
+  creado_por_email?: string;
+  creado_por_nombre?: string;
+  aprobado_por_email?: string;
+  aprobado_por_nombre?: string;
+}
+
+// Datos para CREAR un nuevo movimiento
+export interface CreateMovimientoData {
+  id_producto: number;
+  
+  // Origen
+  id_ubicacion_origen?: number | null;
+  id_caja_origen?: number | null;
+  tipo_stock_origen?: TipoStock | null;
+  
+  // Destino
+  id_ubicacion_destino?: number | null;
+  id_caja_destino?: number | null;
+  tipo_stock_destino?: TipoStock | null;
+  caja_destino_codigo?: string | null; // Código de caja de destino
+  
+  // Tipo de movimiento
+  tipo_movimiento: TipoMovimiento;
+  tipo_ajuste?: TipoAjuste | null;
+  
+  // Cantidad
+  cantidad: number;
+  
+  // Referencias externas
+  id_proveedor?: number | null;
+  id_canal?: number | null;
+  numero_envio_full?: string | null; // Número de envío Full (Amazon/ML)
+  
+  // Estado y motivo
+  estado?: EstadoMovimiento; // Default: 'pendiente'
+  motivo?: string | null;
+  
+  // Usuario que crea (se obtiene del token/sesión)
+  creado_por: string;
+  
+  // Relación con otros movimientos
+  movimiento_cancelado_id?: number | null;
+}
+
+// Datos para ACTUALIZAR un movimiento (solo se puede actualizar el estado)
+export interface UpdateMovimientoData {
+  estado?: EstadoMovimiento;
+  motivo?: string | null;
+  aprobado_por?: string;
+  fecha_aprobacion?: string;
+}
+
+// Item temporal (frontend) antes de guardar
+export interface ItemMovimientoTemporal {
+  id_producto: number;
+  producto_sku: string;
+  producto_descripcion: string;
+  cantidad: number;
+  
+  // Origen (si aplica)
+  id_ubicacion_origen?: number | null;
+  ubicacion_origen_nombre?: string;
+  id_caja_origen?: number | null;
+  tipo_stock_origen?: TipoStock | null;
+  
+  // Destino (si aplica)
+  id_ubicacion_destino?: number | null;
+  ubicacion_destino_nombre?: string;
+  id_caja_destino?: number | null;
+  caja_destino_codigo?: string;
+  tipo_stock_destino?: TipoStock | null;
+}
+
+// Request body para crear múltiples movimientos (desde la lista temporal)
+export interface CreateMovimientosLoteData {
+  tipo_movimiento: TipoMovimiento;
+  tipo_ajuste?: TipoAjuste | null;
+  id_proveedor?: number | null;
+  id_canal?: number | null;
+  numero_envio_full?: string | null; // Número de envío Full (Amazon/ML)
+  items: ItemMovimientoTemporal[];
+  creado_por: string;
+}
+
+// Respuesta al crear movimientos
+export interface MovimientosCreatedResponse {
+  success: boolean;
+  message: string;
+  data?: {
+    movimientos_creados: number;
+    ids: number[];
+  };
+}
+
+// Filtros para buscar movimientos
+export interface MovimientosFiltros {
+  estado?: EstadoMovimiento;
+  tipo_movimiento?: TipoMovimiento;
+  id_producto?: number;
+  id_ubicacion_origen?: number;
+  id_ubicacion_destino?: number;
+  fecha_desde?: string;
+  fecha_hasta?: string;
+  creado_por?: string;
+  aprobado_por?: string;
+  numero_envio_full?: string; // Buscar por número de envío Full
+}
+
+// ==========================================
+// TIPOS PARA FINANZAS - HISTORIAL DE PRECIOS
+// ==========================================
+
+export interface HistorialPrecio {
+  id: number;
+  id_producto: number;
+  precio: number;
+  fecha_registro: string;
+  observaciones?: String;
+  id_usuario: string;
+  nombre_usuario?: string;
+  accion: 'registro' | 'actualizacion' | 'eliminacion';
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreatedHistorialPrecioResponse {
+  id_producto: number;
+  precio: number;
+  observaciones?: string;
+  id_usuario: string;
+  nombre_usuario?: string;
+  accion?:  'registro' | 'actualizacion' | 'eliminacion';
+}
+
+export interface UpdatedHistorialPrecioResponse {
+  precio?: number;
+  observaciones?: string;
+  accion?: 'registro' | 'actualizacion' | 'eliminacion';
+}
+
+export interface EstadisticasPrecio {
+  id_producto: number;
+  precio_maximo: number;
+  precio_minimo: number;
+  precio_promedio: number;
+  precio_actual: number;
+  total_registros: number;
+  stock_general: number;
+  valor_total_stock: number;
+  ultima_actualizacion: string;
+}
+
+export interface HistorialPreciosFiltros {
+  fecha_desde?: string;
+  fecha_hasta?: string;
+  accion?: 'registro' | 'actualizacion' | 'eliminacion';
+  id_usuario?: string;
 }

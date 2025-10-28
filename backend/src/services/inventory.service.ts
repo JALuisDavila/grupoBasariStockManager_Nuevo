@@ -13,8 +13,59 @@ import type {
   Stock,
   CreateStockData,
   UpdateStockData,
-  AjusteStockData
+  AjusteStockData,
+  ApiResponse
 } from '../types/index.js';
+
+// ==========================================
+// INTERFACES PARA BÚSQUEDA DE STOCK
+// ==========================================
+export interface StockDisponible {
+  id_ubicacion: number;
+  ubicacion_nombre: string;
+  cantidad_suelto: number;
+  cajas: {
+    id_caja: number;
+    codigo_caja: string;
+    cantidad: number;
+    tipo: string;
+  }[];
+  es_bodega_oficina: boolean;
+}
+
+export interface BusquedaStockResponse {
+  producto: {
+    id_producto: number;
+    sku: string;
+    ean?: string;
+    descripcion: string;
+  };
+  stock_total: number;
+  stock_disponible: StockDisponible[];
+  ubicacion_recomendada?: StockDisponible;
+}
+
+export interface ProductoEnCaja {
+  id_producto: number;
+  sku: string;
+  ean?: string;
+  descripcion: string;
+  cantidad: number;
+  tipo: string;
+}
+
+export interface BusquedaCajaResponse {
+  caja: {
+    id_caja: number;
+    codigo_caja: string;
+    id_ubicacion: number;
+    ubicacion_nombre: string;
+    estatus: string;
+  };
+  productos: ProductoEnCaja[];
+  total_productos: number;
+  es_mixta: boolean;
+}
 
 // ==========================================
 // STOCK GENERAL - Vista consolidada
@@ -468,6 +519,264 @@ export async function deleteCaja(id: number): Promise<boolean> {
   } catch (error) {
     console.error('Error en deleteCaja:', error);
     throw error;
+  }
+}
+
+// ==========================================
+// BÚSQUEDA INTELIGENTE DE STOCK
+// ==========================================
+
+/**
+ * Buscar stock disponible de un producto con prioridad en Bodega Oficina
+ */
+export async function buscarStockProducto(sku: string): Promise<ApiResponse<BusquedaStockResponse>> {
+  try {
+    const BODEGA_OFICINA_ID = 4;
+
+    console.log('🔍 Buscando stock para SKU:', sku);
+
+    // 1. Buscar producto por SKU o EAN
+    const { data: producto, error: errorProducto } = await supabase
+      .from('productos')
+      .select('id_producto, sku, ean, descripcion')
+      .or(`sku.eq.${sku},ean.eq.${sku}`)
+      .eq('estatus', 'activo')
+      .single();
+
+    console.log('📦 Producto encontrado:', producto);
+    console.log('❌ Error búsqueda producto:', errorProducto);
+
+    if (errorProducto || !producto) {
+      return {
+        success: false,
+        message: 'Producto no encontrado en el catálogo',
+        error: 'NOT_FOUND'
+      };
+    }
+
+    // 2. Buscar todo el stock del producto (solo tipo 'general', excluir reserva y merma)
+    const { data: stockData, error: errorStock } = await supabase
+      .from('stock')
+      .select(`
+        id_stock,
+        cantidad,
+        id_ubicacion,
+        id_caja,
+        tipo,
+        ubicaciones:id_ubicacion (
+          id_ubicacion,
+          nombre
+        ),
+        cajas:id_caja (
+          id_caja,
+          codigo_caja,
+          estatus
+        )
+      `)
+      .eq('id_producto', producto.id_producto)
+      .eq('tipo', 'general')
+      .gt('cantidad', 0);
+
+    console.log('📊 Stock encontrado:', stockData?.length, 'registros');
+    console.log('❌ Error búsqueda stock:', errorStock);
+
+    if (errorStock) throw errorStock;
+
+    // 3. Agrupar por ubicación
+    const ubicacionesMap = new Map<number, StockDisponible>();
+
+    stockData?.forEach((item: any) => {
+      const ubicacionId = item.id_ubicacion;
+      const ubicacionNombre = item.ubicaciones?.nombre || 'Sin ubicación';
+
+      if (!ubicacionesMap.has(ubicacionId)) {
+        ubicacionesMap.set(ubicacionId, {
+          id_ubicacion: ubicacionId,
+          ubicacion_nombre: ubicacionNombre,
+          cantidad_suelto: 0,
+          cajas: [],
+          es_bodega_oficina: ubicacionId === BODEGA_OFICINA_ID
+        });
+      }
+
+      const ubicacion = ubicacionesMap.get(ubicacionId)!;
+
+      // Si es suelto (id_caja es null)
+      if (!item.id_caja) {
+        ubicacion.cantidad_suelto += item.cantidad;
+      } else {
+        // Si es caja y está activa
+        if (item.cajas?.estatus === 'activa') {
+          ubicacion.cajas.push({
+            id_caja: item.cajas.id_caja,
+            codigo_caja: item.cajas.codigo_caja,
+            cantidad: item.cantidad,
+            tipo: item.tipo
+          });
+        }
+      }
+    });
+
+    // 4. Convertir a array y ordenar (Bodega Oficina primero)
+    const stockDisponible = Array.from(ubicacionesMap.values())
+      .filter(u => u.cantidad_suelto > 0 || u.cajas.length > 0)
+      .sort((a, b) => {
+        if (a.es_bodega_oficina) return -1;
+        if (b.es_bodega_oficina) return 1;
+        return 0;
+      });
+
+    // 5. Calcular stock total
+    const stockTotal = stockDisponible.reduce((sum, ub) => {
+      const sueltosTotal = ub.cantidad_suelto;
+      const cajasTotal = ub.cajas.reduce((s, c) => s + c.cantidad, 0);
+      return sum + sueltosTotal + cajasTotal;
+    }, 0);
+
+    // 6. Ubicación recomendada (prioridad: Bodega Oficina con sueltos)
+    const ubicacionRecomendada = stockDisponible.find(u => u.es_bodega_oficina && u.cantidad_suelto > 0)
+      || stockDisponible.find(u => u.es_bodega_oficina)
+      || stockDisponible[0];
+
+    console.log('✅ Stock total calculado:', stockTotal);
+    console.log('📍 Ubicaciones con stock:', stockDisponible.length);
+    console.log('⭐ Ubicación recomendada:', ubicacionRecomendada?.ubicacion_nombre);
+
+    return {
+      success: true,
+      message: 'Stock encontrado',
+      data: {
+        producto: {
+          id_producto: producto.id_producto,
+          sku: producto.sku,
+          ean: producto.ean,
+          descripcion: producto.descripcion
+        },
+        stock_total: stockTotal,
+        stock_disponible: stockDisponible,
+        ubicacion_recomendada: ubicacionRecomendada
+      }
+    };
+
+  } catch (error) {
+    console.error('Error en buscarStockProducto:', error);
+    return {
+      success: false,
+      message: 'Error al buscar stock del producto',
+      error: error instanceof Error ? error.message : 'Error desconocido'
+    };
+  }
+}
+
+/**
+ * Buscar caja por código y listar productos dentro
+ */
+export async function buscarCaja(codigoCaja: string): Promise<ApiResponse<BusquedaCajaResponse>> {
+  try {
+    console.log('🔍 Buscando caja:', codigoCaja);
+
+    // 1. Buscar la caja por código
+    const { data: caja, error: errorCaja } = await supabase
+      .from('cajas')
+      .select(`
+        id_caja,
+        codigo_caja,
+        id_ubicacion,
+        estatus,
+        ubicaciones:id_ubicacion (
+          nombre
+        )
+      `)
+      .eq('codigo_caja', codigoCaja)
+      .single();
+
+    console.log('📦 Caja encontrada:', caja);
+
+    if (errorCaja || !caja) {
+      return {
+        success: false,
+        message: 'Caja no encontrada',
+        error: 'NOT_FOUND'
+      };
+    }
+
+    // Validar que la caja esté activa
+    if (caja.estatus !== 'activa') {
+      return {
+        success: false,
+        message: `La caja está ${caja.estatus}. Solo se pueden usar cajas activas.`,
+        error: 'INVALID_STATUS'
+      };
+    }
+
+    // 2. Buscar productos en la caja (solo tipo 'general', excluir reserva y merma)
+    const { data: stockData, error: errorStock } = await supabase
+      .from('stock')
+      .select(`
+        id_producto,
+        cantidad,
+        tipo,
+        productos:id_producto (
+          id_producto,
+          sku,
+          ean,
+          descripcion
+        )
+      `)
+      .eq('id_caja', caja.id_caja)
+      .eq('tipo', 'general')
+      .gt('cantidad', 0);
+
+    console.log('📊 Productos en caja:', stockData?.length);
+
+    if (errorStock) throw errorStock;
+
+    if (!stockData || stockData.length === 0) {
+      return {
+        success: false,
+        message: 'La caja está vacía o no tiene stock disponible',
+        error: 'EMPTY_BOX'
+      };
+    }
+
+    // 3. Mapear productos
+    const productos: ProductoEnCaja[] = stockData.map((item: any) => ({
+      id_producto: item.productos.id_producto,
+      sku: item.productos.sku,
+      ean: item.productos.ean,
+      descripcion: item.productos.descripcion,
+      cantidad: item.cantidad,
+      tipo: item.tipo
+    }));
+
+    const esMixta = productos.length > 1;
+
+    console.log('✅ Caja procesada. Es mixta:', esMixta);
+
+    return {
+      success: true,
+      message: esMixta ? 'Caja mixta encontrada' : 'Caja encontrada',
+      data: {
+        caja: {
+          id_caja: caja.id_caja,
+          codigo_caja: caja.codigo_caja,
+          id_ubicacion: caja.id_ubicacion,
+          ubicacion_nombre: (caja.ubicaciones as any)?.nombre || 'Sin ubicación',
+          estatus: caja.estatus
+        },
+        productos,
+        total_productos: productos.length,
+        es_mixta: esMixta
+      }
+    };
+
+  } catch (error) {
+    console.error('Error en buscarCaja:', error);
+    return {
+      success: false,
+      message: 'Error al buscar la caja',
+      error: error instanceof Error ? error.message : 'Error desconocido'
+    };
   }
 }
 
