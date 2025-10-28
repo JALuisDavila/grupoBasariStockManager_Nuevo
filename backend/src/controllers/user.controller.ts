@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
-import { authenticateUser, createAcceptedUser, updateSessionStatus, getActiveUsers } from '../services/user.service.js';
+import { authenticateUser, createAcceptedUser, updateSessionStatus, getActiveUsers, updateUserProfile } from '../services/user.service.js';
+import { uploadAvatar, deleteAvatar } from '../services/storage.service.js';
 import type { LoginRequestBody, CreateUsuarioAceptadoData, UpdateSessionData } from '../types/index.js';
 
 // ==========================================
@@ -176,6 +177,99 @@ export async function getActiveUsersList(req: Request, res: Response): Promise<v
     res.status(200).json(result);
 
   } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: 'Error interno del servidor',
+      error: error instanceof Error ? error.message : 'Error desconocido'
+    });
+  }
+}
+
+/**
+ * PUT /api/user/profile
+ * Actualizar perfil del usuario (nombre, avatar_url)
+ */
+export async function updateProfile(req: Request, res: Response): Promise<void> {
+  try {
+    const userId = req.headers['x-user-id'] || req.body?.userId || (req as any).userId;
+    const { nombre_completo, avatar_url } = req.body;
+
+    if (!userId) {
+      res.status(401).json({
+        success: false,
+        message: 'Usuario no autenticado'
+      });
+      return;
+    }
+
+    const result = await updateUserProfile(userId as string, {
+      nombre_completo,
+      avatar_url
+    });
+
+    if (result.success) {
+      res.status(200).json(result);
+    } else {
+      res.status(400).json(result);
+    }
+
+  } catch (error) {
+    console.error('❌ [DEBUG updateProfile] Error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Error interno del servidor',
+      error: error instanceof Error ? error.message : 'Error desconocido'
+    });
+  }
+}
+
+/**
+ * POST /api/user/upload-avatar
+ * Subir imagen de perfil
+ */
+export async function uploadAvatarEndpoint(req: Request, res: Response): Promise<void> {
+  try {
+    const userId = req.headers['x-user-id'] || (req as any).userId;
+    const file = (req as any).file; // Viene de multer
+
+    if (!userId) {
+      res.status(401).json({
+        success: false,
+        message: 'Usuario no autenticado'
+      });
+      return;
+    }
+
+    if (!file) {
+      res.status(400).json({
+        success: false,
+        message: 'No se subió ningún archivo'
+      });
+      return;
+    }
+
+    // Subir imagen a Supabase Storage
+    const uploadResult = await uploadAvatar(file.buffer, file.originalname, userId);
+
+    if (!uploadResult.success) {
+      res.status(400).json({
+        success: false,
+        message: 'Error al subir imagen',
+        error: uploadResult.error
+      });
+      return;
+    }
+
+    res.status(200).json({
+      success: true,
+      message: 'Imagen subida exitosamente',
+      data: {
+        url: uploadResult.url
+      }
+    });
+
+  } catch (error) {
+    console.error('❌ [DEBUG uploadAvatarEndpoint] Error:', error);
     res.status(500).json({
       success: false,
       message: 'Error interno del servidor',

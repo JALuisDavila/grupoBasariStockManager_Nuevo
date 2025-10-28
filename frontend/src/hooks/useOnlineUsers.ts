@@ -4,7 +4,7 @@ export interface OnlineUser {
   id: string;
   nombre_completo: string;
   email: string;
-  profile_image_url: string | null;
+  avatar_url: string | null;
   estado_sesion: 'online' | 'idle' | 'offline';
   ultima_conexion: string;
 }

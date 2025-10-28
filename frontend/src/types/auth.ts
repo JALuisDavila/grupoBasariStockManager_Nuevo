@@ -32,7 +32,7 @@ export interface AuthenticatedUser {
   nombre_completo: string;
   rol: UserRole;
   pais: UserCountry;
-  profile_image_url: string | null;
+  avatar_url: string | null;
   created_at: string;
   created_by: string;
   is_active: boolean;
@@ -49,7 +49,7 @@ export interface SolicitudData {
   email: string;
   provider: AuthProvider;
   status: RequestStatus;
-  profile_image_url: string | null;
+  avatar_url: string | null;
   created_at: string;
   approved_by: string | null;
   approved_at: string | null;
@@ -67,7 +67,7 @@ export interface UsuarioAceptado {
   nombre_completo: string;
   rol: UserRole;
   pais: UserCountry;
-  profile_image_url: string | null;
+  avatar_url: string | null;
   created_at: string;
   created_by: string;
   is_active: boolean;

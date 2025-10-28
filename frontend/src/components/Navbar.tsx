@@ -16,6 +16,7 @@ export function Navbar({ isSidebarOpen, onToggleSidebar }: NavbarProps) {
   const { onlineUsers } = useOnlineUsers();
   const [showProfileDropdown, setShowProfileDropdown] = useState(false);
   const [showOnlineUsersPanel, setShowOnlineUsersPanel] = useState(false);
+  const [avatarKey, setAvatarKey] = useState(0);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const onlineUsersRef = useRef<HTMLDivElement>(null);
   
@@ -24,6 +25,13 @@ export function Navbar({ isSidebarOpen, onToggleSidebar }: NavbarProps) {
   
   // Filtrar solo otros usuarios (excluir el usuario actual)
   const otherUsers = onlineUsers.filter(user => user.id !== authenticatedUser?.id);
+
+  // Actualizar avatar cuando cambie la imagen del usuario
+  useEffect(() => {
+    if (authenticatedUser?.avatar_url) {
+      setAvatarKey(prev => prev + 1);
+    }
+  }, [authenticatedUser?.avatar_url]);
   
   // Usuarios visibles en navbar (máximo 4)
   const visibleUsers = otherUsers.slice(0, 4);
@@ -104,7 +112,7 @@ export function Navbar({ isSidebarOpen, onToggleSidebar }: NavbarProps) {
                     title={`${user.nombre_completo}\n${user.email}\nEstado: ${user.estado_sesion}`}
                   >
                     <img 
-                      src={user.profile_image_url || "/src/assets/grupo_basari_logo.jpeg"} 
+                      src={user.avatar_url || "/src/assets/grupo_basari_logo.jpeg"} 
                       alt={user.nombre_completo}
                     />
                     <div className={`online-indicator indicator-${user.estado_sesion}`}></div>
@@ -137,7 +145,7 @@ export function Navbar({ isSidebarOpen, onToggleSidebar }: NavbarProps) {
                   {otherUsers.map((user) => (
                     <div key={user.id} className="panel-user-item">
                       <img 
-                        src={user.profile_image_url || "/src/assets/grupo_basari_logo.jpeg"} 
+                        src={user.avatar_url || "/src/assets/grupo_basari_logo.jpeg"} 
                         alt={user.nombre_completo}
                         className="panel-user-avatar"
                       />
@@ -166,9 +174,13 @@ export function Navbar({ isSidebarOpen, onToggleSidebar }: NavbarProps) {
           >
             <div className="navbar-profile-avatar">
               <img 
-                src={authenticatedUser?.profile_image_url || "/src/assets/grupo_basari_logo.jpeg"} 
+                src={authenticatedUser?.avatar_url && authenticatedUser.avatar_url !== 'null' ? authenticatedUser.avatar_url : "/src/assets/grupo_basari_logo.jpeg"} 
                 alt="Perfil de usuario" 
                 className="navbar-profile-img"
+                key={`${authenticatedUser?.id}-${avatarKey}`}
+                onError={(e) => {
+                  (e.target as HTMLImageElement).src = "/src/assets/grupo_basari_logo.jpeg";
+                }}
               />
             </div>
             <div className="navbar-profile-details">

@@ -57,7 +57,7 @@ export function Login() {
           nombre_completo: usuario.nombre_completo,
           rol: usuario.rol as any,
           pais: usuario.pais,
-          profile_image_url: null,
+          avatar_url: null,
           created_at: usuario.created_at,
           created_by: usuario.created_by,
           is_active: usuario.is_active,

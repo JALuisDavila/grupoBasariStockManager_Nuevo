@@ -184,7 +184,7 @@ export interface SolicitudAcceso {
   email: string;                       // Email del usuario
   provider: AuthProvider;              // 'google' o 'microsoft'
   status: RequestStatus;               // 'pending', 'approved', 'rejected'
-  profile_image_url: string | null;    // URL de imagen de perfil desde Clerk o por defecto
+  avatar_url: string | null;    // URL de imagen de perfil desde Clerk o por defecto
   created_at: string;                  // Timestamp ISO
   approved_by: string | null;          // UUID del admin que aprobó (null si no hay)
   approved_at: string | null;          // Timestamp ISO (null si no aprobado)
@@ -197,7 +197,7 @@ export interface CreateSolicitudData {
   id_clerk_user: string;
   email: string;
   provider: AuthProvider;
-  profile_image_url?: string;
+  avatar_url?: string;
 }
 
 // Datos para ACTUALIZAR una solicitud
@@ -283,7 +283,7 @@ export interface UsuarioAceptado {
   rol: UserRole;
   pais: UserCountry;
   password_hash: string;
-  profile_image_url: string | null;
+  avatar_url: string | null;
   created_at: string;
   created_by: string;
   is_active: boolean;

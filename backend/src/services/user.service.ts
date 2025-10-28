@@ -72,7 +72,7 @@ export async function createAcceptedUser(
       rol: userData.rol,
       pais: userData.pais,
       password_hash: passwordHash,
-      profile_image_url: solicitud.profile_image_url || '/src/assets/grupo_basari_logo.jpeg',
+      avatar_url: solicitud.avatar_url || '/src/assets/grupo_basari_logo.jpeg',
       created_by: adminId,
       estado_sesion: 'offline' as SessionStatus,
       ultima_conexion: new Date().toISOString(),
@@ -143,6 +143,7 @@ export async function authenticateUser(
     }
 
     console.log('✅ [DEBUG] Usuario encontrado:', usuario.email, usuario.nombre_completo);
+    console.log('🔍 [DEBUG] Avatar URL del usuario:', usuario.avatar_url);
     console.log('🔑 [DEBUG] Password recibida:', loginData.password);
     console.log('🔐 [DEBUG] Hash en BD:', usuario.password_hash.substring(0, 20) + '...');
 
@@ -313,6 +314,64 @@ export async function updateUser(
     return {
       success: false,
       message: 'Error al actualizar usuario',
+      error: errorMessage
+    };
+  }
+}
+
+/**
+ * Actualizar perfil del usuario (nombre_completo y avatar_url)
+ */
+export async function updateUserProfile(
+  userId: string,
+  profileData: {
+    nombre_completo?: string;
+    avatar_url?: string;
+  }
+): Promise<ApiResponse<UsuarioAceptado>> {
+  try {
+    console.log('🔍 [DEBUG updateUserProfile] userId:', userId);
+    console.log('🔍 [DEBUG updateUserProfile] profileData:', profileData);
+
+    const updates: any = {};
+    
+    if (profileData.nombre_completo !== undefined) {
+      updates.nombre_completo = profileData.nombre_completo;
+    }
+    if (profileData.avatar_url !== undefined) {
+      updates.avatar_url = profileData.avatar_url;
+    }
+
+    console.log('🔍 [DEBUG updateUserProfile] updates:', updates);
+
+    const { data, error } = await supabase
+      .from('usuarios_aceptados')
+      .update(updates)
+      .eq('id', userId)
+      .select()
+      .single();
+
+    if (error) {
+      console.error('❌ [DEBUG updateUserProfile] Error:', error);
+      throw new Error(`Error en Supabase: ${error.message}`);
+    }
+
+    console.log('✅ [DEBUG updateUserProfile] Usuario actualizado:', data);
+
+    const { password_hash, ...usuarioSinPassword } = data;
+
+    return {
+      success: true,
+      message: 'Perfil actualizado exitosamente',
+      data: usuarioSinPassword as UsuarioAceptado
+    };
+
+  } catch (error) {
+    const errorMessage = error instanceof Error ? error.message : 'Error desconocido';
+    console.error('❌ [DEBUG updateUserProfile] Error catch:', error);
+    return {
+      success: false,
+      message: 'Error al actualizar perfil',
       error: errorMessage
     };
   }

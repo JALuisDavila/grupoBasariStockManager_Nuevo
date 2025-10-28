@@ -44,7 +44,7 @@ export const Finanzas: React.FC = () => {
   
   // Estados de filtros
   const [searchTerm, setSearchTerm] = useState('');
-  const [filteredProducts, setFilteredProducts] = useState<ProductoCompleto[]>([]);
+  const [filteredProducts, setFilteredProducts] = useState<(ProductoCompleto & { estadisticas?: EstadisticasPrecio | null })[]>([]);
 
   // Cargar productos al inicio
   useEffect(() => {
@@ -76,7 +76,7 @@ export const Finanzas: React.FC = () => {
                 ...product,
                 estadisticas: statsResponse.success && statsResponse.data ? statsResponse.data : null
               };
-            } catch (err) {
+            } catch {
               return {
                 ...product,
                 estadisticas: null
@@ -89,7 +89,7 @@ export const Finanzas: React.FC = () => {
       } else {
         setError(response.message || 'Error al cargar productos');
       }
-    } catch (err) {
+    } catch {
       setError('Error al cargar productos');
     } finally {
       setLoading(false);
@@ -159,7 +159,7 @@ export const Finanzas: React.FC = () => {
       } else {
         setError(response.message || 'Error al crear precio');
       }
-    } catch (err) {
+    } catch {
       setError('Error al crear precio');
     } finally {
       setLoading(false);
@@ -192,7 +192,7 @@ export const Finanzas: React.FC = () => {
         minute: '2-digit',
         timeZone: 'America/Mexico_City'
       });
-    } catch (error) {
+    } catch {
       return 'Fecha inválida';
     }
   };
@@ -299,14 +299,14 @@ export const Finanzas: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody>
-                    {filteredProducts.map((product: any) => {
+                    {filteredProducts.map((product) => {
                       const stats = product.estadisticas;
                       const stockReal = product.stock_real || [];
-                      const stockTotal = stockReal.reduce((sum: number, stock: any) => {
+                      const stockTotal = stockReal.reduce((sum: number, stock) => {
                         return sum + (stock.cantidad || 0);
                       }, 0);
                       const valorTotal = stats && stockTotal > 0 
-                        ? (stats.valor_total_stock || (stats.precio_actual * stockTotal))
+                        ? (stats.valor_stock || (stats.precio_actual * stockTotal))
                         : 0;
                       
                       return (
@@ -325,7 +325,7 @@ export const Finanzas: React.FC = () => {
                           </td>
                           <td className="desc-cell">{product.descripcion}</td>
                           <td className="marca-cell">
-                            {(product as any).marca_info?.nombre || product.marca || '-'}
+                            {product.marca_info?.nombre || product.marca || '-'}
                           </td>
                           <td>{product.proveedor?.nombre || '-'}</td>
                           <td>{product.categoria?.nombre || '-'}</td>

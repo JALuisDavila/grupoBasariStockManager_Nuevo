@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { Button } from '../components/Button';
 import { Input } from '../components/Input';
+import { updateProfile, uploadAvatar } from '../api/user.api';
 import '../styles/Profile.css';
 import '../styles/DashboardHome.css';
 
@@ -12,7 +13,7 @@ interface ProfileForm {
 
 export function Profile() {
   const navigate = useNavigate();
-  const { authenticatedUser } = useAuth();
+  const { authenticatedUser, setAuthenticatedUser } = useAuth();
   const [isEditing, setIsEditing] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string>('');
@@ -22,6 +23,7 @@ export function Profile() {
     nombre_completo: ''
   });
   const [profileImage, setProfileImage] = useState<string>('');
+  const [newAvatarUrl, setNewAvatarUrl] = useState<string | null>(null);
   const [isUploadingImage, setIsUploadingImage] = useState(false);
 
   useEffect(() => {
@@ -29,8 +31,18 @@ export function Profile() {
       setFormData({
         nombre_completo: authenticatedUser.nombre_completo || ''
       });
-      // Usar imagen de perfil si existe, sino imagen por defecto
-      setProfileImage(authenticatedUser.profile_image_url || '/src/assets/grupo_basari_logo.jpeg');
+      // Usar imagen de perfil si existe y no está vacía, sino imagen por defecto
+      const avatarUrl = authenticatedUser.avatar_url;
+      console.log('🔍 [DEBUG] Avatar URL desde contexto:', avatarUrl);
+      console.log('🔍 [DEBUG] Tipo:', typeof avatarUrl);
+      console.log('🔍 [DEBUG] Es null?', avatarUrl === null);
+      console.log('🔍 [DEBUG] Es undefined?', avatarUrl === undefined);
+      
+      if (avatarUrl && avatarUrl !== 'null' && avatarUrl.trim() !== '') {
+        setProfileImage(avatarUrl);
+      } else {
+        setProfileImage('/src/assets/grupo_basari_logo.jpeg');
+      }
     }
   }, [authenticatedUser]);
 
@@ -43,7 +55,7 @@ export function Profile() {
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
+    if (!file || !authenticatedUser) return;
 
     // Validar tipo de archivo
     if (!file.type.startsWith('image/')) {
@@ -68,11 +80,40 @@ export function Profile() {
       };
       reader.readAsDataURL(file);
 
-      // Aquí iría la lógica para subir la imagen al servidor
-      // Por ahora simulamos un delay
-      await new Promise(resolve => setTimeout(resolve, 1000));
+      // Subir imagen al servidor
+      const uploadResponse = await uploadAvatar(file, authenticatedUser.id);
       
-      setSuccess('Imagen actualizada correctamente');
+      console.log('🔍 [DEBUG] Respuesta de uploadAvatar:', uploadResponse);
+      
+      if (uploadResponse.success && uploadResponse.data?.url) {
+        const avatarUrl = uploadResponse.data.url;
+        console.log('✅ [DEBUG] Imagen subida correctamente. URL:', avatarUrl);
+        
+        // Actualizar la imagen localmente
+        setProfileImage(avatarUrl);
+        setNewAvatarUrl(avatarUrl);
+        
+        // Actualizar inmediatamente en la BD
+        console.log('🔍 [DEBUG] Actualizando perfil en BD con avatar_url:', avatarUrl);
+        const updateResponse = await updateProfile({
+          avatar_url: avatarUrl
+        }, authenticatedUser.id);
+        
+        console.log('🔍 [DEBUG] Respuesta de updateProfile:', updateResponse);
+        
+        if (updateResponse.success && updateResponse.data) {
+          // Actualizar el contexto con los nuevos datos
+          setAuthenticatedUser(updateResponse.data);
+          console.log('✅ [DEBUG] Perfil actualizado en BD y contexto');
+          setSuccess('Imagen actualizada correctamente');
+        } else {
+          console.error('❌ [DEBUG] Error al actualizar perfil:', updateResponse.message);
+          setError(updateResponse.message || 'Error al guardar la imagen en tu perfil');
+        }
+      } else {
+        console.error('❌ [DEBUG] Error al subir imagen:', uploadResponse.message);
+        setError(uploadResponse.message || 'Error al subir la imagen');
+      }
     } catch (err: any) {
       setError(err?.message || 'Error al subir la imagen');
     } finally {
@@ -81,18 +122,47 @@ export function Profile() {
   };
 
   const handleSave = async () => {
+    if (!authenticatedUser) return;
+    
     setIsLoading(true);
     setError('');
     setSuccess('');
 
     try {
-      // Aquí iría la lógica para actualizar el perfil
-      // Por ahora simulamos un delay
-      await new Promise(resolve => setTimeout(resolve, 1000));
+      console.log('🔍 [DEBUG] Guardando perfil...');
+      console.log('🔍 [DEBUG] formData.nombre_completo:', formData.nombre_completo);
+      console.log('🔍 [DEBUG] newAvatarUrl (ya subido):', newAvatarUrl);
+
+      // Si solo hay cambio de nombre, actualizar solo eso
+      // Si hay cambio de nombre Y ya se subió una imagen, actualizar ambos
+      const updateData: any = {
+        nombre_completo: formData.nombre_completo
+      };
       
-      setSuccess('Perfil actualizado correctamente');
-      setIsEditing(false);
+      // Si ya hay una nueva imagen subida, incluirla
+      if (newAvatarUrl) {
+        updateData.avatar_url = newAvatarUrl;
+      }
+
+      // Actualizar perfil en el servidor
+      const response = await updateProfile(updateData, authenticatedUser.id);
+      
+      console.log('🔍 [DEBUG] Respuesta del servidor:', response);
+
+      if (response.success && response.data) {
+        console.log('✅ [DEBUG] Actualizando contexto con:', response.data);
+        
+        // Actualizar el contexto de autenticación con los nuevos datos
+        setAuthenticatedUser(response.data);
+        
+        setSuccess('Perfil actualizado correctamente');
+        setIsEditing(false);
+        setNewAvatarUrl(null);
+      } else {
+        setError(response.message || 'Error al actualizar el perfil');
+      }
     } catch (err: any) {
+      console.error('❌ [DEBUG] Error al guardar:', err);
       setError(err?.message || 'Error al actualizar el perfil');
     } finally {
       setIsLoading(false);
@@ -104,7 +174,13 @@ export function Profile() {
       setFormData({
         nombre_completo: authenticatedUser.nombre_completo || ''
       });
-      setProfileImage(authenticatedUser.profile_image_url || '/src/assets/grupo_basari_logo.jpeg');
+      const avatarUrl = authenticatedUser.avatar_url;
+      if (avatarUrl && avatarUrl.trim() !== '') {
+        setProfileImage(avatarUrl);
+      } else {
+        setProfileImage('/src/assets/grupo_basari_logo.jpeg');
+      }
+      setNewAvatarUrl(null);
     }
     setIsEditing(false);
     setError('');
@@ -190,7 +266,7 @@ export function Profile() {
               <div className="profile-header">
                 <div className="profile-avatar">
                   <img 
-                    src={profileImage} 
+                    src={profileImage || '/src/assets/grupo_basari_logo.jpeg'} 
                     alt="Avatar del usuario" 
                     className="profile-avatar-img"
                   />

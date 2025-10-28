@@ -34,7 +34,7 @@ interface ConfirmedUser {
   nombre_completo: string;
   rol: 'admin_global' | 'admin_regional' | 'gestor_inventario' | 'configurador_catalogo' | 'aprobador_movimientos' | 'analista_reporte' | 'visualizador_externo'; // Roles del sistema
   pais: 'mexico' | 'colombia';
-  profile_image_url: string | null;
+  avatar_url: string | null;
   created_at: string;
   created_by: string;
   is_active: boolean;
