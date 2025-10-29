@@ -434,7 +434,7 @@ export const Products: React.FC = () => {
       imagenes: []
     });
     
-    // Cargar canales del producto si existen
+    // Cargar canales del producto si existen (desde tabla intermedia)
     if (product.canales && product.canales.length > 0) {
       setSelectedChannels(product.canales.map((c: any) => c.id_canal));
     } else {
@@ -609,7 +609,7 @@ export const Products: React.FC = () => {
                     {product.categoria && <p><strong>Categoría:</strong> {product.categoria.nombre}</p>}
                     {product.proveedor && <p><strong>Proveedor:</strong> {product.proveedor.nombre}</p>}
                     {product.canales && product.canales.length > 0 && (
-                      <p><strong>Canales:</strong> {product.canales.map((c: any) => c.nombre).join(', ')}</p>
+                      <p><strong>Canales:</strong> {product.canales.map((c: any) => c.canales?.nombre || c.nombre).join(', ')}</p>
                     )}
                   </div>
 
@@ -842,7 +842,7 @@ export const Products: React.FC = () => {
                                 <div className="product-tags">
                                   {product.canales.slice(0, 2).map((c: any, idx: number) => (
                                     <span key={idx} className="product-tag">
-                                      {c.nombre || 'Canal'}
+                                      {c.canales?.nombre || c.nombre || 'Canal'}
                                     </span>
                                   ))}
                                   {product.canales.length > 2 && (

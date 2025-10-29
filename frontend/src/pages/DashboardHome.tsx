@@ -1,4 +1,8 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { getAllProducts } from '../api/products.api';
+import { getStockGeneral } from '../api/inventory.api';
+import { obtenerEstadisticasFinancieras } from '../api/finanzas.api';
+import type { EstadisticasFinancieras } from '../api/finanzas.api';
 import '../styles/DashboardHome.css';
 
 interface StatCard {
@@ -11,47 +15,240 @@ interface StatCard {
   color: string;
 }
 
-const statCards: StatCard[] = [
+export function DashboardHome() {
+  const [isLoading, setIsLoading] = useState(false);
+  const [totalProductos, setTotalProductos] = useState(0);
+  const [productosActivos, setProductosActivos] = useState(0);
+  const [productosInactivos, setProductosInactivos] = useState(0);
+  const [productosDescontinuados, setProductosDescontinuados] = useState(0);
+  
+  // Estados para niveles de stock
+  const [stockVerde, setStockVerde] = useState(0);
+  const [stockAmarillo, setStockAmarillo] = useState(0);
+  const [stockRojo, setStockRojo] = useState(0);
+  const [stockGris, setStockGris] = useState(0);
+
+  // Estados para estadísticas financieras
+  const [finanzasStats, setFinanzasStats] = useState<EstadisticasFinancieras | null>(null);
+
+  // Cargar estadísticas de productos y stock al montar el componente
+  useEffect(() => {
+    loadProductosStats();
+    loadStockStats();
+    loadFinanzasStats();
+  }, []);
+
+  const loadProductosStats = async () => {
+    try {
+      setIsLoading(true);
+      const result = await getAllProducts();
+      
+      if (result.success && result.data) {
+        const productos = result.data || [];
+        
+        // Contar por estado
+        const activos = productos.filter((p: any) => p.estatus === 'activo').length;
+        const inactivos = productos.filter((p: any) => p.estatus === 'inactivo').length;
+        const descontinuados = productos.filter((p: any) => p.estatus === 'descontinuado').length;
+        
+        setTotalProductos(productos.length);
+        setProductosActivos(activos);
+        setProductosInactivos(inactivos);
+        setProductosDescontinuados(descontinuados);
+      }
+    } catch (error) {
+      console.error('Error al cargar estadísticas de productos:', error);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const loadStockStats = async () => {
+    try {
+      const result = await getStockGeneral();
+      
+      // El backend devuelve { success: true, data: [...] }
+      const stockData = (result.success && result.data) ? result.data : [];
+        
+      // Clasificar productos por nivel de stock
+      // Verde: > 45 piezas
+      // Amarillo: 5-45 piezas
+      // Rojo: 1-4 piezas
+      // Gris: <= 0 piezas
+        
+      let verde = 0;
+      let amarillo = 0;
+      let rojo = 0;
+      let gris = 0;
+        
+      stockData.forEach((item: any) => {
+        const stock = item.stock_total || 0;
+        
+        if (stock > 45) {
+          verde++;
+        } else if (stock >= 5 && stock <= 45) {
+          amarillo++;
+        } else if (stock >= 1 && stock <= 4) {
+          rojo++;
+        } else {
+          // stock <= 0
+          gris++;
+        }
+      });
+        
+      setStockVerde(verde);
+      setStockAmarillo(amarillo);
+      setStockRojo(rojo);
+      setStockGris(gris);
+    } catch (error) {
+      // Error silencioso
+    }
+  };
+
+  const loadFinanzasStats = async () => {
+    try {
+      const result = await obtenerEstadisticasFinancieras();
+      
+      if (result.success && result.data) {
+        setFinanzasStats(result.data);
+      }
+    } catch (error) {
+      // Error silencioso
+    }
+  };
+
+  // Actualizar el card de productos con datos reales
+  const updatedStatCards = [
+    // Cards de estado de productos
   {
     id: 'total-productos',
     title: 'Total Productos',
-    value: '1,247',
-    change: '+12%',
-    changeType: 'positive',
+      value: totalProductos.toLocaleString(),
+      change: `Activos: ${productosActivos}`,
+      changeType: 'positive' as const,
     icon: '📦',
     color: 'blue'
   },
   {
-    id: 'inventario-bajo',
-    title: 'Inventario Bajo',
-    value: '23',
-    change: '-5%',
-    changeType: 'negative',
+      id: 'productos-activos',
+      title: 'Productos Activos',
+      value: productosActivos.toLocaleString(),
+      change: `${totalProductos > 0 ? ((productosActivos / totalProductos) * 100).toFixed(0) : 0}%`,
+      changeType: 'positive' as const,
+      icon: '✅',
+      color: 'green'
+    },
+    {
+      id: 'productos-inactivos',
+      title: 'Productos Inactivos',
+      value: productosInactivos.toLocaleString(),
+      change: productosInactivos > 0 ? 'Revisar' : 'OK',
+      changeType: productosInactivos > 0 ? 'negative' as const : 'neutral' as const,
+      icon: '⏸️',
+      color: 'orange'
+    },
+    {
+      id: 'productos-descontinuados',
+      title: 'Descontinuados',
+      value: productosDescontinuados.toLocaleString(),
+      change: productosDescontinuados > 0 ? 'Archivados' : 'Ninguno',
+      changeType: productosDescontinuados > 0 ? 'neutral' as const : 'positive' as const,
+      icon: '🏷️',
+      color: 'purple'
+    },
+    // Cards de niveles de stock
+    {
+      id: 'stock-verde',
+      title: 'Stock Óptimo (>45)',
+      value: stockVerde.toLocaleString(),
+      change: 'Stock alto',
+      changeType: 'positive' as const,
+      icon: '✅',
+      color: 'green'
+    },
+    {
+      id: 'stock-amarillo',
+      title: 'Stock Medio (5-45)',
+      value: stockAmarillo.toLocaleString(),
+      change: 'Advertencia',
+      changeType: 'negative' as const,
     icon: '⚠️',
     color: 'orange'
   },
   {
-    id: 'ventas-mes',
-    title: 'Ventas del Mes',
-    value: '$45,230',
-    change: '+8%',
-    changeType: 'positive',
+      id: 'stock-rojo',
+      title: 'Stock Bajo (1-4)',
+      value: stockRojo.toLocaleString(),
+      change: 'Muy bajo',
+      changeType: 'negative' as const,
+      icon: '🔴',
+      color: 'red'
+    },
+    {
+      id: 'stock-gris',
+      title: 'Sin Stock (0)',
+      value: stockGris.toLocaleString(),
+      change: 'Agotado',
+      changeType: 'neutral' as const,
+      icon: '⚪',
+      color: 'purple'
+    },
+    // Cards financieros
+    {
+      id: 'valor-total-inventario',
+      title: 'Valor Total Inventario',
+      value: finanzasStats ? `$${finanzasStats.valor_total_inventario.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}` : '$0',
+      change: finanzasStats ? `${finanzasStats.total_piezas_inventario.toLocaleString()} piezas` : '0 piezas',
+      changeType: 'positive' as const,
     icon: '💰',
     color: 'green'
   },
   {
-    id: 'categorias',
-    title: 'Categorías',
-    value: '18',
-    change: '+2',
-    changeType: 'neutral',
-    icon: '🏷️',
+      id: 'productos-con-precio',
+      title: 'Productos con Precio',
+      value: finanzasStats ? finanzasStats.total_productos_con_precio.toLocaleString() : '0',
+      change: finanzasStats && finanzasStats.total_productos_con_precio > 0 ? `${((finanzasStats.total_productos_con_precio / (finanzasStats.total_productos_con_precio + finanzasStats.total_productos_sin_precio)) * 100).toFixed(0)}%` : '0%',
+      changeType: 'positive' as const,
+      icon: '✅',
+      color: 'blue'
+    },
+    {
+      id: 'productos-sin-precio',
+      title: 'Sin Precio Asignado',
+      value: finanzasStats ? finanzasStats.total_productos_sin_precio.toLocaleString() : '0',
+      change: finanzasStats && finanzasStats.total_productos_sin_precio > 0 ? 'Requiere atención' : 'Completo',
+      changeType: finanzasStats && finanzasStats.total_productos_sin_precio > 0 ? 'negative' as const : 'positive' as const,
+      icon: '❌',
+      color: 'orange'
+    },
+    {
+      id: 'promedio-precio',
+      title: 'Precio Promedio',
+      value: finanzasStats ? `$${finanzasStats.promedio_precio_productos.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}` : '$0',
+      change: finanzasStats ? `${finanzasStats.total_productos_con_precio.toLocaleString()} productos` : '0 productos',
+      changeType: 'neutral' as const,
+      icon: '📊',
     color: 'purple'
-  }
-];
-
-export function DashboardHome() {
-  const [isLoading] = useState(false);
+    },
+    {
+      id: 'productos-alto-valor',
+      title: 'Alto Valor (>$10K)',
+      value: finanzasStats ? finanzasStats.productos_alto_valor.toLocaleString() : '0',
+      change: finanzasStats && finanzasStats.productos_alto_valor > 0 ? 'Productos críticos' : 'Ninguno',
+      changeType: finanzasStats && finanzasStats.productos_alto_valor > 0 ? 'negative' as const : 'neutral' as const,
+      icon: '💎',
+      color: 'red'
+    },
+    {
+      id: 'valor-promedio-pieza',
+      title: 'Valor/Pieza',
+      value: finanzasStats ? `$${finanzasStats.valor_promedio_por_pieza.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}` : '$0',
+      change: finanzasStats ? 'Promedio' : '-',
+      changeType: 'neutral' as const,
+      icon: '📈',
+      color: 'blue'
+    }
+  ];
 
   return (
     <div className="dashboard-home">
@@ -66,12 +263,20 @@ export function DashboardHome() {
           </p>
         </div>
         <div className="dashboard-header-actions">
-          <button className="dashboard-action-btn dashboard-refresh-btn">
+          <button 
+            className="dashboard-action-btn dashboard-refresh-btn"
+            onClick={() => {
+              loadProductosStats();
+              loadStockStats();
+              loadFinanzasStats();
+            }}
+            disabled={isLoading}
+          >
             <svg className="dashboard-action-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
               <path d="M3 12C3 7.03 7.03 3 12 3C16.97 3 21 7.03 21 12C21 16.97 16.97 21 12 21C7.03 21 3 16.97 3 12Z" stroke="currentColor" strokeWidth="2"/>
               <path d="M12 3V12L16 16" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
             </svg>
-            Actualizar
+            {isLoading ? 'Actualizando...' : 'Actualizar'}
           </button>
         </div>
       </div>
@@ -79,7 +284,7 @@ export function DashboardHome() {
       {/* Cards de estadísticas */}
       <div className="dashboard-stats">
         <div className="dashboard-stats-grid">
-          {statCards.map((card) => (
+          {updatedStatCards.map((card) => (
             <div key={card.id} className={`dashboard-stat-card dashboard-stat-card-${card.color}`}>
               <div className="dashboard-stat-header">
                 <div className="dashboard-stat-icon">

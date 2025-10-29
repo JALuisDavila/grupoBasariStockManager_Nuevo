@@ -33,7 +33,7 @@ export async function getAllProducts(): Promise<ApiResponse<ProductoCompleto[]>>
         categoria:categorias(*),
         proveedor:proveedores(*),
         marca_info:marcas(id_marca, nombre, descripcion, logo_url),
-        canal:canales(*),
+        canales:productos_canales(id_canal, canales(id_canal, nombre, tipo, activo)),
         imagenes:imagenes_productos(*),
         stock_real:stock(*)
       `)
@@ -115,7 +115,7 @@ export async function getProductsPaginated(filtros: ProductosFiltros = {}): Prom
         categoria:categorias(*),
         proveedor:proveedores(*),
         marca_info:marcas(id_marca, nombre, descripcion, logo_url),
-        canal:canales(*),
+        canales:productos_canales(id_canal, canales(id_canal, nombre, tipo, activo)),
         imagenes:imagenes_productos(*),
         stock_real:stock(*)
       `, { count: 'exact' });
@@ -138,8 +138,8 @@ export async function getProductsPaginated(filtros: ProductosFiltros = {}): Prom
     }
 
     if (canal_id) {
-      // Filtrar por canal en el array
-      query = query.contains('id_canal', [canal_id]);
+      // Filtrar por canal en la tabla intermedia productos_canales
+      query = query.eq('productos_canales.id_canal', canal_id);
     }
 
     if (estado) {
@@ -193,8 +193,10 @@ export async function getProductById(id: number): Promise<ApiResponse<ProductoCo
         *,
         categoria:categorias(*),
         proveedor:proveedores(*),
-        canal:canales(*),
-        imagenes:imagenes_productos(*)
+        marca_info:marcas(id_marca, nombre, descripcion, logo_url),
+        canales:productos_canales(id_canal, canales(id_canal, nombre, tipo, activo)),
+        imagenes:imagenes_productos(*),
+        stock_real:stock(*)
       `)
       .eq('id_producto', id)
       .single();
@@ -237,8 +239,10 @@ export async function getProductBySku(sku: string): Promise<ApiResponse<Producto
         *,
         categoria:categorias(*),
         proveedor:proveedores(*),
-        canal:canales(*),
-        imagenes:imagenes_productos(*)
+        marca_info:marcas(id_marca, nombre, descripcion, logo_url),
+        canales:productos_canales(id_canal, canales(id_canal, nombre, tipo, activo)),
+        imagenes:imagenes_productos(*),
+        stock_real:stock(*)
       `)
       .eq('sku', sku)
       .single();
@@ -347,11 +351,6 @@ export async function createProduct(productData: CreateProductoData): Promise<Ap
 
     // Extraer canales e imágenes antes de insertar
     const { canales, imagenes, ...productoBase } = productData;
-    
-    // Si se proporcionan canales, guardarlos directamente en id_canal (que es un array)
-    if (canales && canales.length > 0) {
-      (productoBase as any).id_canal = canales;
-    }
 
     // Crear el producto
     const { data, error } = await supabase
@@ -365,6 +364,23 @@ export async function createProduct(productData: CreateProductoData): Promise<Ap
     }
 
     const productoCreado = data as Producto;
+
+    // Guardar canales en la tabla intermedia si se proporcionaron
+    if (canales && canales.length > 0) {
+      const canalesData = canales.map(id_canal => ({
+        id_producto: productoCreado.id_producto,
+        id_canal: id_canal,
+        activo: true
+      }));
+
+      const { error: canalesError } = await supabase
+        .from('productos_canales')
+        .insert(canalesData);
+
+      if (canalesError) {
+        console.error('⚠️ Error al guardar canales:', canalesError.message);
+      }
+    }
 
     // Guardar imágenes si se proporcionaron
     if (imagenes && imagenes.length > 0) {
@@ -479,11 +495,6 @@ export async function updateProduct(id: number, updateData: UpdateProductoData):
 
     // Extraer canales e imágenes antes de actualizar
     const { canales, imagenes, ...productoBase } = updateData;
-    
-    // Si se proporcionan canales, actualizar id_canal (array)
-    if (canales !== undefined) {
-      (productoBase as any).id_canal = canales.length > 0 ? canales : undefined;
-    }
 
     // Actualizar el producto
     const { data, error } = await supabase
@@ -498,6 +509,32 @@ export async function updateProduct(id: number, updateData: UpdateProductoData):
 
     if (error) {
       throw new Error(`Error en Supabase: ${error.message}`);
+    }
+
+    // Actualizar canales si se proporcionaron
+    if (canales !== undefined) {
+      // Eliminar canales existentes
+      await supabase
+        .from('productos_canales')
+        .delete()
+        .eq('id_producto', id);
+
+      // Insertar nuevos canales si hay alguno
+      if (canales.length > 0) {
+        const canalesData = canales.map(id_canal => ({
+          id_producto: id,
+          id_canal: id_canal,
+          activo: true
+        }));
+
+        const { error: canalesError } = await supabase
+          .from('productos_canales')
+          .insert(canalesData);
+
+        if (canalesError) {
+          console.error('⚠️ Error al actualizar canales:', canalesError.message);
+        }
+      }
     }
 
     // Actualizar imágenes si se proporcionaron

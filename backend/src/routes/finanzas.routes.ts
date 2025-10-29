@@ -24,6 +24,10 @@ router.get('/historial/:idProducto', FinanzasController.obtenerHistorialPorProdu
 // Obtener estadísticas de precio de un producto
 router.get('/estadisticas/:idProducto', FinanzasController.obtenerEstadisticasPrecio);
 
+// GET /api/finanzas/estadisticas-inventario
+// Obtener estadísticas financieras generales del inventario
+router.get('/estadisticas-inventario', FinanzasController.obtenerEstadisticasFinancieras);
+
 // PUT /api/finanzas/precios/:idHistorial
 // Actualizar un precio existente
 router.put('/precios/:idHistorial', FinanzasController.actualizarPrecio);

@@ -102,3 +102,30 @@ export async function eliminarPrecio(idHistorial: number): Promise<ApiResponse<v
       };
     }
   }
+
+/**
+ * Obtener estadísticas financieras del inventario
+ */
+export interface EstadisticasFinancieras {
+  valor_total_inventario: number;
+  total_productos_con_precio: number;
+  total_productos_sin_precio: number;
+  promedio_precio_productos: number;
+  total_piezas_inventario: number;
+  valor_promedio_por_pieza: number;
+  productos_alto_valor: number;
+}
+
+export async function obtenerEstadisticasFinancieras(): Promise<ApiResponse<EstadisticasFinancieras>> {
+  try {
+    const response = await apiClient.get('/finanzas/estadisticas-inventario');
+    return response as unknown as ApiResponse<EstadisticasFinancieras>;
+  } catch (error) {
+    console.error('Error al obtener estadísticas financieras:', error);
+    return {
+      success: false,
+      message: 'Error al obtener estadísticas financieras',
+      error: error instanceof Error ? error.message : 'Error desconocido'
+    };
+  }
+}

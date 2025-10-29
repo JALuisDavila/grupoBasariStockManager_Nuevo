@@ -147,4 +147,24 @@ export class FinanzasController {
       });
     }
   }
+
+  // ==========================================
+  // OBTENER ESTADÍSTICAS FINANCIERAS DEL INVENTARIO
+  // ==========================================
+  static async obtenerEstadisticasFinancieras(req: Request, res: Response): Promise<void> {
+    try {
+      const estadisticas = await FinanzasService.obtenerEstadisticasFinancieras();
+
+      res.status(200).json({ 
+        success: true,
+        message: 'Estadísticas financieras obtenidas exitosamente',
+        data: estadisticas
+      });
+    } catch (error: any) {
+      res.status(500).json({ 
+        success: false, 
+        message: error.message 
+      });
+    }
+  }
 }

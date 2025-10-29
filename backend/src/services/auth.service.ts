@@ -50,7 +50,7 @@ export async function registerUser(
     }
 
     // 3. Obtener imagen de perfil desde Clerk
-    let profileImageUrl = '/src/assets/grupo_basari_logo.jpeg'; // Imagen por defecto
+    let profileImageUrl = 'https://tmdiahjgbupgcdgljvaj.supabase.co/storage/v1/object/public/user-avatars/avatars/grupo_basari_logo.jpeg'; // Imagen por defecto desde Supabase Storage
     
     try {
       if (clerkUser.imageUrl) {

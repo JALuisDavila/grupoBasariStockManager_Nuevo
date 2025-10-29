@@ -72,7 +72,7 @@ export async function createAcceptedUser(
       rol: userData.rol,
       pais: userData.pais,
       password_hash: passwordHash,
-      avatar_url: solicitud.avatar_url || '/src/assets/grupo_basari_logo.jpeg',
+      avatar_url: solicitud.avatar_url || 'https://tmdiahjgbupgcdgljvaj.supabase.co/storage/v1/object/public/user-avatars/avatars/grupo_basari_logo.jpeg',
       created_by: adminId,
       estado_sesion: 'offline' as SessionStatus,
       ultima_conexion: new Date().toISOString(),

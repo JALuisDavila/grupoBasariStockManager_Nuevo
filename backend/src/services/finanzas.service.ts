@@ -118,4 +118,97 @@ export class FinanzasService {
       throw new Error(`Error al eliminar precio: ${error.message}`);
     }
   }
+
+  // ==========================================
+  // OBTENER ESTADÍSTICAS FINANCIERAS DEL INVENTARIO
+  // ==========================================
+  static async obtenerEstadisticasFinancieras(): Promise<{
+    valor_total_inventario: number;
+    total_productos_con_precio: number;
+    total_productos_sin_precio: number;
+    promedio_precio_productos: number;
+    total_piezas_inventario: number;
+    valor_promedio_por_pieza: number;
+    productos_alto_valor: number; // Productos con valor > $10,000
+  }> {
+    try {
+      // 1. Obtener stock general por producto
+      const { data: stockData, error: stockError } = await supabase
+        .from('stock')
+        .select(`
+          id_producto,
+          cantidad,
+          productos:id_producto (
+            sku,
+            descripcion
+          )
+        `)
+        .eq('tipo', 'general');
+
+      if (stockError) throw stockError;
+
+      // 2. Agrupar stock por producto
+      const stockPorProducto = new Map<number, number>();
+      stockData?.forEach((item: any) => {
+        const current = stockPorProducto.get(item.id_producto) || 0;
+        stockPorProducto.set(item.id_producto, current + item.cantidad);
+      });
+
+      // 3. Obtener los precios actuales de cada producto
+      const productIds = Array.from(stockPorProducto.keys());
+      
+      // Para cada producto, obtener su precio más reciente
+      let valorTotalInventario = 0;
+      let productosConPrecio = 0;
+      let productosSinPrecio = 0;
+      let sumaPrecios = 0;
+      let productosAltoValor = 0;
+      let totalPiezas = 0;
+
+      for (const idProducto of productIds) {
+        const stock = stockPorProducto.get(idProducto) || 0;
+        totalPiezas += stock;
+
+        // Obtener el precio más reciente de este producto
+        const { data: precioData } = await supabase
+          .from('historial_precios')
+          .select('precio')
+          .eq('id_producto', idProducto)
+          .order('fecha_registro', { ascending: false })
+          .limit(1)
+          .single();
+
+        if (precioData && precioData.precio) {
+          const precio = precioData.precio;
+          const valorProducto = stock * precio;
+          valorTotalInventario += valorProducto;
+          productosConPrecio++;
+          sumaPrecios += precio;
+
+          // Productos con valor alto (> $10,000)
+          if (valorProducto > 10000) {
+            productosAltoValor++;
+          }
+        } else {
+          productosSinPrecio++;
+        }
+      }
+
+      const promedioPrecio = productosConPrecio > 0 ? sumaPrecios / productosConPrecio : 0;
+      const valorPromedioPorPieza = totalPiezas > 0 ? valorTotalInventario / totalPiezas : 0;
+
+      return {
+        valor_total_inventario: valorTotalInventario,
+        total_productos_con_precio: productosConPrecio,
+        total_productos_sin_precio: productosSinPrecio,
+        promedio_precio_productos: promedioPrecio,
+        total_piezas_inventario: totalPiezas,
+        valor_promedio_por_pieza: valorPromedioPorPieza,
+        productos_alto_valor: productosAltoValor
+      };
+    } catch (error) {
+      console.error('Error al calcular estadísticas financieras:', error);
+      throw error;
+    }
+  }
 }

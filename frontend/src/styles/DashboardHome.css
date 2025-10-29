@@ -151,6 +151,10 @@
   background: linear-gradient(90deg, var(--purple), #7C3AED);
 }
 
+.dashboard-stat-card-red::before {
+  background: linear-gradient(90deg, var(--error-red), #DC2626);
+}
+
 .dashboard-stat-header {
   display: flex;
   align-items: center;

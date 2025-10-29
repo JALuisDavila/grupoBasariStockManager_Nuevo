@@ -95,6 +95,19 @@ export function Inventory() {
     }
   };
 
+  // Función para obtener la clase de stock según el nivel
+  const getStockClass = (stock: number): string => {
+    if (stock > 45) {
+      return 'stock-normal'; // Verde - Stock óptimo
+    } else if (stock >= 5 && stock <= 45) {
+      return 'stock-low'; // Amarillo - Stock medio/advertencia
+    } else if (stock >= 1 && stock <= 4) {
+      return 'stock-critical'; // Rojo - Stock bajo
+    } else {
+      return 'stock-empty'; // Gris - Sin stock
+    }
+  };
+
   // Cargar ubicaciones reales
   const loadUbicaciones = async () => {
     try {
@@ -245,7 +258,7 @@ export function Inventory() {
                   </div>
                 </td>
                 <td className="stock-cell">
-                  <span className="stock-value stock-normal">{item.stock_total}</span>
+                  <span className={`stock-value ${getStockClass(item.stock_total)}`}>{item.stock_total}</span>
                 </td>
                 <td className="text-center">{item.ubicaciones || 0}</td>
                 <td className="text-center">{item.cajas_usadas || 0}</td>
@@ -277,7 +290,7 @@ export function Inventory() {
                 <td className="sku-cell">{item.sku}</td>
                 <td className="product-cell">{item.descripcion}</td>
                 <td className="stock-cell">
-                  <span className="stock-value stock-normal">{item.cantidad_en_ubicacion}</span>
+                  <span className={`stock-value ${getStockClass(item.cantidad_en_ubicacion)}`}>{item.cantidad_en_ubicacion}</span>
                 </td>
                 <td className="text-center">{item.num_cajas}</td>
                 <td>
@@ -312,7 +325,7 @@ export function Inventory() {
                 <td className="sku-cell">{item.sku}</td>
                 <td className="product-cell">{item.descripcion}</td>
                 <td className="stock-cell">
-                  <span className="stock-value stock-normal">{item.cantidad}</span>
+                  <span className={`stock-value ${getStockClass(item.cantidad)}`}>{item.cantidad}</span>
                 </td>
                 <td>
                   <span className={`status-badge status-${item.estatus}`}>
@@ -348,7 +361,7 @@ export function Inventory() {
                 <td className="sku-cell">{item.sku}</td>
                 <td className="product-cell">{item.descripcion}</td>
                 <td className="stock-cell">
-                  <span className="stock-value stock-normal">{item.cantidad}</span>
+                  <span className={`stock-value ${getStockClass(item.cantidad)}`}>{item.cantidad}</span>
                 </td>
                 <td>
                   <span className={`type-badge type-${item.tipo}`}>{item.tipo}</span>

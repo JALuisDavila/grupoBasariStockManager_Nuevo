@@ -101,13 +101,19 @@ export interface Producto {
   updated_at: string;
 }
 
+// Estructura para la tabla intermedia productos_canales
+export interface ProductoCanalIntermedia {
+  id_canal: number;
+  canales: Canal;
+}
+
 // Producto con relaciones
 export interface ProductoCompleto extends Producto {
   categoria?: Categoria;
   proveedor?: Proveedor;
   marca_info?: Marca; // Información completa de la marca
   imagenes?: ImagenProducto[];
-  canales?: Canal[]; // Array de canales completos (desde tabla intermedia)
+  canales?: ProductoCanalIntermedia[]; // Array desde tabla intermedia productos_canales
   stock_real?: Stock[];
 }
 
