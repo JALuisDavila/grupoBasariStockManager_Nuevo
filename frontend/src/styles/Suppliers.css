@@ -11,28 +11,28 @@
 
 /* Formulario de proveedores */
 .suppliers-form-section {
-  background: white;
+  background: var(--color-bg-primary);
   border-radius: 12px;
   padding: 1.5rem;
-  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.05);
-  border: 1px solid #e5e7eb;
+  box-shadow: var(--shadow-sm);
+  border: 1px solid var(--color-border);
   height: fit-content;
 }
 
 .form-card {
-  background: #f8fafc;
+  background: var(--color-bg-secondary);
   border-radius: 8px;
   padding: 1.5rem;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--color-border);
 }
 
 .form-title {
   font-size: 1.25rem;
   font-weight: 600;
-  color: #1e293b;
+  color: var(--color-text-primary);
   margin: 0 0 1.5rem 0;
   padding-bottom: 0.5rem;
-  border-bottom: 2px solid #0066ff;
+  border-bottom: 2px solid var(--color-accent);
 }
 
 .suppliers-form {
@@ -57,11 +57,11 @@
 
 /* Lista de proveedores */
 .suppliers-list-section {
-  background: white;
+  background: var(--color-bg-primary);
   border-radius: 12px;
   padding: 1.5rem;
-  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.05);
-  border: 1px solid #e5e7eb;
+  box-shadow: var(--shadow-sm);
+  border: 1px solid var(--color-border);
 }
 
 .list-header {
@@ -70,13 +70,13 @@
   align-items: center;
   margin-bottom: 1.5rem;
   padding-bottom: 1rem;
-  border-bottom: 2px solid #f1f5f9;
+  border-bottom: 2px solid var(--color-border);
 }
 
 .list-title {
   font-size: 1.25rem;
   font-weight: 600;
-  color: #1e293b;
+  color: var(--color-text-primary);
   margin: 0;
 }
 
@@ -97,7 +97,7 @@
 
 /* Tarjeta de proveedor */
 .supplier-card {
-  background: #f8fafc;
+  background: var(--color-bg-secondary);
   border: 1px solid #e2e8f0;
   border-radius: 8px;
   padding: 1rem;

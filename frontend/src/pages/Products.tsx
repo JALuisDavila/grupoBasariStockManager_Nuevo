@@ -88,7 +88,6 @@ export const Products: React.FC = () => {
   const [formData, setFormData] = useState<ProductFormData>({
     sku: '',
     ean: '',
-    upc: '',
     descripcion: '',
     descripcion_corta: '',
     marca: '',
@@ -205,18 +204,6 @@ export const Products: React.FC = () => {
     return matchesSearch && matchesCategory && matchesStatus;
   });
 
-  // Generar UPC desde EAN si es aplicable
-  const generateUpcFromEan = (ean: string): string => {
-    if (!ean || ean.length !== 13) {
-      return '';
-    }
-    // Si el EAN empieza con "0", generar UPC quitando el primer dígito
-    if (ean.startsWith('0')) {
-      return ean.substring(1); // UPC-A de 12 dígitos
-    }
-    return '';
-  };
-
   // Manejar formulario
   const handleInputChange = (field: keyof ProductFormData, value: string) => {
     setFormData(prev => {
@@ -224,14 +211,6 @@ export const Products: React.FC = () => {
         ...prev,
         [field]: value
       };
-
-      // 🔥 Si se actualiza el EAN, generar UPC automáticamente
-      if (field === 'ean') {
-        const generatedUpc = generateUpcFromEan(value);
-        if (generatedUpc) {
-          newData.upc = generatedUpc;
-        }
-      }
 
       return newData;
     });
@@ -280,7 +259,6 @@ export const Products: React.FC = () => {
     setFormData({
       sku: '',
       ean: '',
-      upc: '',
       descripcion: '',
       descripcion_corta: '',
       marca: '',
@@ -316,7 +294,6 @@ export const Products: React.FC = () => {
       const productData = {
         sku: formData.sku,
         ean: formData.ean || undefined,
-        upc: formData.upc || undefined,
         descripcion: formData.descripcion,
         descripcion_corta: formData.descripcion_corta || undefined,
         id_marca: formData.id_marca ? Number(formData.id_marca) : undefined,
@@ -416,7 +393,6 @@ export const Products: React.FC = () => {
     setFormData({
       sku: product.sku,
       ean: product.ean || '',
-      upc: product.upc || '',
       descripcion: product.descripcion,
       descripcion_corta: product.descripcion_corta || '',
       marca: product.marca || '',
@@ -802,8 +778,8 @@ export const Products: React.FC = () => {
                             {/* SKU / EAN */}
                             <td className="product-sku-cell">
                               <div>{product.sku}</div>
-                              {(product.ean || product.upc) && (
-                                <span className="product-ean">{product.ean || product.upc}</span>
+                              {product.ean && (
+                                <span className="product-ean">{product.ean}</span>
                               )}
                             </td>
 
@@ -935,23 +911,6 @@ export const Products: React.FC = () => {
                       error={formErrors.ean}
                       required
                     />
-                    {formData.ean.startsWith('0') && formData.ean.length === 13 && (
-                      <small style={{ color: '#27ae60', fontSize: '0.85rem', marginTop: '0.25rem', display: 'block' }}>
-                        ✅ UPC generado automáticamente
-                      </small>
-                    )}
-                  </div>
-
-                  <div className="form-group">
-                    <label>UPC (generado automáticamente)</label>
-                    <Input
-                      type="text"
-                      value={formData.upc}
-                      onChange={(value: string) => handleInputChange('upc', value)}
-                    />
-                    <small style={{ color: '#7f8c8d', fontSize: '0.85rem', marginTop: '0.25rem', display: 'block' }}>
-                      {formData.upc ? '🔄 Auto-generado desde EAN' : 'Se generará si el EAN empieza con "0"'}
-                    </small>
                   </div>
                 </div>
 

@@ -74,12 +74,12 @@
 }
 
 .dashboard-title {
-  color: #000 !important;
+  color: var(--color-text-primary) !important;
   font-size: 24px !important;
 }
 
 .dashboard-subtitle {
-  color: #666 !important;
+  color: var(--color-text-secondary) !important;
 }
 
 /* Loading */
@@ -125,7 +125,7 @@
   gap: 1rem;
   margin-bottom: 2rem;
   padding: 1rem;
-  background: #f8f9fa;
+  background: var(--color-bg-secondary);
   border-radius: 8px;
   align-items: center;
   flex-wrap: wrap;
@@ -138,17 +138,18 @@
 
 .filter-select {
   padding: 0.5rem 1rem;
-  border: 1px solid #ddd;
+  border: 1px solid var(--color-border);
   border-radius: 6px;
-  background: white;
+  background: var(--color-bg-primary);
+  color: var(--color-text-primary);
   font-size: 0.9rem;
   min-width: 180px;
 }
 
 .filter-select:focus {
   outline: none;
-  border-color: #007bff;
-  box-shadow: 0 0 0 2px rgba(0, 123, 255, 0.25);
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 2px var(--color-accent-light);
 }
 
 /* Lista de productos */
@@ -172,16 +173,16 @@
 
 /* Tarjeta de producto */
 .product-card {
-  background: white;
-  border: 1px solid #e1e5e9;
+  background: var(--color-bg-primary);
+  border: 1px solid var(--color-border);
   border-radius: 12px;
   padding: 1.5rem;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+  box-shadow: var(--shadow-sm);
   transition: all 0.3s ease;
 }
 
 .product-card:hover {
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  box-shadow: var(--shadow-md);
   transform: translateY(-2px);
 }
 
@@ -193,7 +194,7 @@
 }
 
 .product-header h3 {
-  color: #2c3e50;
+  color: var(--color-text-primary);
   font-size: 1.2rem;
   font-weight: 600;
   margin: 0;
@@ -228,12 +229,12 @@
 
 .product-info p {
   margin: 0.5rem 0;
-  color: #495057;
+  color: var(--color-text-secondary);
   font-size: 0.9rem;
 }
 
 .product-info strong {
-  color: #2c3e50;
+  color: var(--color-text-primary);
   font-weight: 600;
 }
 
@@ -264,13 +265,13 @@
 }
 
 .products-modal-content {
-  background: white;
+  background: var(--color-bg-primary);
   border-radius: 12px;
   width: 100%;
   max-width: 800px;
   max-height: 90vh;
   overflow-y: auto;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+  box-shadow: var(--shadow-lg);
 }
 
 .products-modal-header {
@@ -278,11 +279,11 @@
   justify-content: space-between;
   align-items: center;
   padding: 1.5rem;
-  border-bottom: 1px solid #e1e5e9;
+  border-bottom: 1px solid var(--color-border);
 }
 
 .products-modal-header h2 {
-  color: #2c3e50;
+  color: var(--color-text-primary);
   font-size: 1.5rem;
   font-weight: 600;
   margin: 0;
@@ -327,16 +328,16 @@
   align-items: center;
   gap: 0.5rem;
   padding: 0.75rem;
-  border: 2px solid #e1e5e9;
+  border: 2px solid var(--color-border);
   border-radius: 8px;
   cursor: pointer;
   transition: all 0.2s ease;
-  background: white;
+  background: var(--color-bg-primary);
 }
 
 .channel-checkbox:hover {
-  border-color: #007bff;
-  background: #f8f9fa;
+  border-color: var(--color-accent);
+  background: var(--color-bg-secondary);
 }
 
 .channel-checkbox input[type="checkbox"] {
@@ -490,17 +491,18 @@
 
 .form-select {
   padding: 0.75rem;
-  border: 1px solid #ddd;
+  border: 1px solid var(--color-border);
   border-radius: 6px;
   font-size: 0.9rem;
-  background: white;
+  background: var(--color-bg-primary);
+  color: var(--color-text-primary);
   transition: all 0.2s ease;
 }
 
 .form-select:focus {
   outline: none;
-  border-color: #007bff;
-  box-shadow: 0 0 0 2px rgba(0, 123, 255, 0.25);
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 2px var(--color-accent-light);
 }
 
 .form-actions {

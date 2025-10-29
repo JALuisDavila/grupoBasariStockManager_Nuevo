@@ -233,7 +233,7 @@ export async function createProductController(req: Request, res: Response): Prom
     if (result.success) {
       res.status(201).json(result);
     } else {
-      const statusCode = result.error === 'SKU_DUPLICADO' || result.error === 'EAN_DUPLICADO' || result.error === 'UPC_DUPLICADO' ? 409 : 400;
+      const statusCode = result.error === 'SKU_DUPLICADO' || result.error === 'EAN_DUPLICADO' ? 409 : 400;
       res.status(statusCode).json(result);
     }
   } catch (error) {

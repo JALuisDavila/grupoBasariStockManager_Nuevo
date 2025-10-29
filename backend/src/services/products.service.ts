@@ -122,7 +122,7 @@ export async function getProductsPaginated(filtros: ProductosFiltros = {}): Prom
 
     // Aplicar filtros
     if (search) {
-      query = query.or(`sku.ilike.%${search}%,ean.ilike.%${search}%,upc.ilike.%${search}%,descripcion.ilike.%${search}%`);
+      query = query.or(`sku.ilike.%${search}%,ean.ilike.%${search}%,descripcion.ilike.%${search}%`);
     }
 
     if (marca_id) {
@@ -275,23 +275,6 @@ export async function getProductBySku(sku: string): Promise<ApiResponse<Producto
 }
 
 /**
- * Generar UPC desde EAN si es aplicable
- * Si el EAN-13 empieza con "0", el UPC-A es el EAN sin el primer dígito
- */
-function generateUpcFromEan(ean: string): string | undefined {
-  if (!ean || ean.length !== 13) {
-    return undefined;
-  }
-  
-  // Si el EAN empieza con "0", generar UPC quitando el primer dígito
-  if (ean.startsWith('0')) {
-    return ean.substring(1); // UPC-A de 12 dígitos
-  }
-  
-  return undefined;
-}
-
-/**
  * Crear nuevo producto
  */
 export async function createProduct(productData: CreateProductoData): Promise<ApiResponse<Producto>> {
@@ -319,32 +302,6 @@ export async function createProduct(productData: CreateProductoData): Promise<Ap
           success: false,
           message: 'Ya existe un producto con este EAN',
           error: 'EAN_DUPLICADO'
-        };
-      }
-    }
-
-    // 🔥 GENERAR UPC AUTOMÁTICAMENTE SI EL EAN EMPIEZA CON "0"
-    if (productData.ean && !productData.upc) {
-      const generatedUpc = generateUpcFromEan(productData.ean);
-      if (generatedUpc) {
-        productData.upc = generatedUpc;
-        console.log(`✅ UPC generado automáticamente: ${generatedUpc} (desde EAN: ${productData.ean})`);
-      }
-    }
-
-    // Verificar que el UPC no exista si se proporciona
-    if (productData.upc) {
-      const { data: existingUpc } = await supabase
-        .from('productos')
-        .select('id_producto')
-        .eq('upc', productData.upc)
-        .single();
-
-      if (existingUpc) {
-        return {
-          success: false,
-          message: 'Ya existe un producto con este UPC',
-          error: 'UPC_DUPLICADO'
         };
       }
     }
@@ -481,15 +438,6 @@ export async function updateProduct(id: number, updateData: UpdateProductoData):
           message: 'Ya existe un producto con este SKU',
           error: 'SKU_DUPLICADO'
         };
-      }
-    }
-
-    // 🔥 GENERAR UPC AUTOMÁTICAMENTE SI SE ACTUALIZA EL EAN Y EMPIEZA CON "0"
-    if (updateData.ean && !updateData.upc) {
-      const generatedUpc = generateUpcFromEan(updateData.ean);
-      if (generatedUpc) {
-        updateData.upc = generatedUpc;
-        console.log(`✅ UPC actualizado automáticamente: ${generatedUpc} (desde EAN: ${updateData.ean})`);
       }
     }
 

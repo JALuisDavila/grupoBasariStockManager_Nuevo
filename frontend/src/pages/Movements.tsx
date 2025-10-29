@@ -2215,7 +2215,7 @@ export function Movements() {
                         </div>
                       </td>
                       <td className="text-center hide-mobile">
-                        {mov.tipo === 'ingreso' || mov.tipo === 'transferencia' ? (
+                        {mov.tipo === 'ingreso' ? (
                           mov.caja_destino_codigo ? (
                             <span style={{ 
                               padding: '4px 8px', 
@@ -2230,7 +2230,24 @@ export function Movements() {
                           ) : (
                             <span style={{ color: '#94a3b8', fontSize: '0.85rem' }}>Suelto</span>
                           )
+                        ) : mov.tipo === 'transferencia' ? (
+                          // Para traslados, mostrar la caja de origen (la que se traslada)
+                          mov.caja_origen_codigo ? (
+                            <span style={{ 
+                              padding: '4px 8px', 
+                              background: '#fef3c7', 
+                              borderRadius: '4px',
+                              fontSize: '0.85rem',
+                              fontWeight: '600',
+                              color: '#92400e'
+                            }}>
+                              📦 {mov.caja_origen_codigo}
+                            </span>
+                          ) : (
+                            <span style={{ color: '#94a3b8', fontSize: '0.85rem' }}>Suelto</span>
+                          )
                         ) : (
+                          // Para salidas y ajustes, mostrar caja de origen
                           mov.caja_origen_codigo ? (
                             <span style={{ 
                               padding: '4px 8px', 

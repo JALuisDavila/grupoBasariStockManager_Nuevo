@@ -28,7 +28,7 @@
 /* Layout principal */
 .dashboard-layout {
   min-height: 100vh;
-  background-color: var(--gray-50);
+  background-color: var(--color-bg-primary);
 }
 
 /* Contenido principal */
@@ -116,14 +116,14 @@
 }
 
 .dashboard-main-content::-webkit-scrollbar-track {
-  background: var(--gray-100);
+  background: var(--color-bg-secondary);
 }
 
 .dashboard-main-content::-webkit-scrollbar-thumb {
-  background: var(--gray-300);
+  background: var(--color-border);
   border-radius: 4px;
 }
 
 .dashboard-main-content::-webkit-scrollbar-thumb:hover {
-  background: var(--gray-400);
+  background: var(--color-border-hover);
 }

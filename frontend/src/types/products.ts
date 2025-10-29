@@ -84,7 +84,6 @@ export interface Producto {
   id_producto: number;
   sku: string;
   ean?: string;
-  upc?: string;
   descripcion: string;
   descripcion_corta?: string;
   marca?: string; // Mantener por compatibilidad
@@ -164,7 +163,6 @@ export interface AtributoProducto {
 export interface CreateProductoData {
   sku: string;
   ean?: string;
-  upc?: string;
   descripcion: string;
   descripcion_corta?: string;
   marca?: string; // Mantener por compatibilidad
@@ -184,7 +182,6 @@ export interface CreateProductoData {
 export interface UpdateProductoData {
   sku?: string;
   ean?: string;
-  upc?: string;
   descripcion?: string;
   descripcion_corta?: string;
   marca?: string; // Mantener por compatibilidad
@@ -310,7 +307,6 @@ export interface BrandsResponse {
 export interface ProductFormData {
   sku: string;
   ean: string;
-  upc: string;
   descripcion: string;
   descripcion_corta: string;
   marca: string; // Mantener por compatibilidad

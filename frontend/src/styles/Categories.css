@@ -11,28 +11,28 @@
 
 /* Formulario de categorías */
 .categories-form-section {
-  background: white;
+  background: var(--color-bg-primary);
   border-radius: 12px;
   padding: 1.5rem;
-  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.05);
-  border: 1px solid #e5e7eb;
+  box-shadow: var(--shadow-sm);
+  border: 1px solid var(--color-border);
   height: fit-content;
 }
 
 .form-card {
-  background: #f8fafc;
+  background: var(--color-bg-secondary);
   border-radius: 8px;
   padding: 1.5rem;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--color-border);
 }
 
 .form-title {
   font-size: 1.25rem;
   font-weight: 600;
-  color: #1e293b;
+  color: var(--color-text-primary);
   margin: 0 0 1.5rem 0;
   padding-bottom: 0.5rem;
-  border-bottom: 2px solid #0066ff;
+  border-bottom: 2px solid var(--color-accent);
 }
 
 .categories-form {
@@ -44,18 +44,20 @@
 .form-textarea {
   width: 100%;
   padding: 0.75rem;
-  border: 2px solid #d1d5db;
+  border: 2px solid var(--color-border);
   border-radius: 8px;
   font-family: inherit;
   font-size: 0.875rem;
+  background: var(--color-bg-primary);
+  color: var(--color-text-primary);
   resize: vertical;
   transition: border-color 0.2s ease;
 }
 
 .form-textarea:focus {
   outline: none;
-  border-color: #0066ff;
-  box-shadow: 0 0 0 3px rgba(0, 102, 255, 0.1);
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px var(--color-accent-light);
 }
 
 .form-actions {
@@ -74,11 +76,11 @@
 
 /* Lista de categorías */
 .categories-list-section {
-  background: white;
+  background: var(--color-bg-primary);
   border-radius: 12px;
   padding: 1.5rem;
-  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.05);
-  border: 1px solid #e5e7eb;
+  box-shadow: var(--shadow-sm);
+  border: 1px solid var(--color-border);
 }
 
 .list-header {
@@ -87,13 +89,13 @@
   align-items: center;
   margin-bottom: 1.5rem;
   padding-bottom: 1rem;
-  border-bottom: 2px solid #f1f5f9;
+  border-bottom: 2px solid var(--color-border);
 }
 
 .list-title {
   font-size: 1.25rem;
   font-weight: 600;
-  color: #1e293b;
+  color: var(--color-text-primary);
   margin: 0;
 }
 
@@ -114,16 +116,16 @@
 
 /* Tarjeta de categoría */
 .category-card {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-border);
   border-radius: 8px;
   padding: 1rem;
   transition: all 0.2s ease;
 }
 
 .category-card:hover {
-  border-color: #0066ff;
-  box-shadow: 0 2px 8px rgba(0, 102, 255, 0.1);
+  border-color: var(--color-accent);
+  box-shadow: var(--shadow-sm);
 }
 
 .category-header {
@@ -136,7 +138,7 @@
 .category-name {
   font-size: 1rem;
   font-weight: 600;
-  color: #1e293b;
+  color: var(--color-text-primary);
   margin: 0;
   flex: 1;
 }
@@ -161,7 +163,7 @@
 }
 
 .category-description {
-  color: #64748b;
+  color: var(--color-text-secondary);
   font-size: 0.875rem;
   margin: 0.5rem 0;
   line-height: 1.4;
@@ -173,13 +175,14 @@
   align-items: center;
   margin: 0.75rem 0;
   font-size: 0.75rem;
-  color: #64748b;
+  color: var(--color-text-secondary);
 }
 
 .category-level {
-  background: #f1f5f9;
+  background: var(--color-bg-tertiary);
   padding: 0.25rem 0.5rem;
   border-radius: 6px;
+  color: var(--color-text-primary);
 }
 
 .category-date {
@@ -211,14 +214,14 @@
   align-items: center;
   justify-content: center;
   padding: 3rem;
-  color: #64748b;
+  color: var(--color-text-secondary);
 }
 
 .loading-spinner {
   width: 32px;
   height: 32px;
-  border: 3px solid #e2e8f0;
-  border-top: 3px solid #0066ff;
+  border: 3px solid var(--color-border);
+  border-top: 3px solid var(--color-accent);
   border-radius: 50%;
   animation: spin 1s linear infinite;
   margin-bottom: 1rem;
@@ -236,7 +239,7 @@
   justify-content: center;
   padding: 3rem;
   text-align: center;
-  color: #64748b;
+  color: var(--color-text-secondary);
 }
 
 .empty-icon {
@@ -248,13 +251,14 @@
 .empty-state h3 {
   font-size: 1.125rem;
   font-weight: 600;
-  color: #374151;
+  color: var(--color-text-primary);
   margin: 0 0 0.5rem 0;
 }
 
 .empty-state p {
   margin: 0;
   font-size: 0.875rem;
+  color: var(--color-text-secondary);
 }
 
 /* Responsive */

@@ -47,9 +47,9 @@
   left: 0;
   height: 100vh;
   width: clamp(280px, 25vw, 320px);
-  background: linear-gradient(180deg, var(--white) 0%, var(--gray-50) 100%);
-  border-right: 1px solid var(--gray-200);
-  box-shadow: 4px 0 20px rgba(0, 0, 0, 0.08);
+  background: linear-gradient(180deg, var(--color-bg-primary) 0%, var(--color-bg-secondary) 100%);
+  border-right: 1px solid var(--color-border);
+  box-shadow: var(--shadow-lg);
   z-index: 999;
   transform: translateX(-100%);
   transition: transform 0.3s ease-in-out;
@@ -74,13 +74,13 @@
   justify-content: space-between;
   margin-bottom: clamp(20px, 4vw, 32px);
   padding-bottom: clamp(12px, 2vw, 16px);
-  border-bottom: 1px solid var(--gray-200);
+  border-bottom: 1px solid var(--color-border);
 }
 
 .sidebar-title {
   font-size: clamp(18px, 3vw, 22px);
   font-weight: 700;
-  color: var(--gray-800);
+  color: var(--color-text-primary);
   margin: 0;
 }
 
@@ -90,17 +90,17 @@
   justify-content: center;
   width: 32px;
   height: 32px;
-  background-color: var(--gray-100);
-  border: 1px solid var(--gray-200);
+  background-color: var(--color-bg-secondary);
+  border: 1px solid var(--color-border);
   border-radius: 8px;
-  color: var(--gray-600);
+  color: var(--color-text-secondary);
   cursor: pointer;
   transition: all 0.2s ease;
 }
 
 .sidebar-close-btn:hover {
-  background-color: var(--gray-200);
-  color: var(--gray-800);
+  background-color: var(--color-bg-tertiary);
+  color: var(--color-text-primary);
   transform: scale(1.05);
 }
 
@@ -137,7 +137,7 @@
   background-color: transparent;
   border: none;
   border-radius: 12px;
-  color: var(--gray-700);
+  color: var(--color-text-primary);
   font-size: clamp(14px, 2vw, 16px);
   font-weight: 500;
   text-align: left;
@@ -147,20 +147,20 @@
 }
 
 .sidebar-nav-link:hover {
-  background-color: var(--gray-100);
-  color: var(--gray-800);
+  background-color: var(--color-bg-secondary);
+  color: var(--color-text-primary);
   transform: translateX(4px);
 }
 
 .sidebar-nav-link-active {
-  background: linear-gradient(135deg, rgba(0, 102, 255, 0.1) 0%, rgba(0, 82, 204, 0.15) 100%);
-  color: var(--primary-blue);
-  border: 1px solid rgba(0, 102, 255, 0.2);
-  box-shadow: 0 2px 8px rgba(0, 102, 255, 0.1);
+  background: var(--color-accent-light);
+  color: var(--color-accent);
+  border: 1px solid var(--color-accent);
+  box-shadow: var(--shadow-sm);
 }
 
 .sidebar-nav-link-active:hover {
-  background: linear-gradient(135deg, rgba(0, 102, 255, 0.15) 0%, rgba(0, 82, 204, 0.2) 100%);
+  background: var(--color-accent-light);
   transform: translateX(4px);
 }
 
@@ -177,8 +177,8 @@
 }
 
 .sidebar-nav-badge {
-  background-color: var(--error-red);
-  color: var(--white);
+  background-color: var(--color-error);
+  color: var(--color-bg-primary);
   font-size: 11px;
   font-weight: 600;
   padding: 2px 6px;
@@ -192,7 +192,7 @@
 .sidebar-footer {
   margin-top: auto;
   padding-top: clamp(16px, 3vw, 20px);
-  border-top: 1px solid var(--gray-200);
+  border-top: 1px solid var(--color-border);
 }
 
 .sidebar-footer-info {
@@ -200,9 +200,9 @@
   align-items: center;
   gap: 12px;
   padding: 12px;
-  background-color: var(--gray-50);
+  background-color: var(--color-bg-secondary);
   border-radius: 12px;
-  border: 1px solid var(--gray-200);
+  border: 1px solid var(--color-border);
 }
 
 .sidebar-footer-icon {
@@ -217,13 +217,13 @@
 .sidebar-footer-title {
   font-size: 13px;
   font-weight: 600;
-  color: var(--gray-800);
+  color: var(--color-text-primary);
   margin: 0 0 2px 0;
 }
 
 .sidebar-footer-subtitle {
   font-size: 11px;
-  color: var(--gray-500);
+  color: var(--color-text-tertiary);
   margin: 0;
 }
 
@@ -355,14 +355,14 @@
 }
 
 .sidebar::-webkit-scrollbar-track {
-  background: var(--gray-100);
+  background: var(--color-bg-secondary);
 }
 
 .sidebar::-webkit-scrollbar-thumb {
-  background: var(--gray-300);
+  background: var(--color-border);
   border-radius: 3px;
 }
 
 .sidebar::-webkit-scrollbar-thumb:hover {
-  background: var(--gray-400);
+  background: var(--color-border-hover);
 }

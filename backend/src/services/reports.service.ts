@@ -21,7 +21,6 @@ export async function generateStockReport(): Promise<ApiResponse<Buffer>> {
         id_producto,
         sku,
         ean,
-        upc,
         descripcion,
         descripcion_corta,
         marca,

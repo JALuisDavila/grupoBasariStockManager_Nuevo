@@ -15,7 +15,7 @@
 .reports-title {
   font-size: clamp(24px, 5vw, 32px);
   font-weight: 700;
-  color: #1f2937;
+  color: var(--color-text-primary);
   margin-bottom: 8px;
   display: flex;
   align-items: center;
@@ -24,18 +24,18 @@
 
 .reports-subtitle {
   font-size: 16px;
-  color: #6b7280;
+  color: var(--color-text-secondary);
   margin: 0;
 }
 
 /* Report Cards */
 .report-card {
-  background: white;
+  background: var(--color-bg-primary);
   border-radius: 16px;
   padding: 24px;
   margin-bottom: 24px;
-  border: 2px solid #e5e7eb;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
+  border: 2px solid var(--color-border);
+  box-shadow: var(--shadow-sm);
   transition: all 0.3s ease;
   display: flex;
   gap: 24px;
@@ -50,7 +50,7 @@
 
 .report-card.disabled {
   opacity: 0.6;
-  background: #f9fafb;
+  background: var(--color-bg-secondary);
 }
 
 .report-icon {
@@ -63,11 +63,11 @@
   justify-content: center;
   background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
   border-radius: 16px;
-  box-shadow: 0 4px 12px rgba(102, 126, 234, 0.2);
+  box-shadow: var(--shadow-md);
 }
 
 .report-card.disabled .report-icon {
-  background: linear-gradient(135deg, #d1d5db 0%, #9ca3af 100%);
+  background: linear-gradient(135deg, var(--color-bg-tertiary) 0%, var(--color-border) 100%);
 }
 
 .report-content {
@@ -77,13 +77,13 @@
 .report-card-title {
   font-size: 20px;
   font-weight: 700;
-  color: #1f2937;
+  color: var(--color-text-primary);
   margin: 0 0 8px 0;
 }
 
 .report-card-description {
   font-size: 14px;
-  color: #6b7280;
+  color: var(--color-text-secondary);
   margin: 0 0 16px 0;
   line-height: 1.6;
 }

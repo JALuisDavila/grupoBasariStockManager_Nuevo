@@ -13,7 +13,7 @@
   display: block;
   font-size: clamp(12px, 2.5vw, 14px);
   font-weight: 600;
-  color: #374151;
+  color: var(--color-text-primary);
 }
 
 .input-basari-required {
@@ -30,11 +30,11 @@
 .input-basari-field {
   width: 100%;
   padding: clamp(10px, 2.5vw, 12px) clamp(14px, 3vw, 16px);
-  border: 2px solid #E5E7EB;
+  border: 2px solid var(--color-border);
   border-radius: clamp(10px, 2vw, 12px);
   font-size: clamp(14px, 3vw, 16px);
-  color: #374151;
-  background-color: #FFFFFF;
+  color: var(--color-text-primary);
+  background-color: var(--color-bg-primary);
   transition: all 0.2s ease-in-out;
   font-family: inherit;
 }
@@ -46,19 +46,19 @@
 
 /* Input placeholder */
 .input-basari-field::placeholder {
-  color: #9CA3AF;
+  color: var(--color-text-tertiary);
 }
 
 /* Input hover (no disabled, no error) */
 .input-basari-field:not(:disabled):not(.input-error):hover {
-  border-color: #D1D5DB;
+  border-color: var(--color-border-hover);
 }
 
 /* Input focus (no disabled, no error) */
 .input-basari-field:not(:disabled):not(.input-error):focus {
   outline: none;
-  border-color: #0066FF;
-  box-shadow: 0 0 0 4px rgba(0, 102, 255, 0.1);
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 4px var(--color-accent-light);
 }
 
 /* Input error state */
@@ -75,10 +75,10 @@
 
 /* Input disabled state */
 .input-basari-field:disabled {
-  background-color: #F3F4F6;
-  border-color: #E5E7EB;
+  background-color: var(--color-bg-secondary);
+  border-color: var(--color-border);
   cursor: not-allowed;
-  color: #9CA3AF;
+  color: var(--color-text-tertiary);
 }
 
 /* Error message */

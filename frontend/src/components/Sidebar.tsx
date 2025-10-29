@@ -32,7 +32,7 @@ const navItems: NavItem[] = [
   { id: 'finanzas', label: 'Finanzas', icon: '💰', path: '/dashboard/finanzas' },
   { id: 'reportes', label: 'Reportes', icon: '📈', path: '/dashboard/reports' },
   { id: 'usuarios', label: 'Usuarios', icon: '👥', path: '/admin', adminOnly: true },
-  { id: 'configuracion', label: 'Configuración', icon: '⚙️', path: '/configuracion' }
+  { id: 'configuracion', label: 'Configuración', icon: '⚙️', path: '/dashboard/configurations' }
 ];
 
 export function Sidebar({ isOpen, onClose }: SidebarProps) {

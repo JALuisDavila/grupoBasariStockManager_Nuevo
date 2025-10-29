@@ -34,7 +34,7 @@
 /* Dashboard principal */
 .dashboard-home {
   padding: clamp(20px, 4vw, 32px);
-  background-color: var(--gray-50);
+  background-color: var(--color-bg-primary);
   min-height: calc(100vh - 70px);
 }
 
@@ -56,13 +56,13 @@
 .dashboard-title {
   font-size: clamp(24px, 4vw, 32px);
   font-weight: 700;
-  color: var(--gray-800);
+  color: var(--color-text-primary);
   margin: 0 0 8px 0;
 }
 
 .dashboard-subtitle {
   font-size: clamp(14px, 2vw, 16px);
-  color: var(--gray-600);
+  color: var(--color-text-secondary);
   margin: 0;
 }
 
@@ -76,10 +76,10 @@
   align-items: center;
   gap: 8px;
   padding: 10px 16px;
-  background-color: var(--white);
-  border: 1px solid var(--gray-200);
+  background-color: var(--color-bg-primary);
+  border: 1px solid var(--color-border);
   border-radius: 10px;
-  color: var(--gray-700);
+  color: var(--color-text-primary);
   font-size: 14px;
   font-weight: 500;
   cursor: pointer;
@@ -87,10 +87,10 @@
 }
 
 .dashboard-action-btn:hover {
-  background-color: var(--gray-50);
-  border-color: var(--gray-300);
+  background-color: var(--color-bg-secondary);
+  border-color: var(--color-border-hover);
   transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+  box-shadow: var(--shadow-md);
 }
 
 .dashboard-action-icon {
@@ -110,11 +110,11 @@
 }
 
 .dashboard-stat-card {
-  background-color: var(--white);
+  background-color: var(--color-bg-primary);
   border-radius: 16px;
   padding: clamp(20px, 4vw, 24px);
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
-  border: 1px solid var(--gray-200);
+  box-shadow: var(--shadow-md);
+  border: 1px solid var(--color-border);
   transition: all 0.3s ease;
   position: relative;
   overflow: hidden;
@@ -122,7 +122,7 @@
 
 .dashboard-stat-card:hover {
   transform: translateY(-4px);
-  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.12);
+  box-shadow: var(--shadow-lg);
 }
 
 .dashboard-stat-card::before {
@@ -169,7 +169,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background-color: var(--gray-100);
+  background-color: var(--color-bg-secondary);
   border-radius: 12px;
 }
 
@@ -191,8 +191,8 @@
 }
 
 .dashboard-stat-change-neutral {
-  background-color: var(--gray-100);
-  color: var(--gray-600);
+  background-color: var(--color-bg-secondary);
+  color: var(--color-text-secondary);
 }
 
 .dashboard-stat-content {
@@ -202,14 +202,14 @@
 .dashboard-stat-title {
   font-size: clamp(12px, 2vw, 14px);
   font-weight: 500;
-  color: var(--gray-600);
+  color: var(--color-text-secondary);
   margin: 0 0 8px 0;
 }
 
 .dashboard-stat-value {
   font-size: clamp(20px, 4vw, 28px);
   font-weight: 700;
-  color: var(--gray-800);
+  color: var(--color-text-primary);
   margin: 0;
 }
 
@@ -226,11 +226,11 @@
 
 /* Card de gráfico */
 .dashboard-chart-card {
-  background-color: var(--white);
+  background-color: var(--color-bg-primary);
   border-radius: 16px;
   padding: clamp(20px, 4vw, 24px);
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
-  border: 1px solid var(--gray-200);
+  box-shadow: var(--shadow-md);
+  border: 1px solid var(--color-border);
 }
 
 .dashboard-chart-header {
@@ -243,14 +243,14 @@
 .dashboard-chart-title {
   font-size: clamp(16px, 3vw, 18px);
   font-weight: 600;
-  color: var(--gray-800);
+  color: var(--color-text-primary);
   margin: 0;
 }
 
 .dashboard-chart-btn {
   padding: 8px 16px;
-  background-color: var(--primary-blue);
-  color: var(--white);
+  background-color: var(--color-accent);
+  color: var(--color-bg-primary);
   border: none;
   border-radius: 8px;
   font-size: 12px;
@@ -260,7 +260,7 @@
 }
 
 .dashboard-chart-btn:hover {
-  background-color: var(--primary-blue-dark);
+  background-color: var(--color-accent-hover);
   transform: translateY(-1px);
 }
 
@@ -273,7 +273,7 @@
 
 .dashboard-chart-placeholder {
   text-align: center;
-  color: var(--gray-500);
+  color: var(--color-text-tertiary);
 }
 
 .dashboard-chart-icon {
@@ -294,11 +294,11 @@
 
 /* Card de productos recientes */
 .dashboard-recent-card {
-  background-color: var(--white);
+  background-color: var(--color-bg-primary);
   border-radius: 16px;
   padding: clamp(20px, 4vw, 24px);
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
-  border: 1px solid var(--gray-200);
+  box-shadow: var(--shadow-md);
+  border: 1px solid var(--color-border);
 }
 
 .dashboard-recent-header {
@@ -311,15 +311,15 @@
 .dashboard-recent-title {
   font-size: clamp(16px, 3vw, 18px);
   font-weight: 600;
-  color: var(--gray-800);
+  color: var(--color-text-primary);
   margin: 0;
 }
 
 .dashboard-recent-btn {
   padding: 6px 12px;
   background-color: transparent;
-  color: var(--primary-blue);
-  border: 1px solid var(--primary-blue);
+  color: var(--color-accent);
+  border: 1px solid var(--color-accent);
   border-radius: 6px;
   font-size: 12px;
   font-weight: 500;
@@ -328,8 +328,8 @@
 }
 
 .dashboard-recent-btn:hover {
-  background-color: var(--primary-blue);
-  color: var(--white);
+  background-color: var(--color-accent);
+  color: var(--color-bg-primary);
 }
 
 .dashboard-recent-list {
@@ -343,9 +343,9 @@
   align-items: center;
   justify-content: space-between;
   padding: 12px;
-  background-color: var(--gray-50);
+  background-color: var(--color-bg-secondary);
   border-radius: 10px;
-  border: 1px solid var(--gray-200);
+  border: 1px solid var(--color-border);
 }
 
 .dashboard-recent-item-info {
@@ -355,13 +355,13 @@
 .dashboard-recent-item-name {
   font-size: 14px;
   font-weight: 600;
-  color: var(--gray-800);
+  color: var(--color-text-primary);
   margin: 0 0 4px 0;
 }
 
 .dashboard-recent-item-category {
   font-size: 12px;
-  color: var(--gray-500);
+  color: var(--color-text-tertiary);
   margin: 0;
 }
 
@@ -390,7 +390,7 @@
 .dashboard-quick-title {
   font-size: clamp(18px, 3vw, 20px);
   font-weight: 600;
-  color: var(--gray-800);
+  color: var(--color-text-primary);
   margin: 0 0 16px 0;
 }
 
@@ -405,10 +405,10 @@
   align-items: center;
   gap: 12px;
   padding: 16px 20px;
-  background-color: var(--white);
-  border: 1px solid var(--gray-200);
+  background-color: var(--color-bg-primary);
+  border: 1px solid var(--color-border);
   border-radius: 12px;
-  color: var(--gray-700);
+  color: var(--color-text-primary);
   font-size: 14px;
   font-weight: 500;
   cursor: pointer;
@@ -418,18 +418,18 @@
 
 .dashboard-quick-btn:hover {
   transform: translateY(-2px);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.1);
+  box-shadow: var(--shadow-lg);
 }
 
 .dashboard-quick-btn-primary {
-  background: linear-gradient(135deg, var(--primary-blue) 0%, var(--primary-blue-dark) 100%);
-  color: var(--white);
-  border-color: var(--primary-blue);
+  background: var(--color-accent);
+  color: var(--color-bg-primary);
+  border-color: var(--color-accent);
 }
 
 .dashboard-quick-btn-primary:hover {
-  background: linear-gradient(135deg, var(--primary-blue-dark) 0%, var(--primary-blue-darker) 100%);
-  box-shadow: 0 6px 20px rgba(0, 102, 255, 0.3);
+  background: var(--color-accent-hover);
+  box-shadow: var(--shadow-lg);
 }
 
 .dashboard-quick-icon {

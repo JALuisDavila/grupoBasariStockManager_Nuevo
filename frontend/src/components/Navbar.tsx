@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { useOnlineUsers } from '../hooks/useOnlineUsers';
 import { isAdminGlobal, isAdminRegional } from '../utils/permissions';
+import { ThemeToggle } from './ThemeToggle';
 import './Navbar.css';
 
 interface NavbarProps {
@@ -100,6 +101,9 @@ export function Navbar({ isSidebarOpen, onToggleSidebar }: NavbarProps) {
 
         {/* Spacer para centrar */}
         <div className="navbar-spacer"></div>
+
+        {/* Toggle de Tema */}
+        <ThemeToggle />
 
         {/* Usuarios Online (Solo para admins) - Sin incluirte a ti */}
         {isAdmin && otherUsers.length > 0 && (

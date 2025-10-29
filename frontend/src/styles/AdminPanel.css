@@ -7,7 +7,7 @@
   display: flex;
   gap: 4px;
   margin-bottom: 24px;
-  background: var(--gray-100);
+  background: var(--color-bg-secondary);
   padding: 4px;
   border-radius: 12px;
 }
@@ -17,7 +17,7 @@
   padding: 12px 20px;
   border: none;
   background: transparent;
-  color: var(--gray-600);
+  color: var(--color-text-secondary);
   font-weight: 500;
   font-size: 14px;
   border-radius: 8px;
@@ -30,28 +30,28 @@
 }
 
 .tab-button:hover {
-  background: var(--gray-200);
-  color: var(--gray-700);
+  background: var(--color-bg-tertiary);
+  color: var(--color-text-primary);
 }
 
 .tab-button.active {
-  background: white;
-  color: var(--blue-600);
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+  background: var(--color-bg-primary);
+  color: var(--color-accent);
+  box-shadow: var(--shadow-sm);
 }
 
 /* Estados de carga y vacío */
 .loading-state, .empty-state {
   text-align: center;
   padding: clamp(40px, 8vw, 60px);
-  color: var(--gray-600);
+  color: var(--color-text-secondary);
   font-size: clamp(16px, 3vw, 18px);
 }
 
 .empty-state {
-  background: var(--gray-50);
+  background: var(--color-bg-secondary);
   border-radius: 12px;
-  border: 2px dashed var(--gray-300);
+  border: 2px dashed var(--color-border);
 }
 
 /* Mensaje de error */
@@ -68,10 +68,10 @@
 
 /* Sección principal del admin */
 .admin-section {
-  background: white;
+  background: var(--color-bg-primary);
   border-radius: 16px;
   padding: clamp(24px, 5vw, 32px);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+  box-shadow: var(--shadow-sm);
   margin-bottom: 24px;
 }
 
@@ -81,13 +81,13 @@
   align-items: center;
   margin-bottom: 24px;
   padding-bottom: 16px;
-  border-bottom: 1px solid var(--gray-200);
+  border-bottom: 1px solid var(--color-border);
 }
 
 .section-title {
   font-size: clamp(20px, 4vw, 24px);
   font-weight: 600;
-  color: var(--gray-800);
+  color: var(--color-text-primary);
   margin: 0;
 }
 
@@ -109,16 +109,16 @@
 
 /* Tarjetas de solicitud */
 .request-card {
-  background: white;
-  border: 1px solid var(--gray-200);
+  background: var(--color-bg-primary);
+  border: 1px solid var(--color-border);
   border-radius: 12px;
   padding: 20px;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
+  box-shadow: var(--shadow-sm);
   transition: all 0.2s ease-in-out;
 }
 
 .request-card:hover {
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+  box-shadow: var(--shadow-md);
   transform: translateY(-2px);
 }
 
@@ -129,7 +129,7 @@
 .request-email {
   font-size: 18px;
   font-weight: 600;
-  color: var(--gray-800);
+  color: var(--color-text-primary);
   margin: 0 0 12px 0;
   word-break: break-all;
 }
@@ -142,12 +142,12 @@
 }
 
 .detail-label {
-  color: var(--gray-600);
+  color: var(--color-text-secondary);
   font-weight: 500;
 }
 
 .detail-value {
-  color: var(--gray-800);
+  color: var(--color-text-primary);
   font-weight: 600;
 }
 
@@ -160,16 +160,16 @@
 
 /* Tarjetas de usuarios confirmados */
 .user-card {
-  background: white;
-  border: 1px solid var(--gray-200);
+  background: var(--color-bg-primary);
+  border: 1px solid var(--color-border);
   border-radius: 12px;
   padding: 20px;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
+  box-shadow: var(--shadow-sm);
   transition: all 0.2s ease-in-out;
 }
 
 .user-card:hover {
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+  box-shadow: var(--shadow-md);
   transform: translateY(-2px);
 }
 
@@ -221,7 +221,7 @@
 .user-name {
   font-size: 18px;
   font-weight: 600;
-  color: var(--gray-800);
+  color: var(--color-text-primary);
   margin: 0 0 12px 0;
 }
 
@@ -331,14 +331,14 @@
 }
 
 .modal-content {
-  background: white;
+  background: var(--color-bg-primary);
   border-radius: 16px;
   padding: 32px;
   width: 100%;
   max-width: 500px;
   max-height: 90vh;
   overflow-y: auto;
-  box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+  box-shadow: var(--shadow-lg);
 }
 
 .modal-header {
@@ -347,13 +347,13 @@
   align-items: center;
   margin-bottom: 24px;
   padding-bottom: 16px;
-  border-bottom: 1px solid var(--gray-200);
+  border-bottom: 1px solid var(--color-border);
 }
 
 .modal-header h3 {
   font-size: 24px;
   font-weight: 600;
-  color: var(--gray-800);
+  color: var(--color-text-primary);
   margin: 0;
 }
 
@@ -361,7 +361,7 @@
   background: none;
   border: none;
   font-size: 24px;
-  color: var(--gray-500);
+  color: var(--color-text-secondary);
   cursor: pointer;
   padding: 4px;
   border-radius: 4px;
@@ -369,17 +369,17 @@
 }
 
 .modal-close:hover {
-  background: var(--gray-100);
-  color: var(--gray-700);
+  background: var(--color-bg-secondary);
+  color: var(--color-text-primary);
 }
 
 .modal-info {
-  background: var(--gray-50);
+  background: var(--color-bg-secondary);
   padding: 16px;
   border-radius: 8px;
   margin-bottom: 24px;
   font-size: 14px;
-  color: var(--gray-700);
+  color: var(--color-text-primary);
 }
 
 .modal-body {
@@ -389,7 +389,7 @@
 .modal-body label {
   display: block;
   font-weight: 600;
-  color: var(--gray-700);
+  color: var(--color-text-primary);
   margin-bottom: 8px;
   font-size: 14px;
 }
@@ -397,18 +397,19 @@
 .modal-body select {
   width: 100%;
   padding: 12px;
-  border: 1px solid var(--gray-300);
+  border: 1px solid var(--color-border);
   border-radius: 8px;
   font-size: 14px;
-  background: white;
+  background: var(--color-bg-primary);
+  color: var(--color-text-primary);
   margin-bottom: 16px;
   transition: border-color 0.2s ease-in-out;
 }
 
 .modal-body select:focus {
   outline: none;
-  border-color: var(--blue-500);
-  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px var(--color-accent-light);
 }
 
 .modal-actions {

@@ -393,6 +393,42 @@
   margin-top: 24px;
 }
 
+/* Overrides ESPECÍFICOS: Inputs dentro de Registro no usan tema oscuro */
+.register-card .input-basari-label {
+  color: var(--gray-700);
+}
+
+.register-card .input-basari-field {
+  background-color: var(--white);
+  color: var(--gray-800);
+  border: 2px solid var(--gray-200);
+}
+
+.register-card .input-basari-field::placeholder {
+  color: var(--gray-400);
+}
+
+.register-card .input-basari-field:not(:disabled):not(.input-error):hover {
+  border-color: var(--gray-300);
+}
+
+.register-card .input-basari-field:not(:disabled):not(.input-error):focus {
+  outline: none;
+  border-color: var(--primary-blue);
+  box-shadow: 0 0 0 4px rgba(0, 102, 255, 0.1);
+}
+
+.register-card .input-basari-field:disabled {
+  background-color: var(--gray-100);
+  border-color: var(--gray-200);
+  color: var(--gray-400);
+}
+
+.register-card .input-basari-field.input-error {
+  border-color: #F87171;
+  background-color: #FEF2F2;
+}
+
 /* ========================================
    ANIMACIONES
    ======================================== */

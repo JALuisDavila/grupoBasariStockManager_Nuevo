@@ -15,10 +15,15 @@ import { DashboardLayout } from './layouts/DashboardLayout';
 import { DashboardHome } from './pages/DashboardHome';
 import { Finanzas } from './pages/Finanzas';
 import { Reports } from './pages/Reports';
+import { Configurations } from './pages/Configurations';
 
 export const router = createBrowserRouter([
   {
     path: '/',
+    element: <Navigate to="/login" replace />
+  },
+  {
+    path: '*',
     element: <Navigate to="/login" replace />
   },
   {
@@ -88,6 +93,11 @@ export const router = createBrowserRouter([
       {
         path: 'reports',
         element: <Reports />
+      }
+      ,
+      {
+        path: 'configurations',
+        element: <Configurations />
       }
     ]
   }

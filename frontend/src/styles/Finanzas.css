@@ -7,10 +7,10 @@
   display: flex;
   gap: 8px;
   margin-bottom: 24px;
-  background: white;
+  background: var(--color-bg-primary);
   padding: 8px;
   border-radius: 12px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+  box-shadow: var(--shadow-sm);
   overflow-x: auto;
 }
 
@@ -20,7 +20,7 @@
   padding: 12px 20px;
   border: none;
   background: transparent;
-  color: #6b7280;
+  color: var(--color-text-secondary);
   font-size: 0.875rem;
   font-weight: 600;
   border-radius: 8px;
@@ -30,22 +30,22 @@
 }
 
 .nav-btn:hover {
-  background: #f3f4f6;
-  color: #374151;
+  background: var(--color-bg-secondary);
+  color: var(--color-text-primary);
 }
 
 .nav-btn.active {
-  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
-  color: white;
-  box-shadow: 0 2px 8px rgba(16, 185, 129, 0.3);
+  background: var(--color-accent);
+  color: var(--color-bg-primary);
+  box-shadow: var(--shadow-md);
 }
 
 /* Contenido principal */
 .finanzas-content {
-  background: white;
+  background: var(--color-bg-primary);
   border-radius: 16px;
   padding: 24px;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+  box-shadow: var(--shadow-md);
   min-height: 500px;
 }
 
@@ -62,7 +62,7 @@
   width: 100%;
   max-width: 400px;
   padding: 12px 16px;
-  border: 2px solid #e5e7eb;
+  border: 2px solid var(--color-border);
   border-radius: 12px;
   font-size: 0.875rem;
   transition: all 0.2s ease;
@@ -83,8 +83,8 @@
 }
 
 .product-card {
-  background: white;
-  border: 2px solid #e5e7eb;
+  background: var(--color-bg-primary);
+  border: 2px solid var(--color-border);
   border-radius: 16px;
   padding: 20px;
   cursor: pointer;
@@ -170,7 +170,7 @@
 
 /* Sección de historial */
 .history-section h2 {
-  color: #1f2937;
+  color: var(--color-text-primary) !important;
   font-size: 1.5rem;
   font-weight: 700;
   margin-bottom: 24px;
@@ -182,34 +182,34 @@
 .history-table {
   overflow-x: auto;
   border-radius: 12px;
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--color-border);
 }
 
 .history-table table {
   width: 100%;
   border-collapse: collapse;
-  background: white;
+  background: var(--color-bg-primary);
 }
 
 .history-table th {
-  background: #f9fafb;
+  background: var(--color-bg-secondary);
   padding: 16px;
   text-align: left;
   font-weight: 600;
-  color: #374151;
-  border-bottom: 2px solid #e5e7eb;
+  color: var(--color-text-primary);
+  border-bottom: 2px solid var(--color-border);
   font-size: 0.875rem;
 }
 
 .history-table td {
   padding: 16px;
-  border-bottom: 1px solid #f3f4f6;
+  border-bottom: 1px solid var(--color-border);
   font-size: 0.875rem;
-  color: #6b7280;
+  color: var(--color-text-primary);
 }
 
 .history-table tr:hover {
-  background: #f9fafb;
+  background: var(--color-bg-secondary);
 }
 
 .price-cell {
@@ -229,7 +229,7 @@
 
 /* Sección de estadísticas */
 .stats-section h2 {
-  color: #1f2937;
+  color: var(--color-text-primary) !important;
   font-size: 1.5rem;
   font-weight: 700;
   margin-bottom: 24px;
@@ -245,8 +245,8 @@
 }
 
 .stat-card {
-  background: white;
-  border: 2px solid #e5e7eb;
+  background: var(--color-bg-primary);
+  border: 2px solid var(--color-border);
   border-radius: 16px;
   padding: 24px;
   display: flex;
@@ -288,7 +288,7 @@
   margin: 0 0 8px 0;
   font-size: 0.875rem;
   font-weight: 600;
-  color: #6b7280;
+  color: var(--color-text-secondary) !important;
   text-transform: uppercase;
   letter-spacing: 0.05em;
 }
@@ -297,19 +297,20 @@
   margin: 0;
   font-size: 1.5rem;
   font-weight: 700;
-  color: #1f2937;
+  color: var(--color-text-primary) !important;
 }
 
 /* Estados vacíos */
 .empty-state {
   text-align: center;
   padding: 60px 20px;
-  color: #9ca3af;
+  color: var(--color-text-secondary);
 }
 
 .empty-state p {
   font-size: 1.1rem;
   margin: 0;
+  color: var(--color-text-secondary);
 }
 
 /* Loading */
@@ -338,7 +339,7 @@
 }
 
 .modal-content {
-  background: white;
+  background: var(--color-bg-primary);
   border-radius: 16px;
   width: 100%;
   max-width: 500px;
@@ -399,7 +400,7 @@
 .form-input {
   width: 100%;
   padding: 12px 16px;
-  border: 2px solid #e5e7eb;
+  border: 2px solid var(--color-border);
   border-radius: 8px;
   font-size: 0.875rem;
   transition: all 0.2s ease;
@@ -414,7 +415,7 @@
 .form-textarea {
   width: 100%;
   padding: 12px 16px;
-  border: 2px solid #e5e7eb;
+  border: 2px solid var(--color-border);
   border-radius: 8px;
   font-size: 0.875rem;
   font-family: inherit;
@@ -440,7 +441,7 @@
 .btn-secondary {
   background: #f3f4f6;
   color: #374151;
-  border: 2px solid #e5e7eb;
+  border: 2px solid var(--color-border);
   padding: 12px 24px;
   border-radius: 8px;
   font-weight: 600;
@@ -551,8 +552,8 @@
   width: 100%;
   overflow-x: auto;
   border-radius: 16px;
-  border: 2px solid #e5e7eb;
-  background: white;
+  border: 2px solid var(--color-border);
+  background: var(--color-bg-primary);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
 }
 
@@ -564,19 +565,19 @@
 }
 
 .products-table thead {
-  background: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%);
+  background: var(--color-bg-secondary);
   position: sticky;
   top: 0;
   z-index: 10;
-  border: 2px solid #e5e7eb;
+  border: 2px solid var(--color-border);
 }
 
 .products-table th {
   padding: 18px 12px;
   text-align: left;
   font-weight: 700;
-  color: #1f2937;
-  border-bottom: 2px solid #d1d5db;
+  color: var(--color-text-primary);
+  border-bottom: 2px solid var(--color-border);
   white-space: nowrap;
   font-size: 0.8rem;
   text-transform: uppercase;
@@ -584,23 +585,23 @@
 }
 
 .products-table tbody tr {
-  border-bottom: 1px solid #f3f4f6;
+  border-bottom: 1px solid var(--color-border);
   transition: all 0.2s ease;
 }
 
 .products-table tbody tr:nth-child(even) {
-  background: #fafafa;
+  background: var(--color-bg-secondary);
 }
 
 .products-table tbody tr:hover {
-  background: linear-gradient(135deg, #e0f2fe 0%, #e0e7ff 100%) !important;
+  background: var(--color-bg-tertiary) !important;
   transform: scale(1.005);
-  box-shadow: 0 2px 8px rgba(102, 126, 234, 0.15);
+  box-shadow: var(--shadow-sm);
 }
 
 .products-table td {
   padding: 16px 12px;
-  color: #374151;
+  color: var(--color-text-primary);
   vertical-align: middle;
 }
 
@@ -622,13 +623,13 @@
 /* Celdas especiales */
 .sku-cell {
   font-weight: 700;
-  color: #1f2937 !important;
+  color: var(--color-text-primary) !important;
   font-family: 'Courier New', monospace;
 }
 
 .sku-cell small {
   font-weight: 400;
-  color: #6366f1;
+  color: var(--color-text-secondary);
   font-size: 0.75rem;
   opacity: 0.8;
 }
@@ -638,12 +639,12 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: #4b5563 !important;
+  color: var(--color-text-primary) !important;
 }
 
 .marca-cell {
   font-weight: 600;
-  color: #5b21b6 !important;
+  color: var(--color-text-primary) !important;
 }
 
 .price-cell-high {
@@ -676,8 +677,8 @@
 
 .stock-cell {
   font-weight: 700;
-  color: #1f2937 !important;
-  background: linear-gradient(135deg, #f3f4f6 0%, #e5e7eb 100%);
+  color: var(--color-text-primary) !important;
+  background: var(--color-bg-secondary);
   padding: 4px 8px !important;
   border-radius: 6px;
   text-align: center;
@@ -685,13 +686,13 @@
 
 .value-cell {
   font-weight: 800;
-  color: #059669 !important;
+  color: var(--color-text-primary) !important;
   font-size: 0.95rem;
-  background: linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%);
+  background: var(--color-bg-secondary);
   padding: 4px 8px !important;
   border-radius: 6px;
   text-align: right;
-  box-shadow: 0 2px 4px rgba(5, 150, 105, 0.1);
+  box-shadow: var(--shadow-sm);
 }
 
 /* Responsive para tabla */

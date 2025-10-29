@@ -45,11 +45,11 @@
 
 /* Contenedor del formulario */
 .movements-form-container {
-  background: white;
+  background: var(--color-bg-primary);
   border-radius: 12px;
   padding: 24px;
   margin-bottom: 30px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+  box-shadow: var(--shadow-sm);
 }
 
 .form-card {
@@ -62,8 +62,8 @@
   margin: 0;
   font-size: 1.5rem;
   font-weight: 700;
-  color: #1f2937;
-  border-bottom: 2px solid #e5e7eb;
+  color: var(--color-text-primary);
+  border-bottom: 2px solid var(--color-border);
   padding-bottom: 16px;
 }
 
@@ -78,7 +78,7 @@
   margin: 0;
   font-size: 1rem;
   font-weight: 600;
-  color: #374151;
+  color: var(--color-text-primary);
   display: flex;
   align-items: center;
   gap: 8px;
@@ -100,7 +100,7 @@
 .form-group label {
   font-size: 0.875rem;
   font-weight: 600;
-  color: #374151;
+  color: var(--color-text-primary);
 }
 
 .form-group-button {
@@ -110,23 +110,23 @@
 
 .form-select {
   padding: 10px 12px;
-  border: 2px solid #e5e7eb;
+  border: 2px solid var(--color-border);
   border-radius: 8px;
   font-size: 0.875rem;
-  color: #1f2937;
-  background: white;
+  color: var(--color-text-primary);
+  background: var(--color-bg-primary);
   cursor: pointer;
   transition: all 0.2s ease;
 }
 
 .form-select:hover {
-  border-color: #d1d5db;
+  border-color: var(--color-border-hover);
 }
 
 .form-select:focus {
   outline: none;
-  border-color: #3b82f6;
-  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px var(--color-accent-light);
 }
 
 .form-select-large {
@@ -151,7 +151,7 @@
   border-radius: 8px;
   cursor: pointer;
   transition: all 0.2s ease;
-  background: white;
+  background: var(--color-bg-primary);
 }
 
 .radio-option:hover {
@@ -170,7 +170,7 @@
 
 .radio-option span {
   font-size: 0.875rem;
-  color: #374151;
+  color: var(--color-text-primary);
 }
 
 /* Botón de agregar item */
@@ -274,7 +274,7 @@
 
 /* Lista temporal de items */
 .temp-items-list {
-  background: #f9fafb;
+  background: var(--color-bg-secondary);
   border: 2px dashed #d1d5db;
   border-radius: 12px;
   padding: 16px;
@@ -283,13 +283,13 @@
 .temp-items-table {
   width: 100%;
   border-collapse: collapse;
-  background: white;
+  background: var(--color-bg-primary);
   border-radius: 8px;
   overflow: hidden;
 }
 
 .temp-items-table thead {
-  background: #f3f4f6;
+  background: var(--color-bg-secondary);
 }
 
 .temp-items-table th {
@@ -297,39 +297,39 @@
   text-align: left;
   font-size: 0.75rem;
   font-weight: 700;
-  color: #6b7280;
+  color: var(--color-text-primary);
   text-transform: uppercase;
   letter-spacing: 0.5px;
-  border-bottom: 2px solid #e5e7eb;
+  border-bottom: 2px solid var(--color-border);
 }
 
 .temp-items-table tbody tr {
-  border-bottom: 1px solid #f3f4f6;
+  border-bottom: 1px solid var(--color-border);
   transition: background-color 0.2s ease;
 }
 
 .temp-items-table tbody tr:hover {
-  background: #f9fafb;
+  background: var(--color-bg-secondary);
 }
 
 .temp-items-table td {
   padding: 12px 16px;
   font-size: 0.875rem;
-  color: #374151;
+  color: var(--color-text-primary);
 }
 
 .temp-items-summary {
   margin-top: 16px;
   padding: 12px;
-  background: #eff6ff;
+  background: var(--color-bg-secondary);
   border-radius: 8px;
-  border: 2px solid #3b82f6;
+  border: 2px solid var(--color-accent);
 }
 
 .temp-items-summary p {
   margin: 0;
   font-size: 0.875rem;
-  color: #1e40af;
+  color: var(--color-text-primary);
   font-weight: 600;
 }
 
@@ -360,7 +360,7 @@
 
 /* Contenedor de la lista de movimientos */
 .movements-list-container {
-  background: white;
+  background: var(--color-bg-primary);
   border-radius: 12px;
   padding: 24px;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
@@ -372,20 +372,20 @@
   align-items: center;
   margin-bottom: 20px;
   padding-bottom: 16px;
-  border-bottom: 2px solid #e5e7eb;
+  border-bottom: 2px solid var(--color-border);
 }
 
 .list-title {
   font-size: 1.25rem;
   font-weight: 700;
-  color: #1f2937;
+  color: var(--color-text-primary);
   margin: 0;
 }
 
 .list-count {
   font-size: 0.875rem;
-  color: #6b7280;
-  background: #f3f4f6;
+  color: var(--color-text-secondary);
+  background: var(--color-bg-secondary);
   padding: 6px 12px;
   border-radius: 20px;
   font-weight: 500;
@@ -402,7 +402,7 @@
 }
 
 .movements-table thead {
-  background: #f9fafb;
+  background: var(--color-bg-secondary);
 }
 
 .movements-table th {
@@ -410,26 +410,26 @@
   text-align: left;
   font-size: 0.75rem;
   font-weight: 700;
-  color: #6b7280;
+  color: var(--color-text-primary);
   text-transform: uppercase;
   letter-spacing: 0.5px;
-  border-bottom: 2px solid #e5e7eb;
+  border-bottom: 2px solid var(--color-border);
   white-space: nowrap;
 }
 
 .movements-table tbody tr {
-  border-bottom: 1px solid #f3f4f6;
+  border-bottom: 1px solid var(--color-border);
   transition: background-color 0.2s ease;
 }
 
 .movements-table tbody tr:hover {
-  background: #f9fafb;
+  background: var(--color-bg-secondary);
 }
 
 .movements-table td {
   padding: 16px;
   font-size: 0.875rem;
-  color: #374151;
+  color: var(--color-text-primary);
 }
 
 /* Resaltar filas según estado */
@@ -455,7 +455,7 @@
 .sku-cell {
   font-family: 'Courier New', monospace;
   font-weight: 600;
-  color: #6366f1;
+  color: var(--color-text-primary);
 }
 
 .text-center {
@@ -596,7 +596,7 @@
 }
 
 .loose-badge {
-  background: #f3f4f6;
+  background: var(--color-bg-secondary);
   color: #6b7280;
   padding: 4px 12px;
   border-radius: 6px;
@@ -695,7 +695,7 @@
   margin: 0 0 8px 0;
   font-size: 1.25rem;
   font-weight: 700;
-  color: #374151;
+  color: var(--color-text-primary);
 }
 
 .empty-state p {
@@ -808,7 +808,7 @@
   border-radius: 8px;
   font-size: 14px;
   transition: all 0.2s ease;
-  background: white;
+  background: var(--color-bg-primary);
 }
 
 .search-container .form-input:focus {
@@ -931,7 +931,7 @@
 
 .stock-ubicacion {
   padding: 12px;
-  background: white;
+  background: var(--color-bg-primary);
   border-radius: 8px;
   margin-bottom: 8px;
   border-left: 3px solid #94a3b8;

@@ -35,10 +35,10 @@
 
 /* Tarjeta del perfil */
 .profile-card {
-  background: var(--white);
-  border: 1px solid var(--gray-200);
+  background: var(--color-bg-primary);
+  border: 1px solid var(--color-border);
   border-radius: 16px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
+  box-shadow: var(--shadow-md);
   overflow: hidden;
 }
 
@@ -177,10 +177,10 @@
 .profile-section-title {
   font-size: 20px;
   font-weight: 600;
-  color: var(--gray-800);
+  color: var(--color-text-primary);
   margin: 0 0 24px 0;
   padding-bottom: 12px;
-  border-bottom: 2px solid var(--gray-100);
+  border-bottom: 2px solid var(--color-border);
 }
 
 /* Grid del formulario */
@@ -199,41 +199,41 @@
 .profile-form-label {
   font-size: 14px;
   font-weight: 600;
-  color: var(--gray-700);
+  color: var(--color-text-primary);
 }
 
 .profile-form-select {
   padding: 12px 16px;
-  border: 1px solid var(--gray-300);
+  border: 1px solid var(--color-border);
   border-radius: 8px;
   font-size: 14px;
-  background: var(--white);
-  color: var(--gray-800);
+  background: var(--color-bg-primary);
+  color: var(--color-text-primary);
   transition: all 0.2s ease;
 }
 
 .profile-form-select:focus {
   outline: none;
-  border-color: var(--primary-blue);
-  box-shadow: 0 0 0 3px rgba(0, 102, 255, 0.1);
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px var(--color-accent-light);
 }
 
 .profile-info-value {
   padding: 12px 16px;
-  background: var(--gray-50);
-  border: 1px solid var(--gray-200);
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-border);
   border-radius: 8px;
   font-size: 14px;
-  color: var(--gray-800);
+  color: var(--color-text-primary);
   min-height: 44px;
   display: flex;
   align-items: center;
 }
 
 .profile-readonly {
-  background: var(--gray-100);
-  border-color: var(--gray-300);
-  color: var(--gray-600);
+  background: var(--color-bg-tertiary);
+  border-color: var(--color-border);
+  color: var(--color-text-secondary);
   position: relative;
 }
 
@@ -290,15 +290,15 @@
   flex-direction: column;
   gap: 8px;
   padding: 20px;
-  background: var(--gray-50);
-  border: 1px solid var(--gray-200);
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-border);
   border-radius: 12px;
 }
 
 .profile-status-label {
   font-size: 12px;
   font-weight: 600;
-  color: var(--gray-600);
+  color: var(--color-text-secondary);
   text-transform: uppercase;
   letter-spacing: 0.5px;
 }
@@ -306,7 +306,7 @@
 .profile-status-value {
   font-size: 16px;
   font-weight: 500;
-  color: var(--gray-800);
+  color: var(--color-text-primary);
 }
 
 /* Estado de error */
@@ -321,7 +321,7 @@
 }
 
 .profile-error p {
-  color: var(--gray-600);
+  color: var(--color-text-secondary);
   margin-bottom: 24px;
 }
 
@@ -434,7 +434,7 @@
 }
 
 .profile-status-item:hover {
-  background: var(--gray-100);
+  background: var(--color-bg-tertiary);
   transform: translateY(-1px);
   transition: all 0.2s ease;
 }

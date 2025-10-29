@@ -424,7 +424,6 @@ export interface Producto {
   id_producto: number;
   sku: string;
   ean?: string;
-  upc?: string;
   descripcion: string;
   descripcion_corta?: string;
   marca?: string; // Mantener por compatibilidad
@@ -499,7 +498,6 @@ export interface AtributoProducto {
 export interface CreateProductoData {
   sku: string;
   ean?: string;
-  upc?: string;
   descripcion: string;
   descripcion_corta?: string;
   marca?: string; // Mantener por compatibilidad
@@ -519,7 +517,6 @@ export interface CreateProductoData {
 export interface UpdateProductoData {
   sku?: string;
   ean?: string;
-  upc?: string;
   descripcion?: string;
   descripcion_corta?: string;
   marca?: string; // Mantener por compatibilidad
@@ -665,9 +662,12 @@ export interface MovimientoCompleto extends Movimiento {
   
   // Origen
   ubicacion_origen_nombre?: string;
+  caja_origen_codigo?: string | null; // Código de caja de origen (joined)
   
   // Destino
   ubicacion_destino_nombre?: string;
+  // caja_destino_codigo ya está en Movimiento base, pero también viene del join
+  // Se mantiene por compatibilidad pero se sobrescribe con el join
   
   // Referencias
   proveedor_nombre?: string;
