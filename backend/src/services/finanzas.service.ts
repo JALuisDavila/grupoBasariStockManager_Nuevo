@@ -1,4 +1,5 @@
 import { supabase } from '../config/supabase.js';
+import { getSupabaseClient, getSupabaseUsuarios, normalizarPais } from '../utils/db-selector.js';
 import {
   HistorialPrecio,
   CreatedHistorialPrecioResponse,
@@ -11,8 +12,11 @@ export class FinanzasService {
   // ==========================================
   // CREAR NUEVO PRECIO
   // ==========================================
-  static async crearPrecio(data: CreatedHistorialPrecioResponse): Promise<HistorialPrecio> {
-    const { data: nuevoPrecio, error } = await supabase
+  static async crearPrecio(pais: string, data: CreatedHistorialPrecioResponse): Promise<HistorialPrecio> {
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
+    const { data: nuevoPrecio, error } = await db
       .from('historial_precios')
       .insert([data])
       .select()
@@ -29,15 +33,18 @@ export class FinanzasService {
   // OBTENER HISTORIAL POR PRODUCTO
   // ==========================================
   static async obtenerHistorialPorProducto(
+    pais: string,
     idProducto: number, 
     filtros?: HistorialPreciosFiltros
   ): Promise<HistorialPrecio[]> {
-    let query = supabase
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    const dbUsuarios = getSupabaseUsuarios();  // Siempre México (usuarios centralizados)
+    
+    // 1. Obtener historial de precios de la BD del país
+    let query = db
       .from('historial_precios')
-      .select(`
-        *,
-        usuario:usuarios_aceptados(id, nombre_completo, email)
-      `)
+      .select('*')
       .eq('id_producto', idProducto)
       .order('fecha_registro', { ascending: false });
 
@@ -61,11 +68,37 @@ export class FinanzasService {
       throw new Error(`Error al obtener historial: ${error.message}`);
     }
 
-    // Mapear los datos para incluir nombre de usuario
-    const historial = (data || []).map((item: any) => ({
-      ...item,
-      nombre_usuario: item.usuario?.nombre_completo || item.nombre_usuario || null
-    }));
+    if (!data || data.length === 0) {
+      return [];
+    }
+
+    // 2. Obtener IDs únicos de usuarios
+    const userIds = [...new Set(data.map((item: any) => item.id_usuario).filter(Boolean))];
+
+    // 3. Obtener datos de usuarios desde BD centralizada (México)
+    const { data: usuarios, error: errorUsuarios } = await dbUsuarios
+      .from('usuarios_aceptados')
+      .select('id, nombre_completo, email')
+      .in('id', userIds);
+
+    if (errorUsuarios) {
+      console.error('Error al obtener usuarios:', errorUsuarios);
+    }
+
+    // 4. Crear mapa de usuarios para lookup rápido
+    const usuariosMap = new Map(
+      (usuarios || []).map((u: any) => [u.id, u])
+    );
+
+    // 5. Mapear historial con datos de usuario
+    const historial = data.map((item: any) => {
+      const usuario = usuariosMap.get(item.id_usuario);
+      return {
+        ...item,
+        nombre_usuario: usuario?.nombre_completo || 'Usuario desconocido',
+        email_usuario: usuario?.email || null
+      };
+    });
 
     return historial;
   }
@@ -73,8 +106,11 @@ export class FinanzasService {
   // ==========================================
   // OBTENER ESTADÍSTICAS DE PRECIO
   // ==========================================
-  static async obtenerEstadisticasPrecio(idProducto: number): Promise<EstadisticasPrecio | null> {
-    const { data, error } = await supabase
+  static async obtenerEstadisticasPrecio(pais: string, idProducto: number): Promise<EstadisticasPrecio | null> {
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
+    const { data, error } = await db
       .rpc('obtener_estadisticas_precio', { producto_id: idProducto });
 
     if (error) {
@@ -88,10 +124,14 @@ export class FinanzasService {
   // ACTUALIZAR PRECIO
   // ==========================================
   static async actualizarPrecio(
+    pais: string,
     idHistorial: number, 
     data: UpdatedHistorialPrecioResponse
   ): Promise<HistorialPrecio> {
-    const { data: precioActualizado, error } = await supabase
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
+    const { data: precioActualizado, error } = await db
       .from('historial_precios')
       .update(data)
       .eq('id', idHistorial)
@@ -108,8 +148,11 @@ export class FinanzasService {
   // ==========================================
   // ELIMINAR PRECIO
   // ==========================================
-  static async eliminarPrecio(idHistorial: number): Promise<void> {
-    const { error } = await supabase
+  static async eliminarPrecio(pais: string, idHistorial: number): Promise<void> {
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
+    const { error } = await db
       .from('historial_precios')
       .delete()
       .eq('id', idHistorial);
@@ -122,7 +165,7 @@ export class FinanzasService {
   // ==========================================
   // OBTENER ESTADÍSTICAS FINANCIERAS DEL INVENTARIO
   // ==========================================
-  static async obtenerEstadisticasFinancieras(): Promise<{
+  static async obtenerEstadisticasFinancieras(pais: string): Promise<{
     valor_total_inventario: number;
     total_productos_con_precio: number;
     total_productos_sin_precio: number;
@@ -132,8 +175,11 @@ export class FinanzasService {
     productos_alto_valor: number; // Productos con valor > $10,000
   }> {
     try {
+      const paisNormalizado = normalizarPais(pais);
+      const db = getSupabaseClient(paisNormalizado);
+      
       // 1. Obtener stock general por producto
-      const { data: stockData, error: stockError } = await supabase
+      const { data: stockData, error: stockError } = await db
         .from('stock')
         .select(`
           id_producto,
@@ -170,7 +216,7 @@ export class FinanzasService {
         totalPiezas += stock;
 
         // Obtener el precio más reciente de este producto
-        const { data: precioData } = await supabase
+        const { data: precioData } = await db
           .from('historial_precios')
           .select('precio')
           .eq('id_producto', idProducto)
@@ -209,6 +255,210 @@ export class FinanzasService {
     } catch (error) {
       console.error('Error al calcular estadísticas financieras:', error);
       throw error;
+    }
+  }
+
+  // ==========================================
+  // VALIDAR IMPORTACIÓN DE PRECIOS (antes de insertar)
+  // ==========================================
+  static async validarImportacionPrecios(
+    pais: string,
+    datos: Array<{ sku: string; precio: number; observaciones?: string; fecha_registro?: string; accion?: string }>
+  ): Promise<{
+    valido: boolean;
+    total: number;
+    datos_procesados: Array<{
+      fila: number;
+      sku: string;
+      id_producto?: number;
+      precio: number;
+      observaciones?: string;
+      fecha_registro?: string;
+      accion: string;
+      estado: 'ok' | 'error';
+      mensaje?: string;
+    }>;
+    errores: Array<{ fila: number; sku: string; error: string }>;
+  }> {
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
+    const datosProcessados: any[] = [];
+    const errores: Array<{ fila: number; sku: string; error: string }> = [];
+
+    console.log(`🔍 [VALIDAR IMPORTACIÓN] Validando ${datos.length} registros para ${pais}...`);
+
+    for (let i = 0; i < datos.length; i++) {
+      const fila = i + 2;
+      const dato = datos[i];
+      let estado: 'ok' | 'error' = 'ok';
+      let mensaje = '';
+
+      try {
+        // 1. Validar SKU
+        if (!dato.sku || dato.sku.trim() === '') {
+          errores.push({ fila, sku: 'N/A', error: 'El SKU está vacío' });
+          datosProcessados.push({ fila, sku: dato.sku, estado: 'error', mensaje: 'SKU vacío' });
+          continue;
+        }
+
+        // 2. Validar precio
+        if (!dato.precio || isNaN(dato.precio) || dato.precio <= 0) {
+          errores.push({ fila, sku: dato.sku, error: 'El precio debe ser un número mayor a 0' });
+          datosProcessados.push({ fila, sku: dato.sku, precio: dato.precio, estado: 'error', mensaje: 'Precio inválido' });
+          continue;
+        }
+
+        // 3. Validar acción (si viene)
+        const accionesValidas = ['registro', 'actualizacion', 'correccion'];
+        const accion = dato.accion?.toLowerCase() || 'registro';
+        
+        if (!accionesValidas.includes(accion)) {
+          errores.push({ fila, sku: dato.sku, error: `Acción inválida. Debe ser: ${accionesValidas.join(', ')}` });
+          datosProcessados.push({ fila, sku: dato.sku, estado: 'error', mensaje: 'Acción no permitida' });
+          continue;
+        }
+
+        // 4. Buscar producto por SKU
+        const { data: producto, error: errorProducto } = await db
+          .from('productos')
+          .select('id_producto')
+          .eq('sku', dato.sku)
+          .single();
+
+        if (errorProducto || !producto) {
+          errores.push({ fila, sku: dato.sku, error: 'Producto no encontrado. Verifica que el SKU exista en la base de datos' });
+          datosProcessados.push({ fila, sku: dato.sku, estado: 'error', mensaje: 'Producto no existe' });
+          continue;
+        }
+
+        // 5. Validar fecha (si viene)
+        let fechaRegistro = dato.fecha_registro;
+        if (fechaRegistro) {
+          const fecha = new Date(fechaRegistro);
+          if (isNaN(fecha.getTime())) {
+            errores.push({ fila, sku: dato.sku, error: 'Fecha inválida. Formato esperado: YYYY-MM-DD HH:MM:SS' });
+            datosProcessados.push({ fila, sku: dato.sku, estado: 'error', mensaje: 'Fecha incorrecta' });
+            continue;
+          }
+        }
+
+        // Todo OK
+        datosProcessados.push({
+          fila,
+          sku: dato.sku,
+          id_producto: producto.id_producto,
+          precio: dato.precio,
+          observaciones: dato.observaciones,
+          fecha_registro: fechaRegistro,
+          accion,
+          estado: 'ok',
+          mensaje: '✓ Listo para importar'
+        });
+
+      } catch (error) {
+        errores.push({
+          fila,
+          sku: dato.sku || 'N/A',
+          error: 'Error inesperado al validar'
+        });
+        datosProcessados.push({ fila, sku: dato.sku, estado: 'error', mensaje: 'Error de sistema' });
+      }
+    }
+
+    const valido = errores.length === 0;
+
+    console.log(`${valido ? '✅' : '⚠️'} [VALIDAR] ${datosProcessados.filter(d => d.estado === 'ok').length} OK, ${errores.length} errores`);
+
+    return {
+      valido,
+      total: datos.length,
+      datos_procesados: datosProcessados,
+      errores
+    };
+  }
+
+  // ==========================================
+  // IMPORTACIÓN MASIVA DE PRECIOS (TRANSACCIONAL)
+  // ==========================================
+  static async importarPreciosMasivo(
+    pais: string,
+    datos: Array<{ sku: string; precio: number; observaciones?: string; fecha_registro?: string; accion?: string }>,
+    idUsuario: string
+  ): Promise<{
+    exitosos: number;
+    total: number;
+    errores: Array<{ fila: number; sku: string; error: string }>;
+  }> {
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+
+    console.log(`📊 [IMPORTAR PRECIOS] Iniciando importación TRANSACCIONAL de ${datos.length} registros para ${pais}...`);
+
+    // ==========================================
+    // FASE 1: VALIDAR TODO PRIMERO (All-or-Nothing)
+    // ==========================================
+    const validacion = await this.validarImportacionPrecios(pais, datos);
+
+    if (!validacion.valido) {
+      console.log(`❌ [IMPORTAR] Validación falló. ${validacion.errores.length} errores encontrados. NO SE INSERTÓ NADA.`);
+      return {
+        exitosos: 0,
+        total: validacion.total,
+        errores: validacion.errores
+      };
+    }
+
+    // ==========================================
+    // FASE 2: PREPARAR DATOS PARA INSERCIÓN EN BATCH
+    // ==========================================
+    const registrosParaInsertar = validacion.datos_procesados
+      .filter(d => d.estado === 'ok')
+      .map(dato => ({
+        id_producto: dato.id_producto!,
+        precio: dato.precio,
+        observaciones: dato.observaciones || null,
+        fecha_registro: dato.fecha_registro || new Date().toISOString(),
+        id_usuario: idUsuario,
+        accion: dato.accion
+      }));
+
+    console.log(`📤 [IMPORTAR] Insertando ${registrosParaInsertar.length} registros en batch...`);
+
+    // ==========================================
+    // FASE 3: INSERCIÓN EN BATCH (TRANSACCIONAL)
+    // ==========================================
+    try {
+      const { data, error } = await db
+        .from('historial_precios')
+        .insert(registrosParaInsertar);
+
+      if (error) {
+        // Si falla UNO, falla TODO
+        console.error(`❌ [IMPORTAR] Error en batch insert:`, error);
+        throw new Error(`Error en la importación: ${error.message}. NO SE INSERTÓ NINGÚN REGISTRO.`);
+      }
+
+      console.log(`✅ [IMPORTAR] ${registrosParaInsertar.length} registros insertados exitosamente`);
+
+      return {
+        exitosos: registrosParaInsertar.length,
+        total: datos.length,
+        errores: []
+      };
+
+    } catch (error) {
+      console.error(`❌ [IMPORTAR] Error fatal:`, error);
+      
+      return {
+        exitosos: 0,
+        total: datos.length,
+        errores: [{
+          fila: 0,
+          sku: 'SISTEMA',
+          error: error instanceof Error ? error.message : 'Error al insertar en la base de datos'
+        }]
+      };
     }
   }
 }

@@ -419,6 +419,142 @@
 }
 
 /* ==========================================
+   MODAL DE BIENVENIDA (Contraseña generada)
+   ========================================== */
+
+.modal-welcome {
+  max-width: 700px !important;
+}
+
+.welcome-message {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.welcome-banner {
+  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  color: white;
+  padding: 20px;
+  border-radius: 12px;
+  text-align: center;
+  font-size: 18px;
+  font-weight: 600;
+  box-shadow: 0 4px 12px rgba(16, 185, 129, 0.3);
+}
+
+.welcome-info-section {
+  background: var(--color-bg-secondary);
+  padding: 24px;
+  border-radius: 12px;
+  border: 1px solid var(--color-border);
+}
+
+.welcome-info-section h4 {
+  margin: 0 0 16px 0;
+  color: var(--color-text-primary);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.info-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 16px;
+}
+
+.info-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.info-label {
+  font-size: 13px;
+  color: var(--color-text-secondary);
+  font-weight: 500;
+}
+
+.info-value {
+  font-size: 15px;
+  color: var(--color-text-primary);
+  font-weight: 600;
+}
+
+.password-item {
+  grid-column: 1 / -1;
+  background: #fef3c7;
+  border: 2px solid #fbbf24;
+  padding: 16px;
+  border-radius: 8px;
+}
+
+.password-value {
+  font-family: 'Courier New', monospace;
+  font-size: 20px;
+  color: #92400e;
+  letter-spacing: 2px;
+  user-select: all;
+}
+
+.welcome-description-section {
+  background: var(--color-bg-secondary);
+  padding: 20px;
+  border-radius: 12px;
+  border: 1px solid var(--color-border);
+}
+
+.welcome-description-section h4 {
+  margin: 0 0 12px 0;
+  color: var(--color-text-primary);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.role-description {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.welcome-warning {
+  background: #fef3c7;
+  border: 2px solid #fbbf24;
+  padding: 16px;
+  border-radius: 8px;
+  color: #92400e;
+}
+
+.welcome-warning strong {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 15px;
+}
+
+.welcome-warning ul {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.welcome-warning li {
+  margin: 4px 0;
+  font-size: 14px;
+}
+
+.welcome-actions {
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+  padding-top: 8px;
+}
+
+.welcome-actions .action-btn {
+  flex: 1;
+  max-width: 250px;
+}
+
+/* ==========================================
    RESPONSIVE DESIGN
    ========================================== */
 

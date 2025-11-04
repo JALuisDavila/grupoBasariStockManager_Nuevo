@@ -1,10 +1,13 @@
 import { useState } from 'react';
 import { useAuth } from '../hooks/useAuth';
+import { useCountry } from '../hooks/useCountry';
 import { Button } from '../components/Button';
+import axios from 'axios';
 import '../styles/Reports.css';
 
 export function Reports() {
   const { authenticatedUser } = useAuth();
+  const { paisSeleccionado, puedeEscribir } = useCountry();
   const [isGenerating, setIsGenerating] = useState(false);
   const [lastGenerated, setLastGenerated] = useState<string | null>(null);
 
@@ -13,33 +16,31 @@ export function Reports() {
       setIsGenerating(true);
       setLastGenerated(null);
 
-      console.log(`📊 Generando reporte de ${reportType}...`);
+      console.log(`📊 Generando reporte de ${reportType} para ${paisSeleccionado}...`);
 
       const baseUrl = import.meta.env.VITE_API_URL || 'http://localhost:5000';
       const apiUrl = baseUrl.endsWith('/api') ? baseUrl : `${baseUrl}/api`;
       
-      const response = await fetch(`${apiUrl}/reports/${reportType}`, {
-        method: 'GET',
+      // Usar axios con headers correctos
+      const response = await axios.get(`${apiUrl}/reports/${reportType}`, {
         headers: {
-          'x-user-email': authenticatedUser?.email || ''
-        }
+          'X-User-Pais': paisSeleccionado,
+          'X-User-Id': authenticatedUser?.id || ''
+        },
+        responseType: 'blob' // Importante para descargar archivos
       });
 
-      if (!response.ok) {
-        throw new Error('Error al generar reporte');
-      }
-
       // Obtener el blob del archivo Excel
-      const blob = await response.blob();
+      const blob = response.data;
       
       // Crear link temporal para descargar
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
       
-      // Nombre del archivo
-      const contentDisposition = response.headers.get('Content-Disposition');
-      let fileName = `${reportType}-report-${new Date().toISOString().split('T')[0]}.xlsx`;
+      // Nombre del archivo con país
+      const contentDisposition = response.headers['content-disposition'];
+      let fileName = `${reportType}-${paisSeleccionado}-${new Date().toISOString().split('T')[0]}.xlsx`;
       
       if (contentDisposition) {
         const fileNameMatch = contentDisposition.match(/filename="?(.+)"?/);
@@ -53,7 +54,7 @@ export function Reports() {
       window.URL.revokeObjectURL(url);
 
       setLastGenerated(new Date().toLocaleString('es-MX'));
-      console.log('✅ Reporte descargado exitosamente');
+      console.log(`✅ Reporte de ${paisSeleccionado} descargado exitosamente`);
 
     } catch (error) {
       console.error('❌ Error al generar reporte:', error);
@@ -68,7 +69,8 @@ export function Reports() {
       <div className="reports-header">
         <h1 className="reports-title">📊 Reportes y Exportaciones</h1>
         <p className="reports-subtitle">
-          Genera reportes detallados en Excel para análisis y auditoría
+          Genera reportes detallados en Excel para análisis y auditoría de <strong>{paisSeleccionado.toUpperCase()}</strong>
+          {!puedeEscribir && <span className="readonly-badge"> (Solo lectura)</span>}
         </p>
       </div>
 

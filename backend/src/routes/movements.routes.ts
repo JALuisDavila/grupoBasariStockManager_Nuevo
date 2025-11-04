@@ -11,6 +11,8 @@ import {
   deleteMovimientoController,
   getEstadisticasMovimientosController
 } from '../controllers/movements.controller.js';
+import { validateWritePermission } from '../middlewares/permissions.middleware.js';
+import { verifyAuth } from '../middlewares/auth.middleware.js';
 
 const router = Router();
 
@@ -28,16 +30,16 @@ router.get('/stats', getEstadisticasMovimientosController);
 router.get('/:id', getMovimientoByIdController);
 
 // POST /api/movements - Crear un solo movimiento
-router.post('/', createMovimientoController);
+router.post('/', verifyAuth, validateWritePermission, createMovimientoController);
 
 // POST /api/movements/batch - Crear múltiples movimientos (lote)
-router.post('/batch', createMovimientosLoteController);
+router.post('/batch', verifyAuth, validateWritePermission, createMovimientosLoteController);
 
 // PATCH /api/movements/:id - Actualizar movimiento (Aprobar/Rechazar)
-router.patch('/:id', updateMovimientoController);
+router.patch('/:id', verifyAuth, validateWritePermission, updateMovimientoController);
 
 // DELETE /api/movements/:id - Eliminar movimiento (solo pendientes)
-router.delete('/:id', deleteMovimientoController);
+router.delete('/:id', verifyAuth, validateWritePermission, deleteMovimientoController);
 
 export default router;
 

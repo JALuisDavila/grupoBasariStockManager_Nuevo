@@ -236,9 +236,10 @@ export type ApiResponse<T = any> = ApiSuccessResponse<T> | ApiErrorResponse;
 
 // Body del request para registrarse
 export interface RegisterRequestBody {
-  clerkUserId: string;      // ID del usuario de Clerk
+  clerkUserId: string;      // ID aleatorio (UUID) - no se usa realmente
+  nombreCompleto: string;   // Nombre completo del usuario
   email: string;            // Email del usuario
-  provider: AuthProvider;   // 'google' o 'microsoft'
+  provider: AuthProvider;   // 'google' o 'microsoft' (se determina del dominio)
 }
 
 // Body del request para verificar estado

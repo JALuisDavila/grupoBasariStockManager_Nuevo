@@ -1,19 +1,26 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
+import { useCountry } from '../hooks/useCountry';
 import { useOnlineUsers } from '../hooks/useOnlineUsers';
 import { isAdminGlobal, isAdminRegional } from '../utils/permissions';
 import { ThemeToggle } from './ThemeToggle';
 import './Navbar.css';
+
+// Importar imágenes correctamente
+import basariLogo from '../assets/BASARI_LOGO.png';
+import grupoBasariLogo from '../assets/grupo_basari_logo.jpeg';
 
 interface NavbarProps {
   isSidebarOpen: boolean;
   onToggleSidebar: () => void;
 }
 
-export function Navbar({ isSidebarOpen, onToggleSidebar }: NavbarProps) {
+export function Navbar(props: NavbarProps) {
+  const { onToggleSidebar } = props;
   const navigate = useNavigate();
   const { authenticatedUser, logout } = useAuth();
+  const { paisSeleccionado, paisUsuario, cambiarPais, puedeEscribir } = useCountry();
   const { onlineUsers } = useOnlineUsers();
   const [showProfileDropdown, setShowProfileDropdown] = useState(false);
   const [showOnlineUsersPanel, setShowOnlineUsersPanel] = useState(false);
@@ -79,7 +86,7 @@ export function Navbar({ isSidebarOpen, onToggleSidebar }: NavbarProps) {
         {/* Logo */}
         <div className="navbar-logo">
           <img 
-            src="/src/assets/Basari-Logo-Oscuro.jpg" 
+            src={basariLogo} 
             alt="Grupo Basari Logo" 
             className="navbar-logo-img"
           />
@@ -105,6 +112,42 @@ export function Navbar({ isSidebarOpen, onToggleSidebar }: NavbarProps) {
         {/* Toggle de Tema */}
         <ThemeToggle />
 
+        {/* Flags - Cambio de BD */}
+        <div className="navbar-flags">
+          <button
+            className={`flag-btn ${paisSeleccionado === 'colombia' ? 'flag-active' : ''}`}
+            title={paisUsuario === 'colombia' ? 'Colombia (Tu país)' : 'Colombia (Solo lectura)'}
+            aria-label="Cambiar a Colombia"
+            onClick={() => cambiarPais('colombia')}
+          >
+            <span className="flag-emoji" role="img" aria-label="Colombia">🇨🇴</span>
+            {paisSeleccionado === 'colombia' && <span className="flag-indicator">●</span>}
+          </button>
+          <button
+            className={`flag-btn ${paisSeleccionado === 'mexico' ? 'flag-active' : ''}`}
+            title={paisUsuario === 'mexico' ? 'México (Tu país)' : 'México (Solo lectura)'}
+            aria-label="Cambiar a México"
+            onClick={() => cambiarPais('mexico')}
+          >
+            <span className="flag-emoji" role="img" aria-label="México">🇲🇽</span>
+            {paisSeleccionado === 'mexico' && <span className="flag-indicator">●</span>}
+          </button>
+        </div>
+
+        {/* Indicador de modo solo lectura o admin global */}
+        {authenticatedUser?.rol === 'admin_global' && paisSeleccionado !== paisUsuario && (
+          <div className="navbar-readonly-badge" title="Admin Global: Acceso total en ambas BDs" style={{ background: 'rgba(16, 185, 129, 0.2)', borderColor: 'rgba(16, 185, 129, 0.4)', color: '#10b981' }}>
+            <span>👑</span>
+            <span>Admin Global</span>
+          </div>
+        )}
+        {!puedeEscribir && authenticatedUser?.rol !== 'admin_global' && (
+          <div className="navbar-readonly-badge" title="Estás consultando otra BD. Solo puedes leer datos.">
+            <span>🔒</span>
+            <span>Solo lectura</span>
+          </div>
+        )}
+
         {/* Usuarios Online (Solo para admins) - Sin incluirte a ti */}
         {isAdmin && otherUsers.length > 0 && (
           <div className="navbar-online-users" ref={onlineUsersRef}>
@@ -116,7 +159,7 @@ export function Navbar({ isSidebarOpen, onToggleSidebar }: NavbarProps) {
                     title={`${user.nombre_completo}\n${user.email}\nEstado: ${user.estado_sesion}`}
                   >
                     <img 
-                      src={user.avatar_url || "/src/assets/grupo_basari_logo.jpeg"} 
+                      src={user.avatar_url || grupoBasariLogo} 
                       alt={user.nombre_completo}
                     />
                     <div className={`online-indicator indicator-${user.estado_sesion}`}></div>
@@ -149,7 +192,7 @@ export function Navbar({ isSidebarOpen, onToggleSidebar }: NavbarProps) {
                   {otherUsers.map((user) => (
                     <div key={user.id} className="panel-user-item">
                       <img 
-                        src={user.avatar_url || "/src/assets/grupo_basari_logo.jpeg"} 
+                        src={user.avatar_url || grupoBasariLogo} 
                         alt={user.nombre_completo}
                         className="panel-user-avatar"
                       />
@@ -178,12 +221,12 @@ export function Navbar({ isSidebarOpen, onToggleSidebar }: NavbarProps) {
           >
             <div className="navbar-profile-avatar">
               <img 
-                src={authenticatedUser?.avatar_url && authenticatedUser.avatar_url !== 'null' ? authenticatedUser.avatar_url : "/src/assets/grupo_basari_logo.jpeg"} 
+                src={authenticatedUser?.avatar_url && authenticatedUser.avatar_url !== 'null' ? authenticatedUser.avatar_url : grupoBasariLogo} 
                 alt="Perfil de usuario" 
                 className="navbar-profile-img"
                 key={`${authenticatedUser?.id}-${avatarKey}`}
                 onError={(e) => {
-                  (e.target as HTMLImageElement).src = "/src/assets/grupo_basari_logo.jpeg";
+                  (e.target as HTMLImageElement).src = grupoBasariLogo;
                 }}
               />
             </div>

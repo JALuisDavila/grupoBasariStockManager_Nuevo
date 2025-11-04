@@ -1,25 +1,25 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Button } from '../components/Button';
 import { Input } from '../components/Input';
 import {
   getStockGeneral,
+  getResumenUbicaciones,
   getStockPorUbicacion,
-  getStockPorCaja,
-  getStockSuelto
+  getStockIndividualPorUbicacion,
+  type ResumenUbicacion,
+  type InventoryItem,
+  type StockIndividual,
+  type StockByLocation
 } from '../api/inventory.api';
-import { apiClient } from '../api/client';
-import type {
-  InventoryItem,
-  StockByLocation,
-  StockByBox,
-  StockLoose
-} from '../api/inventory.api';
+import { useCountry } from '../hooks/useCountry';
 import '../styles/Inventory.css';
 import '../styles/DashboardHome.css';
 
-type ViewType = 'general' | 'location' | 'box' | 'loose';
+type ViewType = 'general' | 'location' | 'individual';
 
 export function Inventory() {
+  const { paisSeleccionado, puedeEscribir } = useCountry();
+
   // Estados principales
   const [activeView, setActiveView] = useState<ViewType>('general');
   const [loading, setLoading] = useState(false);
@@ -27,39 +27,45 @@ export function Inventory() {
   const [success, setSuccess] = useState<string | null>(null);
   
   // Datos para cada vista
-  const [inventoryGeneral, setInventoryGeneral] = useState<InventoryItem[]>([]);
+  const [stockGeneral, setStockGeneral] = useState<InventoryItem[]>([]);
+  const [resumenUbicaciones, setResumenUbicaciones] = useState<ResumenUbicacion[]>([]);
   const [stockByLocation, setStockByLocation] = useState<StockByLocation[]>([]);
-  const [stockByBox, setStockByBox] = useState<StockByBox[]>([]);
-  const [stockLoose, setStockLoose] = useState<StockLoose[]>([]);
+  const [stockIndividual, setStockIndividual] = useState<StockIndividual[]>([]);
   
   // Datos filtrados
-  const [filteredData, setFilteredData] = useState<any[]>([]);
+  const [filteredData, setFilteredData] = useState<(ResumenUbicacion | StockByLocation | StockIndividual)[]>([]);
   
   // Estados de filtros
   const [searchTerm, setSearchTerm] = useState('');
-  const [locationFilter, setLocationFilter] = useState('all');
-  const [boxFilter, setBoxFilter] = useState('all');
+  const [marcaFilter, setMarcaFilter] = useState('all');
+  const [modeloFilter, setModeloFilter] = useState('');
   const [typeFilter, setTypeFilter] = useState('all');
+  const [stockLevelFilter, setStockLevelFilter] = useState('all'); // all, high, medium, low, empty
   
-  // Ubicaciones reales
-  const [ubicaciones, setUbicaciones] = useState<Array<{id_ubicacion: number, nombre: string}>>([]);
+  // Ubicación seleccionada para vista "Por Ubicación" e "Individual"
+  const [selectedUbicacionId, setSelectedUbicacionId] = useState<number | null>(null);
 
-  // Cargar datos según la vista activa
-  useEffect(() => {
-    loadInventoryData();
-  }, [activeView]);
-
-  const loadInventoryData = async () => {
+  const loadInventoryData = useCallback(async () => {
     setLoading(true);
     setError(null);
     
     try {
       if (activeView === 'general') {
-        const response = await getStockGeneral();
-        if (response.success) {
-          setInventoryGeneral(response.data);
-          setFilteredData(response.data);
-        } else {
+        // Cargar ambos: stock general de productos Y resumen de ubicaciones
+        const [responseGeneral, responseResumen] = await Promise.all([
+          getStockGeneral(),
+          getResumenUbicaciones()
+        ]);
+        
+        if (responseGeneral.success) {
+          setStockGeneral(responseGeneral.data);
+        }
+        
+        if (responseResumen.success) {
+          setResumenUbicaciones(responseResumen.data);
+        }
+        
+        if (!responseGeneral.success || !responseResumen.success) {
           setError('Error al cargar el inventario general');
         }
       } else if (activeView === 'location') {
@@ -70,21 +76,13 @@ export function Inventory() {
         } else {
           setError('Error al cargar stock por ubicación');
         }
-      } else if (activeView === 'box') {
-        const response = await getStockPorCaja();
+      } else if (activeView === 'individual') {
+        const response = await getStockIndividualPorUbicacion(selectedUbicacionId || undefined);
         if (response.success) {
-          setStockByBox(response.data);
+          setStockIndividual(response.data);
           setFilteredData(response.data);
         } else {
-          setError('Error al cargar stock por caja');
-        }
-      } else if (activeView === 'loose') {
-        const response = await getStockSuelto();
-        if (response.success) {
-          setStockLoose(response.data);
-          setFilteredData(response.data);
-        } else {
-          setError('Error al cargar stock suelto');
+          setError('Error al cargar stock individual');
         }
       }
     } catch (error) {
@@ -93,7 +91,12 @@ export function Inventory() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [activeView, selectedUbicacionId]);
+
+  // Cargar datos según la vista activa
+  useEffect(() => {
+    loadInventoryData();
+  }, [loadInventoryData]);
 
   // Función para obtener la clase de stock según el nivel
   const getStockClass = (stock: number): string => {
@@ -108,91 +111,110 @@ export function Inventory() {
     }
   };
 
-  // Cargar ubicaciones reales
-  const loadUbicaciones = async () => {
-    try {
-      const response: any = await apiClient.get('/inventory/locations');
-      if (response && response.data) {
-        const ubicacionesActivas = response.data.filter((u: any) => u.activa);
-        setUbicaciones(ubicacionesActivas.map((u: any) => ({
-          id_ubicacion: u.id_ubicacion,
-          nombre: u.nombre
-        })));
-      }
-    } catch (error) {
-      console.error('Error al cargar ubicaciones:', error);
-    }
-  };
 
-  // Cargar ubicaciones al inicio
-  useEffect(() => {
-    loadUbicaciones();
-  }, []);
-
-  // Aplicar filtros según la vista activa
-  useEffect(() => {
-    applyFilters();
-  }, [searchTerm, locationFilter, boxFilter, typeFilter, activeView, inventoryGeneral, stockByLocation, stockByBox, stockLoose]);
-
-  const applyFilters = () => {
-    let filtered: any[] = [];
+  const applyFilters = useCallback(() => {
+    let filtered: (ResumenUbicacion | StockByLocation | StockIndividual)[] = [];
     
     // Obtener datos según la vista activa
     if (activeView === 'general') {
-      filtered = [...inventoryGeneral];
+      filtered = [...resumenUbicaciones]; // Mostrar resumen de ubicaciones
     } else if (activeView === 'location') {
       filtered = [...stockByLocation];
-    } else if (activeView === 'box') {
-      filtered = [...stockByBox];
-    } else if (activeView === 'loose') {
-      filtered = [...stockLoose];
+      
+      // Filtro por ubicación seleccionada
+      if (selectedUbicacionId !== null) {
+        filtered = (filtered as StockByLocation[]).filter(item => item.id_ubicacion === selectedUbicacionId);
+      }
+    } else if (activeView === 'individual') {
+      filtered = [...stockIndividual];
     }
 
-    // Filtro de búsqueda (aplica a todas las vistas)
-    if (searchTerm) {
-      filtered = filtered.filter((item: any) =>
-        item.sku?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        item.descripcion?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        item.codigo_caja?.toLowerCase().includes(searchTerm.toLowerCase())
+    // Filtro de búsqueda (aplica a todas las vistas excepto general)
+    if (searchTerm && activeView !== 'general') {
+      filtered = filtered.filter(item => {
+        const hasSearchableFields = 'sku' in item || 'descripcion' in item;
+        if (!hasSearchableFields) return false;
+        
+        const sku = 'sku' in item ? item.sku : '';
+        const ean = 'ean' in item ? item.ean : '';
+        const descripcion = 'descripcion' in item ? item.descripcion : '';
+        
+        return (
+          sku?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+          ean?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+          descripcion?.toLowerCase().includes(searchTerm.toLowerCase())
+        );
+      });
+    }
+
+    // Filtro por marca (solo para vista individual)
+    if (marcaFilter !== 'all' && activeView === 'individual') {
+      filtered = (filtered as StockIndividual[]).filter(item => 
+        item.marca?.toLowerCase() === marcaFilter.toLowerCase()
       );
     }
 
-    // Filtro por ubicación (para vistas que tienen ubicación)
-    if (locationFilter !== 'all' && activeView !== 'general') {
-      filtered = filtered.filter((item: any) => 
-        item.ubicacion?.toLowerCase() === locationFilter.toLowerCase()
-      );
-    }
-
-    // Filtro por caja (solo para vista de cajas)
-    if (boxFilter !== 'all' && activeView === 'box') {
-      filtered = filtered.filter((item: any) => 
-        item.codigo_caja?.toLowerCase().includes(boxFilter.toLowerCase())
+    // Filtro por modelo (solo para vista individual)
+    if (modeloFilter && activeView === 'individual') {
+      filtered = (filtered as StockIndividual[]).filter(item => 
+        item.modelo?.toLowerCase().includes(modeloFilter.toLowerCase())
       );
     }
 
     // Filtro por tipo de stock
-    if (typeFilter !== 'all') {
-      filtered = filtered.filter((item: any) => item.tipo === typeFilter);
+    if (typeFilter !== 'all' && activeView !== 'general') {
+      filtered = filtered.filter(item => {
+        const tipo = 'tipo' in item ? item.tipo : '';
+        return tipo === typeFilter;
+      });
+    }
+
+    // Filtro por nivel de stock (solo para vista individual)
+    if (stockLevelFilter !== 'all' && activeView === 'individual') {
+      filtered = (filtered as StockIndividual[]).filter(item => {
+        const cantidad = item.cantidad;
+        if (stockLevelFilter === 'high') return cantidad > 45;
+        if (stockLevelFilter === 'medium') return cantidad >= 5 && cantidad <= 45;
+        if (stockLevelFilter === 'low') return cantidad >= 1 && cantidad <= 4;
+        if (stockLevelFilter === 'empty') return cantidad === 0;
+        return true;
+      });
     }
 
     setFilteredData(filtered);
-  };
+  }, [searchTerm, marcaFilter, modeloFilter, typeFilter, stockLevelFilter, selectedUbicacionId, activeView, resumenUbicaciones, stockByLocation, stockIndividual]);
 
-  // El inventario es solo de visualización - no se hacen ajustes aquí
+  // Aplicar filtros cuando cambien las dependencias
+  useEffect(() => {
+    applyFilters();
+  }, [applyFilters]);
+
+  // Limpiar filtros
+  const clearFilters = () => {
+    setSearchTerm('');
+    setMarcaFilter('all');
+    setModeloFilter('');
+    setTypeFilter('all');
+    setStockLevelFilter('all');
+    setSelectedUbicacionId(null);
+  };
 
   // Calcular estadísticas según la vista activa
   const calculateStats = () => {
     if (activeView === 'general') {
+      const totalPiezas = resumenUbicaciones.reduce((sum, item) => sum + item.total_piezas, 0);
+      const totalCajas = resumenUbicaciones.reduce((sum, item) => sum + item.total_cajas, 0);
+      const totalSueltos = resumenUbicaciones.reduce((sum, item) => sum + item.piezas_sueltas, 0);
+      
       return {
-        label1: 'Total Productos',
-        value1: inventoryGeneral.length,
-        label2: 'Total Stock',
-        value2: inventoryGeneral.reduce((sum, item) => sum + item.stock_total, 0),
-        label3: 'Ubicaciones',
-        value3: inventoryGeneral.reduce((sum, item) => sum + (item.ubicaciones || 0), 0),
-        label4: 'Cajas Usadas',
-        value4: inventoryGeneral.reduce((sum, item) => sum + (item.cajas_usadas || 0), 0)
+        label1: 'Total Ubicaciones',
+        value1: resumenUbicaciones.length,
+        label2: 'Total Piezas',
+        value2: totalPiezas,
+        label3: 'Total Cajas',
+        value3: totalCajas,
+        label4: 'Piezas Sueltas',
+        value4: totalSueltos
       };
     } else if (activeView === 'location') {
       return {
@@ -205,68 +227,150 @@ export function Inventory() {
         label4: 'Cajas',
         value4: stockByLocation.reduce((sum, item) => sum + item.num_cajas, 0)
       };
-    } else if (activeView === 'box') {
-      return {
-        label1: 'Total Cajas',
-        value1: stockByBox.length,
-        label2: 'Total Stock',
-        value2: stockByBox.reduce((sum, item) => sum + item.cantidad, 0),
-        label3: 'Activas',
-        value3: stockByBox.filter(item => item.estatus === 'activa').length,
-        label4: 'Cerradas',
-        value4: stockByBox.filter(item => item.estatus === 'cerrada').length
-      };
     } else {
+      // Vista individual
+      const enCajas = stockIndividual.filter(item => item.codigo_caja !== null);
+      const sueltos = stockIndividual.filter(item => item.codigo_caja === null);
+      
       return {
-        label1: 'Total Items',
-        value1: stockLoose.length,
-        label2: 'Total Stock',
-        value2: stockLoose.reduce((sum, item) => sum + item.cantidad, 0),
-        label3: 'Ubicaciones',
-        value3: new Set(stockLoose.map(item => item.ubicacion)).size,
-        label4: 'Productos',
-        value4: new Set(stockLoose.map(item => item.id_producto)).size
+        label1: 'Total Registros',
+        value1: stockIndividual.length,
+        label2: 'Total Piezas',
+        value2: stockIndividual.reduce((sum, item) => sum + item.cantidad, 0),
+        label3: 'En Cajas',
+        value3: enCajas.reduce((sum, item) => sum + item.cantidad, 0),
+        label4: 'Sueltos',
+        value4: sueltos.reduce((sum, item) => sum + item.cantidad, 0)
       };
     }
   };
 
   const stats = calculateStats();
 
+  // Renderizar tabla de resumen de ubicaciones (Vista General)
+  const renderResumenUbicaciones = () => {
+    return (
+      <div className="ubicaciones-grid">
+        {(filteredData as ResumenUbicacion[]).map((ubicacion) => (
+          <div 
+            key={ubicacion.id_ubicacion} 
+            className="ubicacion-card"
+            onClick={() => {
+              setSelectedUbicacionId(ubicacion.id_ubicacion);
+              setActiveView('location');
+            }}
+          >
+            <div className="ubicacion-card-header">
+              <h3 className="ubicacion-nombre">
+                📍 {ubicacion.nombre}
+              </h3>
+              <span className={`ubicacion-tipo tipo-${ubicacion.tipo}`}>
+                {ubicacion.tipo}
+              </span>
+            </div>
+            
+            <div className="ubicacion-stats">
+              <div className="ubicacion-stat">
+                <span className="stat-label">Total Piezas</span>
+                <span className="stat-value">{(ubicacion.total_piezas || 0).toLocaleString()}</span>
+              </div>
+              
+              <div className="ubicacion-breakdown">
+                <div className="breakdown-item">
+                  <span className="breakdown-icon">📦</span>
+                  <div>
+                    <div className="breakdown-label">En Cajas</div>
+                    <div className="breakdown-value">
+                      {ubicacion.total_cajas || 0} cajas ({(ubicacion.piezas_en_cajas || 0).toLocaleString()} pzs)
+                    </div>
+                  </div>
+                </div>
+                
+                <div className="breakdown-item">
+                  <span className="breakdown-icon">🔹</span>
+                  <div>
+                    <div className="breakdown-label">Sueltos</div>
+                    <div className="breakdown-value">
+                      {(ubicacion.piezas_sueltas || 0).toLocaleString()} pzs
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            
+            <div className="ubicacion-footer">
+              <span className="ubicacion-productos">
+                {ubicacion.total_productos || 0} registros
+              </span>
+              <span className="ubicacion-action">
+                Ver detalles →
+              </span>
+            </div>
+          </div>
+        ))}
+      </div>
+    );
+  };
+
+  // Renderizar tabla de stock general por producto
+  const renderTablaStockGeneral = () => {
+    return (
+      <div className="stock-general-section">
+        <div className="section-header">
+          <h2 className="section-title">📊 Stock General por Producto</h2>
+          <span className="section-count">{stockGeneral.length} productos</span>
+        </div>
+        <div className="inventory-table">
+          <table>
+            <thead>
+              <tr>
+                <th>SKU</th>
+                <th>EAN</th>
+                <th>Descripción</th>
+                <th>Modelo</th>
+                <th>Marca</th>
+                <th>Stock Total</th>
+                <th>Ubicaciones</th>
+                <th>Total Cajas</th>
+                <th>Total Sueltos</th>
+              </tr>
+            </thead>
+            <tbody>
+              {stockGeneral.map((item, index) => {
+                const producto = item as InventoryItem & { ean?: string; modelo?: string; total_cajas?: number; total_sueltos?: number };
+                return (
+                  <tr key={`product-${producto.id_producto}-${index}`}>
+                    <td className="sku-cell">{producto.sku}</td>
+                    <td className="sku-cell">{producto.ean || '-'}</td>
+                    <td className="product-cell">{producto.descripcion}</td>
+                    <td>{producto.modelo || '-'}</td>
+                    <td>{producto.marca || '-'}</td>
+                    <td className="stock-cell">
+                      <span className={`stock-value ${getStockClass(producto.stock_total)}`}>
+                        {producto.stock_total || 0}
+                      </span>
+                    </td>
+                    <td className="text-center">{producto.ubicaciones || 0}</td>
+                    <td className="text-center">{producto.total_cajas || 0}</td>
+                    <td className="text-center">{producto.total_sueltos || 0}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
+  };
+
   // Renderizar tabla según vista activa
   const renderTable = () => {
     if (activeView === 'general') {
       return (
-        <table>
-          <thead>
-            <tr>
-              <th>SKU</th>
-              <th>Producto</th>
-              <th>Stock Total</th>
-              <th>Ubicaciones</th>
-              <th>Cajas</th>
-              <th>Último Mov.</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filteredData.map((item: InventoryItem, index: number) => (
-              <tr key={`product-${item.id_producto}-${item.sku}-${index}`}>
-                <td className="sku-cell">{item.sku}</td>
-                <td className="product-cell">
-                  <div className="product-info">
-                    <strong>{item.descripcion}</strong>
-                    {item.marca && <span className="product-brand">{item.marca}</span>}
-                  </div>
-                </td>
-                <td className="stock-cell">
-                  <span className={`stock-value ${getStockClass(item.stock_total)}`}>{item.stock_total}</span>
-                </td>
-                <td className="text-center">{item.ubicaciones || 0}</td>
-                <td className="text-center">{item.cajas_usadas || 0}</td>
-                <td className="date-cell">{item.ultimo_movimiento || '-'}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <>
+          {renderResumenUbicaciones()}
+          {renderTablaStockGeneral()}
+        </>
       );
     } else if (activeView === 'location') {
       return (
@@ -282,7 +386,7 @@ export function Inventory() {
             </tr>
           </thead>
           <tbody>
-            {filteredData.map((item: StockByLocation, index: number) => (
+            {(filteredData as StockByLocation[]).map((item, index) => (
               <tr key={`location-${item.id_producto}-${item.id_ubicacion}-${item.tipo}-${index}`}>
                 <td>
                   <span className="location-badge">{item.ubicacion}</span>
@@ -301,70 +405,54 @@ export function Inventory() {
           </tbody>
         </table>
       );
-    } else if (activeView === 'box') {
+    } else {
+      // Vista individual por ubicación
       return (
         <table>
           <thead>
             <tr>
-              <th>Código Caja</th>
-              <th>Ubicación</th>
               <th>SKU</th>
-              <th>Producto</th>
-              <th>Cantidad</th>
+              <th>EAN</th>
+              <th>Descripción</th>
+              <th>Modelo</th>
+              <th>Marca</th>
+              <th>Num. Caja</th>
               <th>Estado</th>
               <th>Tipo</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filteredData.map((item: StockByBox, index: number) => (
-              <tr key={`${item.id_caja}-${item.id_producto}-${item.tipo}-${index}`}>
-                <td className="sku-cell">{item.codigo_caja}</td>
-                <td>
-                  <span className="location-badge">{item.ubicacion}</span>
-                </td>
-                <td className="sku-cell">{item.sku}</td>
-                <td className="product-cell">{item.descripcion}</td>
-                <td className="stock-cell">
-                  <span className={`stock-value ${getStockClass(item.cantidad)}`}>{item.cantidad}</span>
-                </td>
-                <td>
-                  <span className={`status-badge status-${item.estatus}`}>
-                    {item.estatus}
-                  </span>
-                </td>
-                <td>
-                  <span className={`type-badge type-${item.tipo}`}>{item.tipo}</span>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      );
-    } else {
-      return (
-        <table>
-          <thead>
-            <tr>
-              <th>Ubicación</th>
-              <th>SKU</th>
-              <th>Producto</th>
               <th>Cantidad</th>
-              <th>Tipo</th>
             </tr>
           </thead>
           <tbody>
-            {filteredData.map((item: StockLoose, index: number) => (
-              <tr key={`loose-${item.id_producto}-${item.id_ubicacion}-${item.tipo}-${index}`}>
-                <td>
-                  <span className="location-badge">{item.ubicacion}</span>
-                </td>
+            {(filteredData as StockIndividual[]).map((item, index) => (
+              <tr key={`individual-${item.id_stock}-${index}`}>
                 <td className="sku-cell">{item.sku}</td>
+                <td className="sku-cell">{item.ean || '-'}</td>
                 <td className="product-cell">{item.descripcion}</td>
-                <td className="stock-cell">
-                  <span className={`stock-value ${getStockClass(item.cantidad)}`}>{item.cantidad}</span>
+                <td>{item.modelo || '-'}</td>
+                <td>{item.marca || '-'}</td>
+                <td className="sku-cell">
+                  {item.codigo_caja ? (
+                    <span className="box-badge">{item.codigo_caja}</span>
+                  ) : (
+                    <span className="loose-badge">suelto</span>
+                  )}
+                </td>
+                <td className="text-center">
+                  {item.estado_caja ? (
+                    <span className={`status-badge status-${item.estado_caja}`}>
+                      {item.estado_caja}
+                    </span>
+                  ) : (
+                    <span className="text-muted">-</span>
+                  )}
                 </td>
                 <td>
                   <span className={`type-badge type-${item.tipo}`}>{item.tipo}</span>
+                </td>
+                <td className="stock-cell">
+                  <span className={`stock-value ${getStockClass(item.cantidad)}`}>
+                    {item.cantidad}
+                  </span>
                 </td>
               </tr>
             ))}
@@ -374,12 +462,51 @@ export function Inventory() {
     }
   };
 
+  // Renderizar botones de ubicación para navegación rápida
+  const renderUbicacionButtons = () => {
+    if ((activeView !== 'location' && activeView !== 'individual') || resumenUbicaciones.length === 0) return null;
+
+    return (
+      <div className="ubicacion-buttons">
+        <button
+          className={`ubicacion-btn ${selectedUbicacionId === null ? 'active' : ''}`}
+          onClick={() => {
+            setSelectedUbicacionId(null);
+            if (activeView === 'individual') {
+              loadInventoryData();
+            }
+          }}
+        >
+          📍 Todas las Ubicaciones
+        </button>
+        {resumenUbicaciones.map((ubicacion) => (
+          <button
+            key={ubicacion.id_ubicacion}
+            className={`ubicacion-btn ${selectedUbicacionId === ubicacion.id_ubicacion ? 'active' : ''}`}
+            onClick={() => {
+              setSelectedUbicacionId(ubicacion.id_ubicacion);
+              if (activeView === 'individual') {
+                loadInventoryData();
+              }
+            }}
+          >
+            📍 {ubicacion.nombre}
+            <span className="ubicacion-btn-count">{ubicacion.total_piezas}</span>
+          </button>
+        ))}
+      </div>
+    );
+  };
+
   return (
     <div className="dashboard-home">
       <div className="dashboard-header">
         <div className="dashboard-title-section">
           <h1 className="dashboard-title">Gestión de Inventario</h1>
-          <p className="dashboard-subtitle">Control y seguimiento de stock en tiempo real</p>
+          <p className="dashboard-subtitle">
+            Control y seguimiento de stock en {paisSeleccionado.toUpperCase()}
+            {!puedeEscribir && <span className="readonly-badge"> (Solo lectura)</span>}
+          </p>
         </div>
         <div className="dashboard-actions">
           <Button
@@ -421,27 +548,31 @@ export function Inventory() {
         <div className="inventory-tabs">
           <button
             className={`inventory-tab ${activeView === 'general' ? 'active' : ''}`}
-            onClick={() => setActiveView('general')}
+            onClick={() => {
+              setActiveView('general');
+              setSelectedUbicacionId(null);
+              clearFilters();
+            }}
           >
-            📊 Stock General
+            📊 Dashboard
           </button>
           <button
             className={`inventory-tab ${activeView === 'location' ? 'active' : ''}`}
-            onClick={() => setActiveView('location')}
+            onClick={() => {
+              setActiveView('location');
+              clearFilters();
+            }}
           >
-            📍 Por Ubicación
+            📍 Por Ubicación (Agrupado)
           </button>
           <button
-            className={`inventory-tab ${activeView === 'box' ? 'active' : ''}`}
-            onClick={() => setActiveView('box')}
+            className={`inventory-tab ${activeView === 'individual' ? 'active' : ''}`}
+            onClick={() => {
+              setActiveView('individual');
+              clearFilters();
+            }}
           >
-            📦 Por Caja
-          </button>
-          <button
-            className={`inventory-tab ${activeView === 'loose' ? 'active' : ''}`}
-            onClick={() => setActiveView('loose')}
-          >
-            🏷️ Stock Suelto
+            📋 Stock Individual por Ubicación
           </button>
         </div>
 
@@ -451,75 +582,96 @@ export function Inventory() {
             <div className="stat-icon">📦</div>
             <div className="stat-info">
               <span className="stat-label">{stats.label1}</span>
-              <span className="stat-value">{stats.value1}</span>
+              <span className="stat-value">{(stats.value1 || 0).toLocaleString()}</span>
             </div>
           </div>
           <div className="stat-card stat-success">
             <div className="stat-icon">📊</div>
             <div className="stat-info">
               <span className="stat-label">{stats.label2}</span>
-              <span className="stat-value">{stats.value2}</span>
+              <span className="stat-value">{(stats.value2 || 0).toLocaleString()}</span>
             </div>
           </div>
           <div className="stat-card stat-warning">
             <div className="stat-icon">📍</div>
             <div className="stat-info">
               <span className="stat-label">{stats.label3}</span>
-              <span className="stat-value">{stats.value3}</span>
+              <span className="stat-value">{(stats.value3 || 0).toLocaleString()}</span>
             </div>
           </div>
           <div className="stat-card stat-danger">
             <div className="stat-icon">📋</div>
             <div className="stat-info">
               <span className="stat-label">{stats.label4}</span>
-              <span className="stat-value">{stats.value4}</span>
+              <span className="stat-value">{(stats.value4 || 0).toLocaleString()}</span>
             </div>
           </div>
         </div>
 
-        {/* Filtros */}
-        <div className="inventory-filters">
-          <div className="filter-group">
-            <label>🔍 Buscar</label>
-            <Input
-              type="text"
-              value={searchTerm}
-              onChange={setSearchTerm}
-              placeholder="SKU, nombre, código caja..."
-            />
-          </div>
+        {/* Botones de navegación por ubicación */}
+        {renderUbicacionButtons()}
 
-          {activeView !== 'general' && (
+        {/* Filtros (solo para vistas que no sean general) */}
+        {activeView !== 'general' && (
+          <div className="inventory-filters">
+            {/* Buscar SKU/EAN */}
             <div className="filter-group">
-              <label>📍 Ubicación</label>
-              <select
-                value={locationFilter}
-                onChange={(e) => setLocationFilter(e.target.value)}
-                className="filter-select"
-              >
-                <option value="all">Todas</option>
-                {ubicaciones.map(u => (
-                  <option key={u.id_ubicacion} value={u.nombre.toLowerCase()}>
-                    {u.nombre}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          {activeView === 'box' && (
-            <div className="filter-group">
-              <label>📦 Caja</label>
+              <label>🔍 Buscar SKU/EAN</label>
               <Input
                 type="text"
-                value={boxFilter}
-                onChange={setBoxFilter}
-                placeholder="Código de caja..."
+                value={searchTerm}
+                onChange={setSearchTerm}
+                placeholder={activeView === 'individual' ? "SKU o EAN..." : "SKU, nombre..."}
               />
             </div>
-          )}
 
-          {activeView !== 'general' && (
+            {/* Filtros específicos para vista INDIVIDUAL */}
+            {activeView === 'individual' && (
+              <>
+                <div className="filter-group">
+                  <label>🏷️ Marca</label>
+                  <select
+                    value={marcaFilter}
+                    onChange={(e) => setMarcaFilter(e.target.value)}
+                    className="filter-select"
+                  >
+                    <option value="all">Todas</option>
+                    {[...new Set(stockIndividual.map(item => item.marca).filter(Boolean))].map(marca => (
+                      <option key={marca} value={marca?.toLowerCase()}>
+                        {marca}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="filter-group">
+                  <label>📦 Modelo</label>
+                  <Input
+                    type="text"
+                    value={modeloFilter}
+                    onChange={setModeloFilter}
+                    placeholder="Modelo del producto..."
+                  />
+                </div>
+
+                <div className="filter-group">
+                  <label>📊 Nivel de Stock</label>
+                  <select
+                    value={stockLevelFilter}
+                    onChange={(e) => setStockLevelFilter(e.target.value)}
+                    className="filter-select"
+                  >
+                    <option value="all">Todos los niveles</option>
+                    <option value="high">Alto (&gt; 45)</option>
+                    <option value="medium">Medio (5-45)</option>
+                    <option value="low">Bajo (1-4)</option>
+                    <option value="empty">Sin stock (0)</option>
+                  </select>
+                </div>
+              </>
+            )}
+
+            {/* Tipo de stock (para ambas vistas) */}
             <div className="filter-group">
               <label>🏷️ Tipo</label>
               <select
@@ -533,34 +685,52 @@ export function Inventory() {
                 <option value="damaged">Dañado</option>
               </select>
             </div>
-          )}
-        </div>
+
+            <div className="filter-group">
+              <label>&nbsp;</label>
+              <Button
+                onClick={clearFilters}
+                variant="secondary"
+              >
+                🗑️ Limpiar Filtros
+              </Button>
+            </div>
+          </div>
+        )}
 
         {/* Lista de inventario */}
         <div className="inventory-list">
-          <div className="inventory-table-header">
-            <h2 className="list-title">
-              {activeView === 'general' && 'Inventario General'}
-              {activeView === 'location' && 'Stock por Ubicación'}
-              {activeView === 'box' && 'Stock por Caja'}
-              {activeView === 'loose' && 'Stock Suelto'}
-            </h2>
-            <span className="list-count">{filteredData.length} registros</span>
-          </div>
+          {activeView !== 'general' && (
+            <div className="inventory-table-header">
+              <h2 className="list-title">
+                {activeView === 'location' && (selectedUbicacionId ? 
+                  `Stock en ${resumenUbicaciones.find(u => u.id_ubicacion === selectedUbicacionId)?.nombre || 'Ubicación'}` : 
+                  'Stock por Ubicación (Agrupado)')}
+                {activeView === 'individual' && (selectedUbicacionId ?
+                  `Stock Individual - ${resumenUbicaciones.find(u => u.id_ubicacion === selectedUbicacionId)?.nombre || 'Ubicación'}` :
+                  'Stock Individual - Todas las Ubicaciones')}
+              </h2>
+              <span className="list-count">{filteredData.length} registros</span>
+            </div>
+          )}
 
           {loading ? (
             <div className="loading-state">
               <div className="loading-spinner"></div>
-              <p>Cargando inventario...</p>
+              <p>Cargando inventario de {paisSeleccionado}...</p>
             </div>
           ) : filteredData.length === 0 ? (
             <div className="empty-state">
               <div className="empty-icon">📦</div>
               <h3>No se encontraron registros</h3>
-              <p>Intenta ajustar los filtros de búsqueda</p>
+              <p>
+                {activeView === 'general' ? 
+                  'No hay ubicaciones registradas en esta base de datos' : 
+                  'Intenta ajustar los filtros de búsqueda'}
+              </p>
             </div>
           ) : (
-            <div className="inventory-table">
+            <div className={activeView === 'general' ? '' : 'inventory-table'}>
               {renderTable()}
             </div>
           )}

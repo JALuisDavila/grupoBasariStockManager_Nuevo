@@ -11,10 +11,16 @@ export function useSessionTracker() {
   const lastActivityRef = useRef<number>(Date.now());
   const intervalRef = useRef<NodeJS.Timeout | null>(null);
   const isVisibleRef = useRef<boolean>(true);
+  const currentStatusRef = useRef<'online' | 'offline' | 'idle'>('online');
 
   // Actualizar estado de sesión en el backend
-  const updateSessionStatus = async (status: 'online' | 'offline' | 'idle') => {
+  const updateSessionStatus = async (status: 'online' | 'offline' | 'idle', force = false) => {
     if (!authenticatedUser?.id) return;
+
+    // Evitar actualizaciones innecesarias (a menos que sea forzado)
+    if (!force && currentStatusRef.current === status) return;
+
+    currentStatusRef.current = status;
 
     try {
       // Calcular tiempo de actividad
@@ -56,9 +62,18 @@ export function useSessionTracker() {
 
   // Detectar actividad del usuario
   const handleActivity = () => {
-    lastActivityRef.current = Date.now();
+    const now = Date.now();
+    const timeSinceLastActivity = now - lastActivityRef.current;
     
-    if (isVisibleRef.current && authenticatedUser) {
+    lastActivityRef.current = now;
+    
+    // Si el usuario estaba idle y ahora hay actividad → Actualizar inmediatamente
+    if (currentStatusRef.current === 'idle' && isVisibleRef.current && authenticatedUser) {
+      updateSessionStatus('online');
+    }
+    // Si han pasado más de 3 segundos desde la última actividad → Actualizar
+    // Esto evita demasiadas actualizaciones pero mantiene la respuesta rápida
+    else if (isVisibleRef.current && authenticatedUser && timeSinceLastActivity > 3000) {
       updateSessionStatus('online');
     }
   };
@@ -139,18 +154,20 @@ export function useSessionTracker() {
     // Detectar antes de cerrar
     window.addEventListener('beforeunload', handleBeforeUnload);
 
-    // Heartbeat cada 30 segundos para mantener al usuario como "online"
+    // Heartbeat cada 10 segundos para mantener al usuario como "online" (más responsivo)
     intervalRef.current = setInterval(() => {
-      // Si la pestaña está visible Y hay actividad reciente → ONLINE
-      if (isVisibleRef.current && Date.now() - lastActivityRef.current < 60000) {
+      const timeSinceLastActivity = Date.now() - lastActivityRef.current;
+      
+      // Si la pestaña está visible Y hay actividad reciente (menos de 1 min) → ONLINE
+      if (isVisibleRef.current && timeSinceLastActivity < 60000) {
         updateSessionStatus('online');
       } 
-      // Si no hay actividad por más de 5 min y está visible → IDLE
-      else if (isVisibleRef.current && Date.now() - lastActivityRef.current > 300000) {
+      // Si no hay actividad por más de 2 min y está visible → IDLE
+      else if (isVisibleRef.current && timeSinceLastActivity > 120000) {
         updateSessionStatus('idle');
       }
       // Si la pestaña NO está visible, el estado ya se actualizó en handleVisibilityChange
-    }, 30000);
+    }, 10000); // Reducido de 30s a 10s para mayor responsividad
 
       // Limpieza
       return () => {

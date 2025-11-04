@@ -1,4 +1,5 @@
 import { supabase } from '../config/supabase.js';
+import { getSupabaseClient, normalizarPais } from '../utils/db-selector.js';
 
 export interface Category {
   id_categoria: number;
@@ -26,9 +27,12 @@ export interface UpdateCategoryData {
   activa?: boolean;
 }
 
-export async function getAllCategories(): Promise<Category[]> {
+export async function getAllCategories(pais: string): Promise<Category[]> {
   try {
-    const { data, error } = await supabase
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
+    const { data, error } = await db
       .from('categorias')
       .select(`
         *,
@@ -51,9 +55,12 @@ export async function getAllCategories(): Promise<Category[]> {
   }
 }
 
-export async function getCategoryById(id: number): Promise<Category | null> {
+export async function getCategoryById(pais: string, id: number): Promise<Category | null> {
   try {
-    const { data, error } = await supabase
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
+    const { data, error } = await db
       .from('categorias')
       .select(`
         *,
@@ -80,9 +87,12 @@ export async function getCategoryById(id: number): Promise<Category | null> {
   }
 }
 
-export async function createCategory(categoryData: CreateCategoryData): Promise<Category> {
+export async function createCategory(pais: string, categoryData: CreateCategoryData): Promise<Category> {
   try {
-    const { data, error } = await supabase
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
+    const { data, error } = await db
       .from('categorias')
       .insert([categoryData])
       .select()
@@ -100,9 +110,12 @@ export async function createCategory(categoryData: CreateCategoryData): Promise<
   }
 }
 
-export async function updateCategory(id: number, updateData: UpdateCategoryData): Promise<Category | null> {
+export async function updateCategory(pais: string, id: number, updateData: UpdateCategoryData): Promise<Category | null> {
   try {
-    const { data, error } = await supabase
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
+    const { data, error } = await db
       .from('categorias')
       .update(updateData)
       .eq('id_categoria', id)
@@ -124,10 +137,13 @@ export async function updateCategory(id: number, updateData: UpdateCategoryData)
   }
 }
 
-export async function deleteCategory(id: number): Promise<boolean> {
+export async function deleteCategory(pais: string, id: number): Promise<boolean> {
   try {
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
     // Verificar si hay productos asociados
-    const { data: products, error: productsError } = await supabase
+    const { data: products, error: productsError } = await db
       .from('productos')
       .select('id_producto')
       .eq('id_categoria', id)
@@ -142,7 +158,7 @@ export async function deleteCategory(id: number): Promise<boolean> {
       throw new Error('No se puede eliminar la categoría porque tiene productos asociados');
     }
 
-    const { error } = await supabase
+    const { error } = await db
       .from('categorias')
       .delete()
       .eq('id_categoria', id);

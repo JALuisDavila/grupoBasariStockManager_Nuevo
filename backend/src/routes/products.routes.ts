@@ -18,6 +18,8 @@ import {
   downloadProductTemplateController,
   importProductsController
 } from '../controllers/products.controller.js';
+import { validateWritePermission } from '../middlewares/permissions.middleware.js';
+import { verifyAuth } from '../middlewares/auth.middleware.js';
 
 // Configurar multer para manejar archivos
 const upload = multer({
@@ -46,7 +48,7 @@ const router = Router();
 router.get('/template/download', downloadProductTemplateController);
 
 // Importar productos desde Excel
-router.post('/import', upload.single('file'), importProductsController);
+router.post('/import', verifyAuth, validateWritePermission, upload.single('file'), importProductsController);
 
 // Obtener productos con paginación (debe ir antes de /:id)
 router.get('/paginated', getProductsPaginatedController);
@@ -61,13 +63,13 @@ router.get('/:id', getProductByIdController);
 router.get('/sku/:sku', getProductBySkuController);
 
 // Crear nuevo producto (con soporte para archivos)
-router.post('/', upload.array('imagenes', 10), createProductController);
+router.post('/', verifyAuth, validateWritePermission, upload.array('imagenes', 10), createProductController);
 
 // Actualizar producto (con soporte para archivos)
-router.put('/:id', upload.array('imagenes', 10), updateProductController);
+router.put('/:id', verifyAuth, validateWritePermission, upload.array('imagenes', 10), updateProductController);
 
 // Eliminar producto
-router.delete('/:id', deleteProductController);
+router.delete('/:id', verifyAuth, validateWritePermission, deleteProductController);
 
 // ==========================================
 // RUTAS DE CATEGORÍAS
@@ -77,7 +79,7 @@ router.delete('/:id', deleteProductController);
 router.get('/categories/all', getAllCategoriesController);
 
 // Crear nueva categoría
-router.post('/categories', createCategoryController);
+router.post('/categories', verifyAuth, validateWritePermission, createCategoryController);
 
 // ==========================================
 // RUTAS DE PROVEEDORES
@@ -87,7 +89,7 @@ router.post('/categories', createCategoryController);
 router.get('/suppliers/all', getAllSuppliersController);
 
 // Crear nuevo proveedor
-router.post('/suppliers', createSupplierController);
+router.post('/suppliers', verifyAuth, validateWritePermission, createSupplierController);
 
 // ==========================================
 // RUTAS DE CANALES
@@ -104,6 +106,6 @@ router.get('/channels/all', getAllChannelsController);
 router.get('/brands/all', getAllBrandsController);
 
 // Crear nueva marca
-router.post('/brands', createBrandController);
+router.post('/brands', verifyAuth, validateWritePermission, createBrandController);
 
 export default router;

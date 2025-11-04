@@ -23,6 +23,8 @@ import type {
 // ==========================================
 export async function getAllMovimientosController(req: Request, res: Response): Promise<void> {
   try {
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
+    
     // Obtener filtros desde query params
     const filtros: MovimientosFiltros = {
       estado: req.query.estado as any,
@@ -37,7 +39,7 @@ export async function getAllMovimientosController(req: Request, res: Response): 
       numero_envio_full: req.query.numero_envio_full as string
     };
 
-    const movimientos = await getAllMovimientos(filtros);
+    const movimientos = await getAllMovimientos(userPais, filtros);
 
     res.status(200).json({
       success: true,
@@ -45,11 +47,12 @@ export async function getAllMovimientosController(req: Request, res: Response): 
       data: movimientos
     });
   } catch (error) {
-    console.error('Error en getAllMovimientosController:', error);
+    console.error('❌ Error en getAllMovimientosController:', error);
+    console.error('❌ Detalles del error:', JSON.stringify(error, null, 2));
     res.status(500).json({
       success: false,
       message: 'Error al obtener movimientos',
-      error: error instanceof Error ? error.message : 'Error desconocido'
+      error: error instanceof Error ? error.message : String(error)
     });
   }
 }
@@ -59,6 +62,7 @@ export async function getAllMovimientosController(req: Request, res: Response): 
 // ==========================================
 export async function getMovimientoByIdController(req: Request, res: Response): Promise<void> {
   try {
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
     const id = parseInt(req.params.id);
 
     if (isNaN(id)) {
@@ -69,7 +73,7 @@ export async function getMovimientoByIdController(req: Request, res: Response): 
       return;
     }
 
-    const movimiento = await getMovimientoById(id);
+    const movimiento = await getMovimientoById(userPais, id);
 
     if (!movimiento) {
       res.status(404).json({
@@ -99,6 +103,7 @@ export async function getMovimientoByIdController(req: Request, res: Response): 
 // ==========================================
 export async function createMovimientoController(req: Request, res: Response): Promise<void> {
   try {
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
     const movimientoData: CreateMovimientoData = req.body;
 
     // Validaciones básicas
@@ -127,7 +132,7 @@ export async function createMovimientoController(req: Request, res: Response): P
       return;
     }
 
-    const nuevoMovimiento = await createMovimiento(movimientoData);
+    const nuevoMovimiento = await createMovimiento(userPais, movimientoData);
 
     res.status(201).json({
       success: true,
@@ -149,6 +154,7 @@ export async function createMovimientoController(req: Request, res: Response): P
 // ==========================================
 export async function createMovimientosLoteController(req: Request, res: Response): Promise<void> {
   try {
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
     const loteData: CreateMovimientosLoteData = req.body;
 
     // Validaciones
@@ -178,7 +184,7 @@ export async function createMovimientosLoteController(req: Request, res: Respons
       return;
     }
 
-    const resultado = await createMovimientosLote(loteData);
+    const resultado = await createMovimientosLote(userPais, loteData);
 
     if (!resultado.success) {
       res.status(500).json(resultado);
@@ -201,6 +207,7 @@ export async function createMovimientosLoteController(req: Request, res: Respons
 // ==========================================
 export async function updateMovimientoController(req: Request, res: Response): Promise<void> {
   try {
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
     const id = parseInt(req.params.id);
     const updateData: UpdateMovimientoData = req.body;
 
@@ -230,7 +237,7 @@ export async function updateMovimientoController(req: Request, res: Response): P
       return;
     }
 
-    const movimientoActualizado = await updateMovimiento(id, updateData);
+    const movimientoActualizado = await updateMovimiento(userPais, id, updateData);
 
     res.status(200).json({
       success: true,
@@ -252,6 +259,7 @@ export async function updateMovimientoController(req: Request, res: Response): P
 // ==========================================
 export async function deleteMovimientoController(req: Request, res: Response): Promise<void> {
   try {
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
     const id = parseInt(req.params.id);
 
     if (isNaN(id)) {
@@ -262,7 +270,7 @@ export async function deleteMovimientoController(req: Request, res: Response): P
       return;
     }
 
-    await deleteMovimiento(id);
+    await deleteMovimiento(userPais, id);
 
     res.status(200).json({
       success: true,
@@ -283,7 +291,8 @@ export async function deleteMovimientoController(req: Request, res: Response): P
 // ==========================================
 export async function getEstadisticasMovimientosController(req: Request, res: Response): Promise<void> {
   try {
-    const estadisticas = await getEstadisticasMovimientos();
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
+    const estadisticas = await getEstadisticasMovimientos(userPais);
 
     res.status(200).json({
       success: true,

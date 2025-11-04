@@ -114,8 +114,9 @@ export function Profile() {
         console.error('❌ [DEBUG] Error al subir imagen:', uploadResponse.message);
         setError(uploadResponse.message || 'Error al subir la imagen');
       }
-    } catch (err: any) {
-      setError(err?.message || 'Error al subir la imagen');
+    } catch (err) {
+      const error = err as Error;
+      setError(error?.message || 'Error al subir la imagen');
     } finally {
       setIsUploadingImage(false);
     }
@@ -135,7 +136,7 @@ export function Profile() {
 
       // Si solo hay cambio de nombre, actualizar solo eso
       // Si hay cambio de nombre Y ya se subió una imagen, actualizar ambos
-      const updateData: any = {
+      const updateData: { nombre_completo: string; avatar_url?: string } = {
         nombre_completo: formData.nombre_completo
       };
       
@@ -161,9 +162,10 @@ export function Profile() {
       } else {
         setError(response.message || 'Error al actualizar el perfil');
       }
-    } catch (err: any) {
+    } catch (err) {
+      const error = err as Error;
       console.error('❌ [DEBUG] Error al guardar:', err);
-      setError(err?.message || 'Error al actualizar el perfil');
+      setError(error?.message || 'Error al actualizar el perfil');
     } finally {
       setIsLoading(false);
     }

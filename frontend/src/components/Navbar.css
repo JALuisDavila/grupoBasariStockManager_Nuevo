@@ -55,7 +55,7 @@
 }
 
 .navbar-logo-img {
-  height: clamp(32px, 5vw, 40px);
+  height: clamp(80px, 9vw, 140px); /* Tamaño aumentado: min 45px, max 60px */
   width: auto;
   object-fit: contain;
   filter: brightness(1.2) contrast(1.1);
@@ -205,6 +205,88 @@
   animation: slideDown 0.2s ease-out;
 }
 
+/* Flags regionales */
+.navbar-flags {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-right: 12px;
+}
+
+.flag-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: var(--white);
+  cursor: pointer;
+  transition: all 0.2s ease;
+  backdrop-filter: blur(10px);
+}
+
+.flag-btn:hover {
+  background: rgba(255, 255, 255, 0.15);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+}
+
+.flag-btn.flag-active {
+  background: rgba(16, 185, 129, 0.2);
+  border: 2px solid rgba(16, 185, 129, 0.6);
+  box-shadow: 0 0 12px rgba(16, 185, 129, 0.3);
+}
+
+.flag-emoji {
+  font-size: 18px;
+  line-height: 1;
+}
+
+.flag-indicator {
+  position: absolute;
+  bottom: -2px;
+  right: -2px;
+  width: 10px;
+  height: 10px;
+  color: #10b981;
+  font-size: 14px;
+  animation: pulse-flag 2s ease-in-out infinite;
+}
+
+@keyframes pulse-flag {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.5;
+  }
+}
+
+/* Badge de solo lectura */
+.navbar-readonly-badge {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(245, 158, 11, 0.2);
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  border-radius: 8px;
+  padding: 6px 12px;
+  margin-right: 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #fbbf24;
+  backdrop-filter: blur(10px);
+  animation: slideDown 0.3s ease;
+}
+
+.navbar-readonly-badge span:first-child {
+  font-size: 14px;
+}
+
 .navbar-dropdown-item {
   display: flex;
   align-items: center;
@@ -308,7 +390,7 @@
   }
   
   .navbar-logo-img {
-    height: 28px;
+    height: 38px; /* Tamaño aumentado en mobile también */
   }
   
   .navbar-menu-btn {

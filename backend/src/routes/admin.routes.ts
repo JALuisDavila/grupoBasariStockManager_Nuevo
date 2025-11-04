@@ -34,11 +34,61 @@ router.patch('/update-user', verifyAdminRole, updateUserController);
 // GET /api/admin/confirmed-users - Obtener usuarios confirmados
 router.get('/confirmed-users', async (req, res) => {
   try {
-    console.log('🔍 [DEBUG] Ruta confirmed-users llamada');
+    const userId = req.headers['x-user-id'] as string;
+    
+    if (!userId) {
+      res.status(401).json({
+        success: false,
+        message: 'Usuario no autenticado'
+      });
+      return;
+    }
+
     const result = await getActiveUsers();
-    res.status(200).json(result);
+    
+    if (!result.success || !result.data) {
+      res.status(200).json(result);
+      return;
+    }
+
+    // Obtener datos del usuario actual para verificar rol y país
+    const usuarioActual = result.data.find((user: any) => user.id === userId);
+    
+    if (!usuarioActual) {
+      res.status(403).json({
+        success: false,
+        message: 'Usuario no encontrado'
+      });
+      return;
+    }
+
+    // Si es admin_global → devolver TODOS los usuarios
+    if (usuarioActual.rol === 'admin_global') {
+      res.status(200).json(result);
+      return;
+    }
+
+    // Si es admin_regional → filtrar solo usuarios de SU país
+    if (usuarioActual.rol === 'admin_regional') {
+      const usuariosFiltrados = result.data.filter((user: any) => 
+        user.pais?.toLowerCase() === usuarioActual.pais?.toLowerCase()
+      );
+      
+      res.status(200).json({
+        success: true,
+        data: usuariosFiltrados
+      });
+      return;
+    }
+
+    // Para otros roles, no mostrar usuarios
+    res.status(200).json({
+      success: true,
+      data: []
+    });
+
   } catch (error) {
-    console.log('❌ [DEBUG] Error en confirmed-users:', error);
+    console.error('Error en confirmed-users:', error);
     res.status(500).json({
       success: false,
       message: 'Error interno del servidor',

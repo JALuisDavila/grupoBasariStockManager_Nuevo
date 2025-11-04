@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import { FinanzasController } from '../controllers/finanzas.controller.js';
-// import { verifyClerkToken } from '../middlewares/auth.middleware.js';
+import { validateWritePermission } from '../middlewares/permissions.middleware.js';
+import { verifyAuth } from '../middlewares/auth.middleware.js';
+import { uploadPricesFile } from '../middlewares/upload.middleware.js';
 
 const router = Router();
 
@@ -13,8 +15,8 @@ const router = Router();
 // ==========================================
 
 // POST /api/finanzas/precios
-// Crear nuevo precio
-router.post('/precios', FinanzasController.crearPrecio);
+// Crear nuevo precio (permite escritura si tiene acceso_finanzas)
+router.post('/precios', verifyAuth, validateWritePermission, FinanzasController.crearPrecio);
 
 // GET /api/finanzas/historial/:idProducto
 // Obtener historial de precios de un producto
@@ -29,11 +31,23 @@ router.get('/estadisticas/:idProducto', FinanzasController.obtenerEstadisticasPr
 router.get('/estadisticas-inventario', FinanzasController.obtenerEstadisticasFinancieras);
 
 // PUT /api/finanzas/precios/:idHistorial
-// Actualizar un precio existente
-router.put('/precios/:idHistorial', FinanzasController.actualizarPrecio);
+// Actualizar un precio existente (permite escritura si tiene acceso_finanzas)
+router.put('/precios/:idHistorial', verifyAuth, validateWritePermission, FinanzasController.actualizarPrecio);
 
 // DELETE /api/finanzas/precios/:idHistorial
-// Eliminar un precio
-router.delete('/precios/:idHistorial', FinanzasController.eliminarPrecio);
+// Eliminar un precio (permite escritura si tiene acceso_finanzas)
+router.delete('/precios/:idHistorial', verifyAuth, validateWritePermission, FinanzasController.eliminarPrecio);
+
+// GET /api/finanzas/plantilla-importacion
+// Descargar plantilla Excel para importación
+router.get('/plantilla-importacion', FinanzasController.descargarPlantilla);
+
+// POST /api/finanzas/validar-importacion
+// Validar archivo de importación (vista previa)
+router.post('/validar-importacion', uploadPricesFile, FinanzasController.validarImportacion);
+
+// POST /api/finanzas/importar-precios
+// Importar precios masivamente desde Excel (requiere acceso_finanzas - TRANSACCIONAL)
+router.post('/importar-precios', verifyAuth, validateWritePermission, uploadPricesFile, FinanzasController.importarPreciosMasivo);
 
 export default router;

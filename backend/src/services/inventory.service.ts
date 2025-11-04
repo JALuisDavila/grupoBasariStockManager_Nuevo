@@ -1,4 +1,5 @@
 import { supabase } from '../config/supabase.js';
+import { getSupabaseClient, normalizarPais } from '../utils/db-selector.js';
 import type {
   StockGeneral,
   StockPorUbicacion,
@@ -70,17 +71,22 @@ export interface BusquedaCajaResponse {
 // ==========================================
 // STOCK GENERAL - Vista consolidada
 // ==========================================
-export async function getStockGeneral(): Promise<StockGeneral[]> {
+export async function getStockGeneral(pais: string): Promise<StockGeneral[]> {
   try {
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
     // Query para obtener stock total por producto
-    const { data: stockData, error } = await supabase
+    const { data: stockData, error } = await db
       .from('stock')
       .select(`
         id_producto,
         cantidad,
         productos:id_producto (
           sku,
+          ean,
           descripcion,
+          modelo,
           marcas:id_marca (nombre),
           categorias:id_categoria (nombre)
         )
@@ -99,12 +105,15 @@ export async function getStockGeneral(): Promise<StockGeneral[]> {
         stockMap.set(idProducto, {
           id_producto: idProducto,
           sku: item.productos?.sku || '',
+          ean: item.productos?.ean || '',
           descripcion: item.productos?.descripcion || '',
+          modelo: item.productos?.modelo || '',
+          marca: item.productos?.marcas?.nombre || '',
+          categoria: item.productos?.categorias?.nombre || '',
           stock_total: 0,
           ubicaciones: new Set(),
           cajas_usadas: new Set(),
-          marca: item.productos?.marcas?.nombre,
-          categoria: item.productos?.categorias?.nombre
+          sueltos: 0
         });
       }
 
@@ -112,17 +121,22 @@ export async function getStockGeneral(): Promise<StockGeneral[]> {
       stock.stock_total += item.cantidad;
     });
 
-    // Obtener conteo de ubicaciones y cajas por producto
-    const { data: ubicacionesData } = await supabase
+    // Obtener conteo de ubicaciones, cajas y sueltos por producto
+    const { data: ubicacionesData } = await db
       .from('stock')
-      .select('id_producto, id_ubicacion, id_caja')
+      .select('id_producto, id_ubicacion, id_caja, cantidad')
       .eq('tipo', 'general');
 
     ubicacionesData?.forEach((item: any) => {
       if (stockMap.has(item.id_producto)) {
         const stock = stockMap.get(item.id_producto);
         if (item.id_ubicacion) stock.ubicaciones.add(item.id_ubicacion);
-        if (item.id_caja) stock.cajas_usadas.add(item.id_caja);
+        if (item.id_caja) {
+          stock.cajas_usadas.add(item.id_caja);
+        } else {
+          // Si no tiene caja, es suelto
+          stock.sueltos += item.cantidad;
+        }
       }
     });
 
@@ -131,6 +145,8 @@ export async function getStockGeneral(): Promise<StockGeneral[]> {
       ...item,
       ubicaciones: item.ubicaciones.size,
       cajas_usadas: item.cajas_usadas.size,
+      total_cajas: item.stock_total - item.sueltos, // Total en cajas
+      total_sueltos: item.sueltos,
       ultimo_movimiento: new Date().toISOString().split('T')[0] // Placeholder
     }));
 
@@ -142,11 +158,69 @@ export async function getStockGeneral(): Promise<StockGeneral[]> {
 }
 
 // ==========================================
+// RESUMEN POR UBICACIONES (para Dashboard)
+// ==========================================
+export async function getResumenUbicaciones(pais: string): Promise<any[]> {
+  try {
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
+    // Obtener todas las ubicaciones
+    const { data: ubicaciones, error: errorUbicaciones } = await db
+      .from('ubicaciones')
+      .select('id_ubicacion, nombre, tipo')
+      .eq('activa', true)
+      .order('nombre');
+
+    if (errorUbicaciones) throw errorUbicaciones;
+
+    // Obtener stock agrupado por ubicación
+    const { data: stock, error: errorStock } = await db
+      .from('stock')
+      .select('id_ubicacion, cantidad, id_caja');
+
+    if (errorStock) throw errorStock;
+
+    // Crear resumen por ubicación
+    const resumen = (ubicaciones || []).map((ubicacion: any) => {
+      const stockUbicacion = stock?.filter((s: any) => s.id_ubicacion === ubicacion.id_ubicacion) || [];
+      
+      const totalPiezas = stockUbicacion.reduce((sum: number, s: any) => sum + s.cantidad, 0);
+      const enCajas = stockUbicacion.filter((s: any) => s.id_caja !== null);
+      const sueltos = stockUbicacion.filter((s: any) => s.id_caja === null);
+      
+      const totalEnCajas = enCajas.reduce((sum: number, s: any) => sum + s.cantidad, 0);
+      const totalSueltos = sueltos.reduce((sum: number, s: any) => sum + s.cantidad, 0);
+      const numCajas = new Set(enCajas.map((s: any) => s.id_caja)).size;
+
+      return {
+        id_ubicacion: ubicacion.id_ubicacion,
+        nombre: ubicacion.nombre,
+        tipo: ubicacion.tipo || 'otro',
+        total_piezas: totalPiezas || 0,
+        total_cajas: numCajas || 0,
+        piezas_en_cajas: totalEnCajas || 0,
+        piezas_sueltas: totalSueltos || 0,
+        total_productos: stockUbicacion.length || 0
+      };
+    });
+
+    return resumen;
+  } catch (error) {
+    console.error('Error en getResumenUbicaciones:', error);
+    throw error;
+  }
+}
+
+// ==========================================
 // STOCK POR UBICACIÓN
 // ==========================================
-export async function getStockPorUbicacion(): Promise<StockPorUbicacion[]> {
+export async function getStockPorUbicacion(pais: string): Promise<StockPorUbicacion[]> {
   try {
-    const { data, error } = await supabase
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
+    const { data, error } = await db
       .from('stock')
       .select(`
         id_ubicacion,
@@ -198,11 +272,79 @@ export async function getStockPorUbicacion(): Promise<StockPorUbicacion[]> {
 }
 
 // ==========================================
+// STOCK INDIVIDUAL POR UBICACIÓN (sin agrupar)
+// ==========================================
+export async function getStockIndividualPorUbicacion(pais: string, idUbicacion?: number): Promise<any[]> {
+  try {
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
+    let query = db
+      .from('stock')
+      .select(`
+        id_stock,
+        id_producto,
+        id_ubicacion,
+        id_caja,
+        cantidad,
+        tipo,
+        productos:id_producto (
+          sku,
+          ean,
+          descripcion,
+          modelo,
+          marcas:id_marca (nombre)
+        ),
+        ubicaciones:id_ubicacion (nombre),
+        cajas:id_caja (codigo_caja, estatus)
+      `);
+
+    // Si se especifica ubicación, filtrar
+    if (idUbicacion) {
+      query = query.eq('id_ubicacion', idUbicacion);
+    }
+
+    query = query.order('id_ubicacion').order('id_producto');
+
+    const { data, error } = await query;
+
+    if (error) {
+      console.error('Error en getStockIndividualPorUbicacion:', error);
+      throw error;
+    }
+
+    const result = (data || []).map((item: any) => ({
+      id_stock: item.id_stock,
+      id_producto: item.id_producto,
+      sku: item.productos?.sku || '',
+      ean: item.productos?.ean || '',
+      descripcion: item.productos?.descripcion || '',
+      modelo: item.productos?.modelo || '',
+      marca: item.productos?.marcas?.nombre || '',
+      id_ubicacion: item.id_ubicacion,
+      ubicacion: item.ubicaciones?.nombre || 'Desconocida',
+      codigo_caja: item.cajas?.codigo_caja || null,
+      estado_caja: item.cajas?.estatus || null,
+      tipo: item.tipo,
+      cantidad: item.cantidad
+    }));
+
+    return result;
+  } catch (error) {
+    console.error('Error en getStockIndividualPorUbicacion:', error);
+    throw error;
+  }
+}
+
+// ==========================================
 // STOCK POR CAJA
 // ==========================================
-export async function getStockPorCaja(): Promise<StockPorCaja[]> {
+export async function getStockPorCaja(pais: string): Promise<StockPorCaja[]> {
   try {
-    const { data, error } = await supabase
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
+    const { data, error } = await db
       .from('stock')
       .select(`
         id_caja,
@@ -242,9 +384,12 @@ export async function getStockPorCaja(): Promise<StockPorCaja[]> {
 // ==========================================
 // STOCK SUELTO (sin caja)
 // ==========================================
-export async function getStockSuelto(): Promise<StockSuelto[]> {
+export async function getStockSuelto(pais: string): Promise<StockSuelto[]> {
   try {
-    const { data, error } = await supabase
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
+    const { data, error } = await db
       .from('stock')
       .select(`
         id_ubicacion,
@@ -365,9 +510,12 @@ export async function ajustarStock(ajusteData: AjusteStockData): Promise<Stock> 
 // ==========================================
 // GESTIÓN DE UBICACIONES
 // ==========================================
-export async function getAllUbicaciones(): Promise<Ubicacion[]> {
+export async function getAllUbicaciones(pais: string): Promise<Ubicacion[]> {
   try {
-    const { data, error } = await supabase
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
+    const { data, error } = await db
       .from('ubicaciones')
       .select('*')
       .order('nombre');
@@ -380,9 +528,12 @@ export async function getAllUbicaciones(): Promise<Ubicacion[]> {
   }
 }
 
-export async function createUbicacion(ubicacionData: CreateUbicacionData): Promise<Ubicacion> {
+export async function createUbicacion(pais: string, ubicacionData: CreateUbicacionData): Promise<Ubicacion> {
   try {
-    const { data, error } = await supabase
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
+    const { data, error } = await db
       .from('ubicaciones')
       .insert([ubicacionData])
       .select()
@@ -396,9 +547,12 @@ export async function createUbicacion(ubicacionData: CreateUbicacionData): Promi
   }
 }
 
-export async function updateUbicacion(id: number, updateData: UpdateUbicacionData): Promise<Ubicacion> {
+export async function updateUbicacion(pais: string, id: number, updateData: UpdateUbicacionData): Promise<Ubicacion> {
   try {
-    const { data, error } = await supabase
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
+    const { data, error } = await db
       .from('ubicaciones')
       .update({
         ...updateData,
@@ -416,10 +570,13 @@ export async function updateUbicacion(id: number, updateData: UpdateUbicacionDat
   }
 }
 
-export async function deleteUbicacion(id: number): Promise<boolean> {
+export async function deleteUbicacion(pais: string, id: number): Promise<boolean> {
   try {
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
     // Verificar si hay stock en esta ubicación
-    const { data: stockData } = await supabase
+    const { data: stockData } = await db
       .from('stock')
       .select('id_stock')
       .eq('id_ubicacion', id)
@@ -429,7 +586,7 @@ export async function deleteUbicacion(id: number): Promise<boolean> {
       throw new Error('No se puede eliminar una ubicación con stock');
     }
 
-    const { error } = await supabase
+    const { error } = await db
       .from('ubicaciones')
       .delete()
       .eq('id_ubicacion', id);
@@ -445,9 +602,12 @@ export async function deleteUbicacion(id: number): Promise<boolean> {
 // ==========================================
 // GESTIÓN DE CAJAS
 // ==========================================
-export async function getAllCajas(): Promise<Caja[]> {
+export async function getAllCajas(pais: string): Promise<Caja[]> {
   try {
-    const { data, error } = await supabase
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
+    const { data, error } = await db
       .from('cajas')
       .select('*')
       .order('codigo_caja');
@@ -460,9 +620,12 @@ export async function getAllCajas(): Promise<Caja[]> {
   }
 }
 
-export async function createCaja(cajaData: CreateCajaData): Promise<Caja> {
+export async function createCaja(pais: string, cajaData: CreateCajaData): Promise<Caja> {
   try {
-    const { data, error } = await supabase
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
+    const { data, error } = await db
       .from('cajas')
       .insert([cajaData])
       .select()
@@ -476,9 +639,12 @@ export async function createCaja(cajaData: CreateCajaData): Promise<Caja> {
   }
 }
 
-export async function updateCaja(id: number, updateData: UpdateCajaData): Promise<Caja> {
+export async function updateCaja(pais: string, id: number, updateData: UpdateCajaData): Promise<Caja> {
   try {
-    const { data, error } = await supabase
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
+    const { data, error } = await db
       .from('cajas')
       .update({
         ...updateData,
@@ -496,10 +662,13 @@ export async function updateCaja(id: number, updateData: UpdateCajaData): Promis
   }
 }
 
-export async function deleteCaja(id: number): Promise<boolean> {
+export async function deleteCaja(pais: string, id: number): Promise<boolean> {
   try {
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
     // Verificar si hay stock en esta caja
-    const { data: stockData } = await supabase
+    const { data: stockData } = await db
       .from('stock')
       .select('id_stock')
       .eq('id_caja', id)
@@ -509,7 +678,7 @@ export async function deleteCaja(id: number): Promise<boolean> {
       throw new Error('No se puede eliminar una caja con stock');
     }
 
-    const { error } = await supabase
+    const { error } = await db
       .from('cajas')
       .delete()
       .eq('id_caja', id);
@@ -529,14 +698,16 @@ export async function deleteCaja(id: number): Promise<boolean> {
 /**
  * Buscar stock disponible de un producto con prioridad en Bodega Oficina
  */
-export async function buscarStockProducto(sku: string): Promise<ApiResponse<BusquedaStockResponse>> {
+export async function buscarStockProducto(pais: string, sku: string): Promise<ApiResponse<BusquedaStockResponse>> {
   try {
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
     const BODEGA_OFICINA_ID = 4;
 
     console.log('🔍 Buscando stock para SKU:', sku);
 
     // 1. Buscar producto por SKU o EAN
-    const { data: producto, error: errorProducto } = await supabase
+    const { data: producto, error: errorProducto } = await db
       .from('productos')
       .select('id_producto, sku, ean, descripcion')
       .or(`sku.eq.${sku},ean.eq.${sku}`)
@@ -555,7 +726,7 @@ export async function buscarStockProducto(sku: string): Promise<ApiResponse<Busq
     }
 
     // 2. Buscar todo el stock del producto (solo tipo 'general', excluir reserva y merma)
-    const { data: stockData, error: errorStock } = await supabase
+    const { data: stockData, error: errorStock } = await db
       .from('stock')
       .select(`
         id_stock,
@@ -671,12 +842,15 @@ export async function buscarStockProducto(sku: string): Promise<ApiResponse<Busq
 /**
  * Buscar caja por código y listar productos dentro
  */
-export async function buscarCaja(codigoCaja: string): Promise<ApiResponse<BusquedaCajaResponse>> {
+export async function buscarCaja(pais: string, codigoCaja: string): Promise<ApiResponse<BusquedaCajaResponse>> {
   try {
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
     console.log('🔍 Buscando caja:', codigoCaja);
 
     // 1. Buscar la caja por código
-    const { data: caja, error: errorCaja } = await supabase
+    const { data: caja, error: errorCaja } = await db
       .from('cajas')
       .select(`
         id_caja,
@@ -710,7 +884,7 @@ export async function buscarCaja(codigoCaja: string): Promise<ApiResponse<Busque
     }
 
     // 2. Buscar productos en la caja (solo tipo 'general', excluir reserva y merma)
-    const { data: stockData, error: errorStock } = await supabase
+    const { data: stockData, error: errorStock } = await db
       .from('stock')
       .select(`
         id_producto,

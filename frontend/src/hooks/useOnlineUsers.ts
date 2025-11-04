@@ -18,11 +18,25 @@ export function useOnlineUsers() {
     try {
       setLoading(true);
       
+      // Obtener userId del localStorage
+      const authUser = localStorage.getItem('authenticated_user');
+      if (!authUser) {
+        setError('Usuario no autenticado');
+        setLoading(false);
+        return;
+      }
+
+      const userData = JSON.parse(authUser);
+      
       // Construir URL base (evitar duplicación de /api)
       const baseUrl = import.meta.env.VITE_API_URL || 'http://localhost:5000';
       const apiUrl = baseUrl.endsWith('/api') ? baseUrl : `${baseUrl}/api`;
       
-      const response = await fetch(`${apiUrl}/admin/confirmed-users`);
+      const response = await fetch(`${apiUrl}/admin/confirmed-users`, {
+        headers: {
+          'X-User-Id': userData.id
+        }
+      });
       
       if (!response.ok) {
         throw new Error('Error al obtener usuarios');

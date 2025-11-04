@@ -1,4 +1,5 @@
 import { supabase } from '../config/supabase.js';
+import { getSupabaseClient, normalizarPais } from '../utils/db-selector.js';
 import type {
   Producto,
   ProductoCompleto,
@@ -24,9 +25,12 @@ import type {
 /**
  * Obtener todos los productos con relaciones (sin paginación)
  */
-export async function getAllProducts(): Promise<ApiResponse<ProductoCompleto[]>> {
+export async function getAllProducts(pais: string): Promise<ApiResponse<ProductoCompleto[]>> {
   try {
-    const { data, error } = await supabase
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
+    const { data, error } = await db
       .from('productos')
       .select(`
         *,
@@ -89,8 +93,11 @@ export interface ProductosPaginados {
 /**
  * Obtener productos con paginación y filtros
  */
-export async function getProductsPaginated(filtros: ProductosFiltros = {}): Promise<ApiResponse<ProductosPaginados>> {
+export async function getProductsPaginated(pais: string, filtros: ProductosFiltros = {}): Promise<ApiResponse<ProductosPaginados>> {
   try {
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
     const {
       page = 1,
       limit = 200,
@@ -108,7 +115,7 @@ export async function getProductsPaginated(filtros: ProductosFiltros = {}): Prom
     const offset = (page - 1) * limit;
 
     // Construir query base
-    let query = supabase
+    let query = db
       .from('productos')
       .select(`
         *,
@@ -185,9 +192,12 @@ export async function getProductsPaginated(filtros: ProductosFiltros = {}): Prom
 /**
  * Obtener un producto por ID
  */
-export async function getProductById(id: number): Promise<ApiResponse<ProductoCompleto | null>> {
+export async function getProductById(pais: string, id: number): Promise<ApiResponse<ProductoCompleto | null>> {
   try {
-    const { data, error } = await supabase
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
+    const { data, error } = await db
       .from('productos')
       .select(`
         *,
@@ -231,9 +241,12 @@ export async function getProductById(id: number): Promise<ApiResponse<ProductoCo
 /**
  * Obtener producto por SKU
  */
-export async function getProductBySku(sku: string): Promise<ApiResponse<ProductoCompleto | null>> {
+export async function getProductBySku(pais: string, sku: string): Promise<ApiResponse<ProductoCompleto | null>> {
   try {
-    const { data, error } = await supabase
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
+    const { data, error } = await db
       .from('productos')
       .select(`
         *,
@@ -277,10 +290,13 @@ export async function getProductBySku(sku: string): Promise<ApiResponse<Producto
 /**
  * Crear nuevo producto
  */
-export async function createProduct(productData: CreateProductoData): Promise<ApiResponse<Producto>> {
+export async function createProduct(pais: string, productData: CreateProductoData): Promise<ApiResponse<Producto>> {
   try {
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
     // Verificar que el SKU no exista
-    const existingProduct = await getProductBySku(productData.sku);
+    const existingProduct = await getProductBySku(pais, productData.sku);
     if (existingProduct.success && existingProduct.data) {
       return {
         success: false,
@@ -291,7 +307,7 @@ export async function createProduct(productData: CreateProductoData): Promise<Ap
 
     // Verificar que el EAN no exista si se proporciona
     if (productData.ean) {
-      const { data: existingEan } = await supabase
+      const { data: existingEan } = await db
         .from('productos')
         .select('id_producto')
         .eq('ean', productData.ean)
@@ -310,7 +326,7 @@ export async function createProduct(productData: CreateProductoData): Promise<Ap
     const { canales, imagenes, ...productoBase } = productData;
 
     // Crear el producto
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('productos')
       .insert(productoBase)
       .select()
@@ -330,7 +346,7 @@ export async function createProduct(productData: CreateProductoData): Promise<Ap
         activo: true
       }));
 
-      const { error: canalesError } = await supabase
+      const { error: canalesError } = await db
         .from('productos_canales')
         .insert(canalesData);
 
@@ -387,7 +403,7 @@ export async function createProduct(productData: CreateProductoData): Promise<Ap
           activa: true
         }));
 
-        const { error: imagenesError } = await supabase
+        const { error: imagenesError} = await db
           .from('imagenes_productos')
           .insert(imagenesData);
 
@@ -417,10 +433,13 @@ export async function createProduct(productData: CreateProductoData): Promise<Ap
 /**
  * Actualizar producto
  */
-export async function updateProduct(id: number, updateData: UpdateProductoData): Promise<ApiResponse<Producto>> {
+export async function updateProduct(pais: string, id: number, updateData: UpdateProductoData): Promise<ApiResponse<Producto>> {
   try {
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
     // Verificar que el producto existe
-    const existingProduct = await getProductById(id);
+    const existingProduct = await getProductById(pais, id);
     if (!existingProduct.success || !existingProduct.data) {
       return {
         success: false,
@@ -431,7 +450,7 @@ export async function updateProduct(id: number, updateData: UpdateProductoData):
 
     // Verificar SKU duplicado si se está actualizando
     if (updateData.sku && updateData.sku !== existingProduct.data.sku) {
-      const existingSku = await getProductBySku(updateData.sku);
+      const existingSku = await getProductBySku(pais, updateData.sku);
       if (existingSku.success && existingSku.data) {
         return {
           success: false,
@@ -445,7 +464,7 @@ export async function updateProduct(id: number, updateData: UpdateProductoData):
     const { canales, imagenes, ...productoBase } = updateData;
 
     // Actualizar el producto
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('productos')
       .update({
         ...productoBase,
@@ -462,7 +481,7 @@ export async function updateProduct(id: number, updateData: UpdateProductoData):
     // Actualizar canales si se proporcionaron
     if (canales !== undefined) {
       // Eliminar canales existentes
-      await supabase
+      await db
         .from('productos_canales')
         .delete()
         .eq('id_producto', id);
@@ -475,7 +494,7 @@ export async function updateProduct(id: number, updateData: UpdateProductoData):
           activo: true
         }));
 
-        const { error: canalesError } = await supabase
+        const { error: canalesError } = await db
           .from('productos_canales')
           .insert(canalesData);
 
@@ -488,7 +507,7 @@ export async function updateProduct(id: number, updateData: UpdateProductoData):
     // Actualizar imágenes si se proporcionaron
     if (imagenes !== undefined) {
       // Eliminar imágenes existentes
-      await supabase
+      await db
         .from('imagenes_productos')
         .delete()
         .eq('id_producto', id);
@@ -545,7 +564,7 @@ export async function updateProduct(id: number, updateData: UpdateProductoData):
             activa: true
           }));
 
-          const { error: imagenesError } = await supabase
+          const { error: imagenesError } = await db
             .from('imagenes_productos')
             .insert(imagenesData);
 
@@ -576,10 +595,13 @@ export async function updateProduct(id: number, updateData: UpdateProductoData):
 /**
  * Eliminar producto
  */
-export async function deleteProduct(id: number): Promise<ApiResponse<void>> {
+export async function deleteProduct(pais: string, id: number): Promise<ApiResponse<void>> {
   try {
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
     // Verificar que el producto existe
-    const existingProduct = await getProductById(id);
+    const existingProduct = await getProductById(pais, id);
     if (!existingProduct.success || !existingProduct.data) {
       return {
         success: false,
@@ -589,7 +611,7 @@ export async function deleteProduct(id: number): Promise<ApiResponse<void>> {
     }
 
     // Eliminar el producto (las relaciones se eliminan por CASCADE)
-    const { error } = await supabase
+    const { error } = await db
       .from('productos')
       .delete()
       .eq('id_producto', id);
@@ -620,9 +642,12 @@ export async function deleteProduct(id: number): Promise<ApiResponse<void>> {
 /**
  * Obtener todas las categorías
  */
-export async function getAllCategories(): Promise<ApiResponse<Categoria[]>> {
+export async function getAllCategories(pais: string): Promise<ApiResponse<Categoria[]>> {
   try {
-    const { data, error } = await supabase
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
+    const { data, error } = await db
       .from('categorias')
       .select('*')
       .eq('activa', true)
@@ -651,10 +676,13 @@ export async function getAllCategories(): Promise<ApiResponse<Categoria[]>> {
 /**
  * Crear nueva categoría
  */
-export async function createCategory(categoryData: CreateCategoriaData): Promise<ApiResponse<Categoria>> {
+export async function createCategory(pais: string, categoryData: CreateCategoriaData): Promise<ApiResponse<Categoria>> {
   try {
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
     // Verificar que el nombre no exista
-    const { data: existingCategory } = await supabase
+    const { data: existingCategory } = await db
       .from('categorias')
       .select('id_categoria')
       .eq('nombre', categoryData.nombre)
@@ -669,7 +697,7 @@ export async function createCategory(categoryData: CreateCategoriaData): Promise
     }
 
     // Crear la categoría
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('categorias')
       .insert(categoryData)
       .select()
@@ -702,9 +730,12 @@ export async function createCategory(categoryData: CreateCategoriaData): Promise
 /**
  * Obtener todos los proveedores
  */
-export async function getAllSuppliers(): Promise<ApiResponse<Proveedor[]>> {
+export async function getAllSuppliers(pais: string): Promise<ApiResponse<Proveedor[]>> {
   try {
-    const { data, error } = await supabase
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
+    const { data, error } = await db
       .from('proveedores')
       .select('*')
       .eq('activo', true)
@@ -733,10 +764,13 @@ export async function getAllSuppliers(): Promise<ApiResponse<Proveedor[]>> {
 /**
  * Crear nuevo proveedor
  */
-export async function createSupplier(supplierData: CreateProveedorData): Promise<ApiResponse<Proveedor>> {
+export async function createSupplier(pais: string, supplierData: CreateProveedorData): Promise<ApiResponse<Proveedor>> {
   try {
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
     // Crear el proveedor
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('proveedores')
       .insert(supplierData)
       .select()
@@ -769,9 +803,12 @@ export async function createSupplier(supplierData: CreateProveedorData): Promise
 /**
  * Obtener todos los canales
  */
-export async function getAllChannels(): Promise<ApiResponse<Canal[]>> {
+export async function getAllChannels(pais: string): Promise<ApiResponse<Canal[]>> {
   try {
-    const { data, error } = await supabase
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
+    const { data, error } = await db
       .from('canales')
       .select('*')
       .eq('activo', true)
@@ -804,9 +841,12 @@ export async function getAllChannels(): Promise<ApiResponse<Canal[]>> {
 /**
  * Obtener todas las marcas
  */
-export async function getAllBrands(): Promise<ApiResponse<Marca[]>> {
+export async function getAllBrands(pais: string): Promise<ApiResponse<Marca[]>> {
   try {
-    const { data, error } = await supabase
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
+    const { data, error } = await db
       .from('marcas')
       .select('*')
       .eq('activa', true)
@@ -835,10 +875,13 @@ export async function getAllBrands(): Promise<ApiResponse<Marca[]>> {
 /**
  * Crear nueva marca
  */
-export async function createBrand(brandData: CreateMarcaData): Promise<ApiResponse<Marca>> {
+export async function createBrand(pais: string, brandData: CreateMarcaData): Promise<ApiResponse<Marca>> {
   try {
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
     // Verificar que el nombre no exista
-    const { data: existingBrand } = await supabase
+    const { data: existingBrand } = await db
       .from('marcas')
       .select('id_marca')
       .eq('nombre', brandData.nombre)
@@ -853,7 +896,7 @@ export async function createBrand(brandData: CreateMarcaData): Promise<ApiRespon
     }
 
     // Crear la marca
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('marcas')
       .insert(brandData)
       .select()

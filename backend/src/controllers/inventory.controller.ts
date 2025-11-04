@@ -1,7 +1,9 @@
 import { Request, Response } from 'express';
 import {
   getStockGeneral,
+  getResumenUbicaciones,
   getStockPorUbicacion,
+  getStockIndividualPorUbicacion,
   getStockPorCaja,
   getStockSuelto,
   ajustarStock,
@@ -26,7 +28,8 @@ import {
  */
 export async function getStockGeneralController(req: Request, res: Response): Promise<void> {
   try {
-    const stock = await getStockGeneral();
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
+    const stock = await getStockGeneral(userPais);
     
     res.status(200).json({
       success: true,
@@ -43,11 +46,34 @@ export async function getStockGeneralController(req: Request, res: Response): Pr
 }
 
 /**
+ * Obtener resumen por ubicaciones (para Dashboard)
+ */
+export async function getResumenUbicacionesController(req: Request, res: Response): Promise<void> {
+  try {
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
+    const resumen = await getResumenUbicaciones(userPais);
+    
+    res.status(200).json({
+      success: true,
+      data: resumen
+    });
+  } catch (error) {
+    console.error('Error al obtener resumen de ubicaciones:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Error al obtener resumen de ubicaciones',
+      error: error instanceof Error ? error.message : 'Error desconocido'
+    });
+  }
+}
+
+/**
  * Obtener stock por ubicación
  */
 export async function getStockPorUbicacionController(req: Request, res: Response): Promise<void> {
   try {
-    const stock = await getStockPorUbicacion();
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
+    const stock = await getStockPorUbicacion(userPais);
     
     res.status(200).json({
       success: true,
@@ -64,11 +90,36 @@ export async function getStockPorUbicacionController(req: Request, res: Response
 }
 
 /**
+ * Obtener stock individual por ubicación (sin agrupar)
+ */
+export async function getStockIndividualPorUbicacionController(req: Request, res: Response): Promise<void> {
+  try {
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
+    const idUbicacion = req.query.id_ubicacion ? parseInt(req.query.id_ubicacion as string) : undefined;
+    
+    const stock = await getStockIndividualPorUbicacion(userPais, idUbicacion);
+    
+    res.status(200).json({
+      success: true,
+      data: stock
+    });
+  } catch (error) {
+    console.error('Error al obtener stock individual por ubicación:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Error al obtener stock individual por ubicación',
+      error: error instanceof Error ? error.message : 'Error desconocido'
+    });
+  }
+}
+
+/**
  * Obtener stock por caja
  */
 export async function getStockPorCajaController(req: Request, res: Response): Promise<void> {
   try {
-    const stock = await getStockPorCaja();
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
+    const stock = await getStockPorCaja(userPais);
     
     res.status(200).json({
       success: true,
@@ -89,7 +140,8 @@ export async function getStockPorCajaController(req: Request, res: Response): Pr
  */
 export async function getStockSueltoController(req: Request, res: Response): Promise<void> {
   try {
-    const stock = await getStockSuelto();
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
+    const stock = await getStockSuelto(userPais);
     
     res.status(200).json({
       success: true,
@@ -191,7 +243,8 @@ export async function ajustarStockController(req: Request, res: Response): Promi
  */
 export async function getAllUbicacionesController(req: Request, res: Response): Promise<void> {
   try {
-    const ubicaciones = await getAllUbicaciones();
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
+    const ubicaciones = await getAllUbicaciones(userPais);
     
     res.status(200).json({
       success: true,
@@ -212,6 +265,7 @@ export async function getAllUbicacionesController(req: Request, res: Response): 
  */
 export async function createUbicacionController(req: Request, res: Response): Promise<void> {
   try {
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
     const { nombre, descripcion, tipo, activa } = req.body;
 
     if (!nombre || nombre.trim() === '') {
@@ -222,7 +276,7 @@ export async function createUbicacionController(req: Request, res: Response): Pr
       return;
     }
 
-    const ubicacion = await createUbicacion({
+    const ubicacion = await createUbicacion(userPais, {
       nombre: nombre.trim(),
       descripcion: descripcion || null,
       tipo: tipo || 'bodega',
@@ -249,6 +303,7 @@ export async function createUbicacionController(req: Request, res: Response): Pr
  */
 export async function updateUbicacionController(req: Request, res: Response): Promise<void> {
   try {
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
     const id = parseInt(req.params.id);
     
     if (isNaN(id)) {
@@ -261,7 +316,7 @@ export async function updateUbicacionController(req: Request, res: Response): Pr
 
     const { nombre, descripcion, tipo, activa } = req.body;
 
-    const ubicacion = await updateUbicacion(id, {
+    const ubicacion = await updateUbicacion(userPais, id, {
       nombre,
       descripcion,
       tipo,
@@ -288,6 +343,7 @@ export async function updateUbicacionController(req: Request, res: Response): Pr
  */
 export async function deleteUbicacionController(req: Request, res: Response): Promise<void> {
   try {
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
     const id = parseInt(req.params.id);
     
     if (isNaN(id)) {
@@ -298,7 +354,7 @@ export async function deleteUbicacionController(req: Request, res: Response): Pr
       return;
     }
 
-    await deleteUbicacion(id);
+    await deleteUbicacion(userPais, id);
 
     res.status(200).json({
       success: true,
@@ -323,7 +379,8 @@ export async function deleteUbicacionController(req: Request, res: Response): Pr
  */
 export async function getAllCajasController(req: Request, res: Response): Promise<void> {
   try {
-    const cajas = await getAllCajas();
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
+    const cajas = await getAllCajas(userPais);
     
     res.status(200).json({
       success: true,
@@ -344,6 +401,7 @@ export async function getAllCajasController(req: Request, res: Response): Promis
  */
 export async function createCajaController(req: Request, res: Response): Promise<void> {
   try {
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
     const { codigo_caja, id_ubicacion, estatus } = req.body;
 
     if (!codigo_caja || codigo_caja.trim() === '') {
@@ -362,7 +420,7 @@ export async function createCajaController(req: Request, res: Response): Promise
       return;
     }
 
-    const caja = await createCaja({
+    const caja = await createCaja(userPais, {
       codigo_caja: codigo_caja.trim(),
       id_ubicacion: Number(id_ubicacion),
       estatus: estatus || 'activa'
@@ -388,6 +446,7 @@ export async function createCajaController(req: Request, res: Response): Promise
  */
 export async function updateCajaController(req: Request, res: Response): Promise<void> {
   try {
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
     const id = parseInt(req.params.id);
     
     if (isNaN(id)) {
@@ -400,7 +459,7 @@ export async function updateCajaController(req: Request, res: Response): Promise
 
     const { codigo_caja, id_ubicacion, estatus } = req.body;
 
-    const caja = await updateCaja(id, {
+    const caja = await updateCaja(userPais, id, {
       codigo_caja,
       id_ubicacion: id_ubicacion ? Number(id_ubicacion) : undefined,
       estatus
@@ -426,6 +485,7 @@ export async function updateCajaController(req: Request, res: Response): Promise
  */
 export async function deleteCajaController(req: Request, res: Response): Promise<void> {
   try {
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
     const id = parseInt(req.params.id);
     
     if (isNaN(id)) {
@@ -436,7 +496,7 @@ export async function deleteCajaController(req: Request, res: Response): Promise
       return;
     }
 
-    await deleteCaja(id);
+    await deleteCaja(userPais, id);
 
     res.status(200).json({
       success: true,
@@ -462,6 +522,7 @@ export async function deleteCajaController(req: Request, res: Response): Promise
  */
 export async function buscarStockProductoController(req: Request, res: Response): Promise<void> {
   try {
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
     const { sku } = req.params;
 
     console.log('🚀 [BÚSQUEDA STOCK] Request recibida para SKU:', sku);
@@ -474,7 +535,7 @@ export async function buscarStockProductoController(req: Request, res: Response)
       return;
     }
 
-    const result = await buscarStockProducto(sku);
+    const result = await buscarStockProducto(userPais, sku);
 
     console.log('📋 [BÚSQUEDA STOCK] Resultado:', result.success ? 'ÉXITO' : 'ERROR');
 
@@ -499,6 +560,7 @@ export async function buscarStockProductoController(req: Request, res: Response)
  */
 export async function buscarCajaController(req: Request, res: Response): Promise<void> {
   try {
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
     const { codigo } = req.params;
 
     console.log('🚀 [BÚSQUEDA CAJA] Request recibida para código:', codigo);
@@ -511,7 +573,7 @@ export async function buscarCajaController(req: Request, res: Response): Promise
       return;
     }
 
-    const result = await buscarCaja(codigo);
+    const result = await buscarCaja(userPais, codigo);
 
     console.log('📋 [BÚSQUEDA CAJA] Resultado:', result.success ? 'ÉXITO' : 'ERROR');
     if (result.success && result.data) {

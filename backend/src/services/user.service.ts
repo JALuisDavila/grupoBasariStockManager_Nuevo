@@ -1,4 +1,5 @@
 import { supabase } from '../config/supabase.js';
+import { supabaseColombia } from '../config/supabase-colombia.js';
 import type {
   CreateUsuarioAceptadoData,
   UsuarioAceptado,
@@ -90,6 +91,16 @@ export async function createAcceptedUser(
       throw new Error(`Error en Supabase: ${error.message}`);
     }
 
+    // SINCRONIZAR: Replicar usuario en Supabase Colombia
+    try {
+      await supabaseColombia
+        .from('usuarios_aceptados')
+        .insert(newUser);
+      console.log('✅ Usuario sincronizado en supabase Colombia');
+    } catch (colError) {
+      console.error('⚠️ Error al replicar usuario en supabase Colombia:', colError);
+    }
+
     // 5. Actualizar solicitud a approved
     await supabase
       .from('solicitudes_acceso')
@@ -99,6 +110,20 @@ export async function createAcceptedUser(
         approved_at: new Date().toISOString()
       })
       .eq('id', userData.solicitud_id);
+
+      // SINCRONIZAR: Actualizar solicitud en Supabase Colombia
+      try {
+        await supabaseColombia
+          .from('solicitudes_acceso')
+          .update({
+            status: 'approved',
+            approved_by: adminId,
+            approved_at: new Date().toISOString()
+          })
+          .eq('id', userData.solicitud_id); // correccion
+      } catch (colError) {
+        console.error('⚠️ Error al actualizar solicitud en supabase Colombia:', colError);
+      }
 
     return {
       success: true,

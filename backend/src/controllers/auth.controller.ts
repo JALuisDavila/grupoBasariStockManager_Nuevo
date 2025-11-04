@@ -13,13 +13,22 @@ import type { RegisterRequestBody, CheckStatusRequestBody, AuthProvider } from '
  */
 export async function register(req: Request, res: Response): Promise<void> {
   try {
-    const { clerkUserId, email, provider }: RegisterRequestBody = req.body;
+    const { clerkUserId, nombreCompleto, email, provider }: RegisterRequestBody = req.body;
 
     // Validar campos requeridos
-    if (!clerkUserId || !email || !provider) {
+    if (!clerkUserId || !nombreCompleto || !email || !provider) {
       res.status(400).json({
         success: false,
-        message: 'Faltan campos requeridos: clerkUserId, email, provider'
+        message: 'Faltan campos requeridos: clerkUserId, nombreCompleto, email, provider'
+      });
+      return;
+    }
+
+    // Validar longitud del nombre completo
+    if (nombreCompleto.trim().length < 3) {
+      res.status(400).json({
+        success: false,
+        message: 'El nombre completo debe tener al menos 3 caracteres'
       });
       return;
     }
@@ -43,8 +52,8 @@ export async function register(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    // Llamar al servicio
-    const result = await registerUser(clerkUserId, email, provider as AuthProvider);
+    // Llamar al servicio (sin contraseña)
+    const result = await registerUser(clerkUserId, nombreCompleto, email, provider as AuthProvider);
 
     // Retornar respuesta
     if (result.success) {

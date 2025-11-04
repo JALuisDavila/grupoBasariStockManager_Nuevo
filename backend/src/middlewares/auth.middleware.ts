@@ -189,7 +189,15 @@ export async function verifyAuth(
     // Obtener userId del header o del body
     const userId = req.headers['x-user-id'] as string || req.body?.userId;
 
+    console.log('🔐 [VERIFY AUTH] Headers recibidos:', {
+      'x-user-id': req.headers['x-user-id'],
+      'x-user-pais': req.headers['x-user-pais'],
+      'content-type': req.headers['content-type']
+    });
+    console.log('🔐 [VERIFY AUTH] userId extraído:', userId);
+
     if (!userId) {
+      console.log('❌ [VERIFY AUTH] No se encontró userId - retornando 401');
       res.status(401).json({
         success: false,
         message: 'Usuario no autenticado'
@@ -199,9 +207,11 @@ export async function verifyAuth(
 
     // Agregar userId al request para uso posterior
     (req as any).userId = userId;
+    console.log('✅ [VERIFY AUTH] Autenticación exitosa para userId:', userId);
     next();
 
   } catch (error) {
+    console.error('❌ [VERIFY AUTH] Error al verificar autenticación:', error);
     res.status(500).json({
       success: false,
       message: 'Error al verificar autenticación',

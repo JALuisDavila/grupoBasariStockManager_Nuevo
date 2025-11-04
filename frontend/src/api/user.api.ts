@@ -1,4 +1,5 @@
 import { apiClient } from './client';
+import type { AuthenticatedUser } from '../types/auth';
 
 // ==========================================
 // API DE USUARIOS
@@ -21,7 +22,7 @@ export interface UploadAvatarResponse {
 export interface UpdateProfileResponse {
   success: boolean;
   message: string;
-  data?: any;
+  data?: AuthenticatedUser;
   error?: string;
 }
 
@@ -35,12 +36,13 @@ export async function updateProfile(data: UpdateProfileData, userId: string): Pr
         'x-user-id': userId
       }
     });
-    return response;
-  } catch (error: any) {
+    return response as unknown as UpdateProfileResponse;
+  } catch (error) {
+    const err = error as Error & { error?: string };
     return {
       success: false,
-      message: error?.message || 'Error al actualizar perfil',
-      error: error?.error
+      message: err?.message || 'Error al actualizar perfil',
+      error: err?.error
     };
   }
 }
@@ -63,11 +65,12 @@ export async function uploadAvatar(file: File, userId: string): Promise<UploadAv
 
     const data = await response.json();
     return data;
-  } catch (error: any) {
+  } catch (error) {
+    const err = error as Error & { error?: string };
     return {
       success: false,
-      message: error?.message || 'Error al subir imagen',
-      error: error?.error
+      message: err?.message || 'Error al subir imagen',
+      error: err?.error
     };
   }
 }

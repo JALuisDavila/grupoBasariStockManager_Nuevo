@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '../hooks/useAuth';
+import { useCountry } from '../hooks/useCountry';
 import { canCreateCatalog } from '../utils/permissions';
 import { Button } from '../components/Button';
 import { Input } from '../components/Input';
@@ -34,6 +35,7 @@ type ViewMode = 'cards' | 'table';
 
 export const Products: React.FC = () => {
   const { authenticatedUser } = useAuth();
+  const { puedeEscribir, paisSeleccionado } = useCountry();
   
   // Vista activa
   const [viewMode, setViewMode] = useState<ViewMode>('cards');
@@ -475,8 +477,11 @@ export const Products: React.FC = () => {
           </button>
           {canCreateCatalog(authenticatedUser?.rol) && (
             <button
-              onClick={() => setShowForm(true)}
+              onClick={() => puedeEscribir && setShowForm(true)}
               className="dashboard-action-btn dashboard-action-btn-primary"
+              disabled={!puedeEscribir}
+              title={!puedeEscribir ? `Solo lectura en ${paisSeleccionado}` : 'Crear nuevo producto'}
+              style={{ opacity: puedeEscribir ? 1 : 0.5, cursor: puedeEscribir ? 'pointer' : 'not-allowed' }}
             >
               ➕ Nuevo Producto
             </button>

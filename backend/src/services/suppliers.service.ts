@@ -1,4 +1,5 @@
 import { supabase } from '../config/supabase.js';
+import { getSupabaseClient, normalizarPais } from '../utils/db-selector.js';
 
 export interface Supplier {
   id_proveedor: number;
@@ -31,9 +32,12 @@ export interface UpdateSupplierData {
   activo?: boolean;
 }
 
-export async function getAllSuppliers(): Promise<Supplier[]> {
+export async function getAllSuppliers(pais: string): Promise<Supplier[]> {
   try {
-    const { data, error } = await supabase
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
+    const { data, error } = await db
       .from('proveedores')
       .select(`
         *,
@@ -56,9 +60,12 @@ export async function getAllSuppliers(): Promise<Supplier[]> {
   }
 }
 
-export async function getSupplierById(id: number): Promise<Supplier | null> {
+export async function getSupplierById(pais: string, id: number): Promise<Supplier | null> {
   try {
-    const { data, error } = await supabase
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
+    const { data, error } = await db
       .from('proveedores')
       .select(`
         *,
@@ -85,9 +92,12 @@ export async function getSupplierById(id: number): Promise<Supplier | null> {
   }
 }
 
-export async function createSupplier(supplierData: CreateSupplierData): Promise<Supplier> {
+export async function createSupplier(pais: string, supplierData: CreateSupplierData): Promise<Supplier> {
   try {
-    const { data, error } = await supabase
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
+    const { data, error } = await db
       .from('proveedores')
       .insert([supplierData])
       .select()
@@ -105,9 +115,12 @@ export async function createSupplier(supplierData: CreateSupplierData): Promise<
   }
 }
 
-export async function updateSupplier(id: number, updateData: UpdateSupplierData): Promise<Supplier | null> {
+export async function updateSupplier(pais: string, id: number, updateData: UpdateSupplierData): Promise<Supplier | null> {
   try {
-    const { data, error } = await supabase
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
+    const { data, error } = await db
       .from('proveedores')
       .update(updateData)
       .eq('id_proveedor', id)
@@ -129,10 +142,13 @@ export async function updateSupplier(id: number, updateData: UpdateSupplierData)
   }
 }
 
-export async function deleteSupplier(id: number): Promise<boolean> {
+export async function deleteSupplier(pais: string, id: number): Promise<boolean> {
   try {
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
     // Verificar si hay productos asociados
-    const { data: products, error: productsError } = await supabase
+    const { data: products, error: productsError } = await db
       .from('productos')
       .select('id_producto')
       .eq('id_proveedor', id)
@@ -147,7 +163,7 @@ export async function deleteSupplier(id: number): Promise<boolean> {
       throw new Error('No se puede eliminar el proveedor porque tiene productos asociados');
     }
 
-    const { error } = await supabase
+    const { error } = await db
       .from('proveedores')
       .delete()
       .eq('id_proveedor', id);

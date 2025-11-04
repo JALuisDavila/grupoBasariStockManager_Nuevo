@@ -29,23 +29,37 @@ export function RegisterComplete() {
   }, [isLoaded, clerkUser]);
 
   const processRegistration = async () => {
-    if (!clerkUser) return;
+    console.log('🔔 [REGISTER COMPLETE] Iniciando proceso de registro');
+    console.log('🔔 [REGISTER COMPLETE] clerkUser:', clerkUser);
+    
+    if (!clerkUser) {
+      console.log('❌ [REGISTER COMPLETE] No hay clerkUser');
+      return;
+    }
 
     try {
       // Obtener datos del usuario desde Clerk
       const email = clerkUser.primaryEmailAddress?.emailAddress;
       const provider = clerkUser.externalAccounts[0]?.provider || 'google';
       
+      console.log('📧 [REGISTER COMPLETE] Email:', email);
+      console.log('🔐 [REGISTER COMPLETE] Provider:', provider);
+      console.log('🆔 [REGISTER COMPLETE] Clerk ID:', clerkUser.id);
+      
       if (!email) {
         throw new Error('No se pudo obtener el email del usuario');
       }
 
+      console.log('📡 [REGISTER COMPLETE] Llamando a registerUser...');
+      
       // Registrar en el backend
       const response = await registerUser(
         clerkUser.id,
         email,
         provider as 'google' | 'microsoft'
       );
+
+      console.log('✅ [REGISTER COMPLETE] Respuesta del backend:', response);
 
       if (response.success && response.data) {
         // Guardar en el contexto
@@ -57,11 +71,14 @@ export function RegisterComplete() {
         });
 
         // Redirigir a waiting-approval
+        console.log('✅ [REGISTER COMPLETE] Redirigiendo a waiting-approval');
         navigate('/waiting-approval');
       } else {
+        console.log('❌ [REGISTER COMPLETE] Error en respuesta:', response.message);
         setError(response.message || 'Error al crear la solicitud');
       }
     } catch (err: any) {
+      console.error('❌ [REGISTER COMPLETE] Error capturado:', err);
       setError(err.message || 'Error al procesar el registro');
     }
   };

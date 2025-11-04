@@ -1,4 +1,4 @@
-import axios from 'axios';
+import axios, { type InternalAxiosRequestConfig, type AxiosResponse, type AxiosError } from 'axios';
 
 // ==========================================
 // CLIENTE HTTP (AXIOS)
@@ -17,28 +17,41 @@ export const apiClient = axios.create({
   timeout: 10000, // 10 segundos
 });
 
-// Interceptor para agregar token en cada request (si existe)
+// Interceptor para agregar headers automáticamente
 apiClient.interceptors.request.use(
-  (config: any) => {
-    // Aquí se agregaría el token si fuera necesario
-    // const token = getAuthToken();
-    // if (token) {
-    //   config.headers.Authorization = `Bearer ${token}`;
-    // }
+  (config: InternalAxiosRequestConfig) => {
+    // Agregar país seleccionado (BD objetivo)
+    const paisSeleccionado = localStorage.getItem('pais_seleccionado') || 'mexico';
+    config.headers['X-User-Pais'] = paisSeleccionado;
+    
+    // Agregar userId para autenticación
+    // Usar sessionStorage para sesiones independientes por pestaña
+    const authUser = sessionStorage.getItem('authenticated_user');
+    if (authUser) {
+      try {
+        const userData = JSON.parse(authUser);
+        if (userData?.id) {
+          config.headers['X-User-Id'] = userData.id;
+        }
+      } catch (error) {
+        console.error('Error al parsear authenticated_user:', error);
+      }
+    }
+    
     return config;
   },
-  (error: any) => {
+  (error: AxiosError) => {
     return Promise.reject(error);
   }
 );
 
 // Interceptor para manejar respuestas y errores
 apiClient.interceptors.response.use(
-  (response: any) => {
+  (response: AxiosResponse) => {
     // Retornar solo la data
     return response.data;
   },
-  (error: any) => {
+  (error: AxiosError) => {
     // Manejo de errores simplificado
     console.log('🔍 [AXIOS ERROR]', error.response?.status, error.response?.data);
     

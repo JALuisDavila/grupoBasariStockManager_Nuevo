@@ -7,12 +7,16 @@ import { apiClient } from './client';
 export interface InventoryItem {
   id_producto: number;
   sku: string;
+  ean?: string;
   descripcion: string;
+  modelo?: string;
+  marca?: string;
+  categoria?: string;
   stock_total: number;
   ubicaciones: number;
   cajas_usadas: number;
-  marca?: string;
-  categoria?: string;
+  total_cajas?: number;
+  total_sueltos?: number;
   ultimo_movimiento?: string;
 }
 
@@ -25,6 +29,22 @@ export interface StockByLocation {
   cantidad_en_ubicacion: number;
   num_cajas: number;
   tipo: string;
+}
+
+export interface StockIndividual {
+  id_stock: number;
+  id_producto: number;
+  sku: string;
+  ean: string;
+  descripcion: string;
+  modelo: string;
+  marca: string;
+  id_ubicacion: number;
+  ubicacion: string;
+  codigo_caja: string | null;
+  estado_caja: string | null;
+  tipo: string;
+  cantidad: number;
 }
 
 export interface StockByBox {
@@ -81,6 +101,12 @@ export interface StockByLocationResponse {
   message?: string;
 }
 
+export interface StockIndividualResponse {
+  success: boolean;
+  data: StockIndividual[];
+  message?: string;
+}
+
 export interface StockByBoxResponse {
   success: boolean;
   data: StockByBox[];
@@ -123,6 +149,36 @@ export async function getStockGeneral(): Promise<InventoryResponse> {
 }
 
 /**
+ * Obtener resumen por ubicaciones (para Dashboard)
+ */
+export interface ResumenUbicacion {
+  id_ubicacion: number;
+  nombre: string;
+  tipo: string;
+  total_piezas: number;
+  total_cajas: number;
+  piezas_en_cajas: number;
+  piezas_sueltas: number;
+  total_productos: number;
+}
+
+export interface ResumenUbicacionesResponse {
+  success: boolean;
+  data: ResumenUbicacion[];
+  message?: string;
+}
+
+export async function getResumenUbicaciones(): Promise<ResumenUbicacionesResponse> {
+  try {
+    const response = await apiClient.get('/inventory/stock/resumen-ubicaciones');
+    return response as unknown as ResumenUbicacionesResponse;
+  } catch (error: any) {
+    console.error('Error al obtener resumen de ubicaciones:', error);
+    throw error;
+  }
+}
+
+/**
  * Obtener stock por ubicación
  */
 export async function getStockPorUbicacion(): Promise<StockByLocationResponse> {
@@ -131,6 +187,20 @@ export async function getStockPorUbicacion(): Promise<StockByLocationResponse> {
     return response as unknown as StockByLocationResponse;
   } catch (error: any) {
     console.error('Error al obtener stock por ubicación:', error);
+    throw error;
+  }
+}
+
+/**
+ * Obtener stock individual por ubicación (sin agrupar)
+ */
+export async function getStockIndividualPorUbicacion(idUbicacion?: number): Promise<StockIndividualResponse> {
+  try {
+    const params = idUbicacion ? { id_ubicacion: idUbicacion } : {};
+    const response = await apiClient.get('/inventory/stock/individual-por-ubicacion', { params });
+    return response as unknown as StockIndividualResponse;
+  } catch (error: any) {
+    console.error('Error al obtener stock individual por ubicación:', error);
     throw error;
   }
 }

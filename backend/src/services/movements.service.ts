@@ -2,6 +2,7 @@
 // SERVICE: MOVIMIENTOS DE INVENTARIO
 // ==========================================
 import { supabase } from '../config/supabase.js';
+import { getSupabaseClient, getSupabaseUsuarios, normalizarPais } from '../utils/db-selector.js';
 import type {
   Movimiento,
   MovimientoCompleto,
@@ -15,21 +16,15 @@ import type {
 // ==========================================
 // OBTENER TODOS LOS MOVIMIENTOS
 // ==========================================
-export async function getAllMovimientos(filtros?: MovimientosFiltros): Promise<MovimientoCompleto[]> {
+export async function getAllMovimientos(pais: string, filtros?: MovimientosFiltros): Promise<MovimientoCompleto[]> {
   try {
-    // Intentar hacer el JOIN con usuarios_aceptados
-    let query = supabase
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
+    // Query sin hints de FK (compatible con cualquier BD)
+    let query = db
       .from('movimientos')
-      .select(`
-        *,
-        productos!id_producto (sku, descripcion),
-        ubicaciones_origen:ubicaciones!id_ubicacion_origen (nombre),
-        ubicaciones_destino:ubicaciones!id_ubicacion_destino (nombre),
-        cajas_origen:cajas!id_caja_origen (codigo_caja),
-        cajas_destino:cajas!id_caja_destino (codigo_caja),
-        proveedores!id_proveedor (nombre),
-        canales!id_canal (nombre)
-      `)
+      .select('*')
       .order('fecha_creacion', { ascending: false });
 
     // Aplicar filtros
@@ -64,55 +59,80 @@ export async function getAllMovimientos(filtros?: MovimientosFiltros): Promise<M
       query = query.eq('numero_envio_full', filtros.numero_envio_full);
     }
 
-    const { data, error } = await query;
+    const { data: movimientos, error } = await query;
 
     if (error) throw error;
-
-    // Intentar obtener datos de usuarios si la tabla existe
-    const datosUsuarios: Record<string, { email?: string; nombre_completo?: string }> = {};
-    
-    if (data && data.length > 0) {
-      const userIds = new Set<string>();
-      data.forEach((mov: any) => {
-        if (mov.creado_por) userIds.add(mov.creado_por);
-        if (mov.aprobado_por) userIds.add(mov.aprobado_por);
-      });
-
-      // Intentar obtener usuarios de la tabla usuarios_aceptados
-      try {
-        const { data: usuarios } = await supabase
-          .from('usuarios_aceptados')
-          .select('id, email, nombre_completo')
-          .in('id', Array.from(userIds));
-
-        if (usuarios) {
-          usuarios.forEach(user => {
-            datosUsuarios[user.id] = {
-              email: user.email,
-              nombre_completo: user.nombre_completo
-            };
-          });
-        }
-      } catch (userError) {
-        console.log('⚠️ No se pudo obtener datos de usuarios (tabla puede no existir):', userError);
-      }
+    if (!movimientos || movimientos.length === 0) {
+      return [];
     }
 
-    // Mapear datos con información completa
-    const movimientosCompletos: MovimientoCompleto[] = (data || []).map((mov: any) => {
+    // Obtener IDs únicos para hacer queries manuales
+    const productIds = new Set<number>();
+    const ubicacionIds = new Set<number>();
+    const cajaIds = new Set<number>();
+    const proveedorIds = new Set<number>();
+    const canalIds = new Set<number>();
+    const userIds = new Set<string>();
+
+    movimientos.forEach((mov: any) => {
+      if (mov.id_producto) productIds.add(mov.id_producto);
+      if (mov.id_ubicacion_origen) ubicacionIds.add(mov.id_ubicacion_origen);
+      if (mov.id_ubicacion_destino) ubicacionIds.add(mov.id_ubicacion_destino);
+      if (mov.id_caja_origen) cajaIds.add(mov.id_caja_origen);
+      if (mov.id_caja_destino) cajaIds.add(mov.id_caja_destino);
+      if (mov.id_proveedor) proveedorIds.add(mov.id_proveedor);
+      if (mov.id_canal) canalIds.add(mov.id_canal);
+      if (mov.creado_por) userIds.add(mov.creado_por);
+      if (mov.aprobado_por) userIds.add(mov.aprobado_por);
+    });
+
+    // Obtener datos relacionados en paralelo
+    const [productosData, ubicacionesData, cajasData, proveedoresData, canalesData, usuariosData] = await Promise.all([
+      productIds.size > 0 ? db.from('productos').select('id_producto, sku, descripcion').in('id_producto', Array.from(productIds)) : Promise.resolve({ data: [] }),
+      ubicacionIds.size > 0 ? db.from('ubicaciones').select('id_ubicacion, nombre').in('id_ubicacion', Array.from(ubicacionIds)) : Promise.resolve({ data: [] }),
+      cajaIds.size > 0 ? db.from('cajas').select('id_caja, codigo_caja').in('id_caja', Array.from(cajaIds)) : Promise.resolve({ data: [] }),
+      proveedorIds.size > 0 ? db.from('proveedores').select('id_proveedor, nombre').in('id_proveedor', Array.from(proveedorIds)) : Promise.resolve({ data: [] }),
+      canalIds.size > 0 ? db.from('canales').select('id_canal, nombre').in('id_canal', Array.from(canalIds)) : Promise.resolve({ data: [] }),
+      userIds.size > 0 ? getSupabaseUsuarios().from('usuarios_aceptados').select('id, email, nombre_completo').in('id', Array.from(userIds)) : Promise.resolve({ data: [] })
+    ]);
+
+    // Crear mapas para búsqueda rápida
+    const productosMap = new Map((productosData.data || []).map((p: any) => [p.id_producto, p]));
+    const ubicacionesMap = new Map((ubicacionesData.data || []).map((u: any) => [u.id_ubicacion, u]));
+    const cajasMap = new Map((cajasData.data || []).map((c: any) => [c.id_caja, c]));
+    const proveedoresMap = new Map((proveedoresData.data || []).map((p: any) => [p.id_proveedor, p]));
+    const canalesMap = new Map((canalesData.data || []).map((c: any) => [c.id_canal, c]));
+    const datosUsuarios: Record<string, { email?: string; nombre_completo?: string }> = {};
+    
+    (usuariosData.data || []).forEach((user: any) => {
+      datosUsuarios[user.id] = {
+        email: user.email,
+        nombre_completo: user.nombre_completo
+      };
+    });
+
+    // Mapear movimientos con datos relacionados
+    const movimientosCompletos: MovimientoCompleto[] = movimientos.map((mov: any) => {
+      const producto = productosMap.get(mov.id_producto);
+      const ubicacionOrigen = ubicacionesMap.get(mov.id_ubicacion_origen);
+      const ubicacionDestino = ubicacionesMap.get(mov.id_ubicacion_destino);
+      const cajaOrigen = cajasMap.get(mov.id_caja_origen);
+      const cajaDestino = cajasMap.get(mov.id_caja_destino);
+      const proveedor = proveedoresMap.get(mov.id_proveedor);
+      const canal = canalesMap.get(mov.id_canal);
       const usuarioCreador = datosUsuarios[mov.creado_por] || {};
       const usuarioAprobador = datosUsuarios[mov.aprobado_por] || {};
       
       return {
         ...mov,
-        producto_sku: mov.productos?.sku,
-        producto_descripcion: mov.productos?.descripcion,
-        ubicacion_origen_nombre: mov.ubicaciones_origen?.nombre,
-        ubicacion_destino_nombre: mov.ubicaciones_destino?.nombre,
-        caja_origen_codigo: mov.cajas_origen?.codigo_caja,
-        caja_destino_codigo: mov.cajas_destino?.codigo_caja,
-        proveedor_nombre: mov.proveedores?.nombre,
-        canal_nombre: mov.canales?.nombre,
+        producto_sku: producto?.sku,
+        producto_descripcion: producto?.descripcion,
+        ubicacion_origen_nombre: ubicacionOrigen?.nombre,
+        ubicacion_destino_nombre: ubicacionDestino?.nombre,
+        caja_origen_codigo: cajaOrigen?.codigo_caja,
+        caja_destino_codigo: cajaDestino?.codigo_caja,
+        proveedor_nombre: proveedor?.nombre,
+        canal_nombre: canal?.nombre,
         creado_por_email: usuarioCreador.email,
         creado_por_nombre: usuarioCreador.nombre_completo,
         aprobado_por_email: usuarioAprobador.email,
@@ -121,8 +141,8 @@ export async function getAllMovimientos(filtros?: MovimientosFiltros): Promise<M
     });
 
     return movimientosCompletos;
-  } catch (error) {
-    console.error('Error al obtener movimientos:', error);
+  } catch (error: any) {
+    console.error('❌ Error al obtener movimientos:', error);
     throw error;
   }
 }
@@ -130,62 +150,46 @@ export async function getAllMovimientos(filtros?: MovimientosFiltros): Promise<M
 // ==========================================
 // OBTENER MOVIMIENTO POR ID
 // ==========================================
-export async function getMovimientoById(id: number): Promise<MovimientoCompleto | null> {
+export async function getMovimientoById(pais: string, id: number): Promise<MovimientoCompleto | null> {
   try {
-    const { data, error } = await supabase
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
+    const { data: movimiento, error } = await db
       .from('movimientos')
-      .select(`
-        *,
-        productos!id_producto (sku, descripcion),
-        ubicaciones_origen:ubicaciones!id_ubicacion_origen (nombre),
-        ubicaciones_destino:ubicaciones!id_ubicacion_destino (nombre),
-        cajas_origen:cajas!id_caja_origen (codigo_caja),
-        cajas_destino:cajas!id_caja_destino (codigo_caja),
-        proveedores!id_proveedor (nombre),
-        canales!id_canal (nombre)
-      `)
+      .select('*')
       .eq('id_movimiento', id)
       .single();
 
     if (error) throw error;
-    if (!data) return null;
+    if (!movimiento) return null;
 
-    // Intentar obtener datos de usuarios
-    let usuarioCreador = {};
-    let usuarioAprobador = {};
-    
-    try {
-      if (data.creado_por) {
-        const { data: usuario } = await supabase
-          .from('usuarios_aceptados')
-          .select('email, nombre_completo')
-          .eq('id', data.creado_por)
-          .single();
-        if (usuario) usuarioCreador = usuario;
-      }
-      
-      if (data.aprobado_por) {
-        const { data: aprobador } = await supabase
-          .from('usuarios_aceptados')
-          .select('email, nombre_completo')
-          .eq('id', data.aprobado_por)
-          .single();
-        if (aprobador) usuarioAprobador = aprobador;
-      }
-    } catch (userError) {
-      console.log('⚠️ No se pudo obtener datos de usuarios:', userError);
-    }
+    // Obtener datos relacionados en paralelo
+    const [productoData, ubicOrigenData, ubicDestinoData, cajaOrigenData, cajaDestinoData, proveedorData, canalData, usuariosData] = await Promise.all([
+      movimiento.id_producto ? db.from('productos').select('sku, descripcion').eq('id_producto', movimiento.id_producto).single() : Promise.resolve({ data: null }),
+      movimiento.id_ubicacion_origen ? db.from('ubicaciones').select('nombre').eq('id_ubicacion', movimiento.id_ubicacion_origen).single() : Promise.resolve({ data: null }),
+      movimiento.id_ubicacion_destino ? db.from('ubicaciones').select('nombre').eq('id_ubicacion', movimiento.id_ubicacion_destino).single() : Promise.resolve({ data: null }),
+      movimiento.id_caja_origen ? db.from('cajas').select('codigo_caja').eq('id_caja', movimiento.id_caja_origen).single() : Promise.resolve({ data: null }),
+      movimiento.id_caja_destino ? db.from('cajas').select('codigo_caja').eq('id_caja', movimiento.id_caja_destino).single() : Promise.resolve({ data: null }),
+      movimiento.id_proveedor ? db.from('proveedores').select('nombre').eq('id_proveedor', movimiento.id_proveedor).single() : Promise.resolve({ data: null }),
+      movimiento.id_canal ? db.from('canales').select('nombre').eq('id_canal', movimiento.id_canal).single() : Promise.resolve({ data: null }),
+      (movimiento.creado_por || movimiento.aprobado_por) ? getSupabaseUsuarios().from('usuarios_aceptados').select('id, email, nombre_completo').in('id', [movimiento.creado_por, movimiento.aprobado_por].filter(Boolean)) : Promise.resolve({ data: [] })
+    ]);
+
+    const usuariosMap = new Map((usuariosData.data || []).map((u: any) => [u.id, u]));
+    const usuarioCreador = usuariosMap.get(movimiento.creado_por) || {};
+    const usuarioAprobador = usuariosMap.get(movimiento.aprobado_por) || {};
 
     const movimientoCompleto: MovimientoCompleto = {
-      ...data,
-      producto_sku: data.productos?.sku,
-      producto_descripcion: data.productos?.descripcion,
-      ubicacion_origen_nombre: data.ubicaciones_origen?.nombre,
-      ubicacion_destino_nombre: data.ubicaciones_destino?.nombre,
-      caja_origen_codigo: data.cajas_origen?.codigo_caja,
-      caja_destino_codigo: data.cajas_destino?.codigo_caja,
-      proveedor_nombre: data.proveedores?.nombre,
-      canal_nombre: data.canales?.nombre,
+      ...movimiento,
+      producto_sku: productoData.data?.sku,
+      producto_descripcion: productoData.data?.descripcion,
+      ubicacion_origen_nombre: ubicOrigenData.data?.nombre,
+      ubicacion_destino_nombre: ubicDestinoData.data?.nombre,
+      caja_origen_codigo: cajaOrigenData.data?.codigo_caja,
+      caja_destino_codigo: cajaDestinoData.data?.codigo_caja,
+      proveedor_nombre: proveedorData.data?.nombre,
+      canal_nombre: canalData.data?.nombre,
       creado_por_email: (usuarioCreador as any)?.email,
       creado_por_nombre: (usuarioCreador as any)?.nombre_completo,
       aprobado_por_email: (usuarioAprobador as any)?.email,
@@ -202,9 +206,12 @@ export async function getMovimientoById(id: number): Promise<MovimientoCompleto 
 // ==========================================
 // CREAR UN SOLO MOVIMIENTO
 // ==========================================
-export async function createMovimiento(movimientoData: CreateMovimientoData): Promise<Movimiento> {
+export async function createMovimiento(pais: string, movimientoData: CreateMovimientoData): Promise<Movimiento> {
   try {
-    const { data, error } = await supabase
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
+    const { data, error } = await db
       .from('movimientos')
       .insert([movimientoData])
       .select()
@@ -223,9 +230,13 @@ export async function createMovimiento(movimientoData: CreateMovimientoData): Pr
 // CREAR MÚLTIPLES MOVIMIENTOS (LOTE)
 // ==========================================
 export async function createMovimientosLote(
+  pais: string,
   loteData: CreateMovimientosLoteData
 ): Promise<MovimientosCreatedResponse> {
   try {
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
     const { tipo_movimiento, tipo_ajuste, id_proveedor, id_canal, numero_envio_full, items, creado_por } = loteData;
 
     // Mapear items a movimientos individuales
@@ -250,7 +261,7 @@ export async function createMovimientosLote(
     }));
 
     // Insertar todos los movimientos
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('movimientos')
       .insert(movimientos)
       .select('*');
@@ -292,7 +303,7 @@ export async function createMovimientosLote(
         console.log(`🔍 Procesando caja: ${codigoCaja} (${cajaInfo.items.length} productos)`);
         
         // Verificar si la caja ya existe
-        const { data: cajaExistente } = await supabase
+        const { data: cajaExistente } = await db
           .from('cajas')
           .select('id_caja')
           .eq('codigo_caja', codigoCaja)
@@ -302,7 +313,7 @@ export async function createMovimientosLote(
           console.log(`✨ Creando nueva caja mixeada: ${codigoCaja}`);
           
           // Crear caja temporal ligada al primer movimiento
-          const { data: nuevaCaja, error: errorCaja } = await supabase
+          const { data: nuevaCaja, error: errorCaja } = await db
             .from('cajas')
             .insert([{
               codigo_caja: codigoCaja,
@@ -322,7 +333,7 @@ export async function createMovimientosLote(
             // Actualizar TODOS los movimientos que usan esta caja con el id_caja_destino
             for (const item of cajaInfo.items) {
               if (item.id_movimiento) {
-                await supabase
+                await db
                   .from('movimientos')
                   .update({ id_caja_destino: nuevaCaja.id_caja })
                   .eq('id_movimiento', item.id_movimiento);
@@ -337,7 +348,7 @@ export async function createMovimientosLote(
           // Actualizar TODOS los movimientos con el id_caja existente
           for (const item of cajaInfo.items) {
             if (item.id_movimiento) {
-              await supabase
+              await db
                 .from('movimientos')
                 .update({ id_caja_destino: cajaExistente.id_caja })
                 .eq('id_movimiento', item.id_movimiento);
@@ -353,7 +364,7 @@ export async function createMovimientosLote(
     if (tipo_movimiento === 'ajuste' && data && data.length > 0) {
       console.log(`🔧 Ajuste detectado, ejecutando inmediatamente...`);
       for (const movimiento of data) {
-        await aprobarMovimiento(movimiento.id_movimiento);
+        await aprobarMovimiento(pais, movimiento.id_movimiento);
       }
       return {
         success: true,
@@ -373,7 +384,7 @@ export async function createMovimientosLote(
       console.log(`🔒 Creando reservas automáticas para ${data?.length} movimientos de tipo "${tipo_movimiento}"`);
       
       for (const movimiento of (data || [])) {
-        await crearReservaAutomatica(movimiento);
+        await crearReservaAutomatica(pais, movimiento);
       }
     }
     
@@ -385,10 +396,10 @@ export async function createMovimientosLote(
         for (const movimiento of data) {
           try {
             // Ejecutar el traslado
-            await aprobarTraslado(movimiento);
+            await aprobarTraslado(pais, movimiento);
             
             // Marcar el movimiento como aprobado
-            const { error: errorUpdate } = await supabase
+            const { error: errorUpdate } = await db
               .from('movimientos')
               .update({
                 estado: 'aprobado',
@@ -441,8 +452,11 @@ export async function createMovimientosLote(
 // ==========================================
 // CREAR RESERVA AUTOMÁTICA (al guardar como pendiente)
 // ==========================================
-async function crearReservaAutomatica(movimiento: Movimiento): Promise<void> {
+async function crearReservaAutomatica(pais: string, movimiento: Movimiento): Promise<void> {
   try {
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
     const {
       id_producto,
       cantidad,
@@ -460,7 +474,7 @@ async function crearReservaAutomatica(movimiento: Movimiento): Promise<void> {
     console.log(`🔒 Creando reserva: Producto ${id_producto}, Cantidad ${cantidad}, Ubicación ${id_ubicacion_origen}, Caja ${id_caja_origen || 'suelta'}`);
 
     // PASO 1: Buscar stock disponible (tipo 'general')
-    let query = supabase
+    let query = db
       .from('stock')
       .select('*')
       .eq('id_producto', id_producto)
@@ -488,7 +502,7 @@ async function crearReservaAutomatica(movimiento: Movimiento): Promise<void> {
 
     // PASO 2: Restar del stock general
     const nuevaCantidadGeneral = stockGeneral.cantidad - cantidad;
-    const { error: errorRestaGeneral } = await supabase
+    const { error: errorRestaGeneral } = await db
       .from('stock')
       .update({ 
         cantidad: nuevaCantidadGeneral,
@@ -501,7 +515,7 @@ async function crearReservaAutomatica(movimiento: Movimiento): Promise<void> {
     console.log(`✅ Stock general actualizado: ${stockGeneral.cantidad} → ${nuevaCantidadGeneral}`);
 
     // PASO 3: Crear o actualizar registro de reserva
-    let queryReserva = supabase
+    let queryReserva = db
       .from('stock')
       .select('*')
       .eq('id_producto', id_producto)
@@ -519,7 +533,7 @@ async function crearReservaAutomatica(movimiento: Movimiento): Promise<void> {
     if (stockReserva) {
       // Ya existe un registro de reserva, sumarle
       const nuevaCantidadReserva = stockReserva.cantidad + cantidad;
-      const { error: errorUpdateReserva } = await supabase
+      const { error: errorUpdateReserva } = await db
         .from('stock')
         .update({ 
           cantidad: nuevaCantidadReserva,
@@ -531,7 +545,7 @@ async function crearReservaAutomatica(movimiento: Movimiento): Promise<void> {
       console.log(`✅ Reserva actualizada: ${stockReserva.cantidad} → ${nuevaCantidadReserva}`);
     } else {
       // No existe, crear nuevo registro de reserva
-      const { error: errorInsertReserva } = await supabase
+      const { error: errorInsertReserva } = await db
         .from('stock')
         .insert([{
           id_producto,
@@ -556,12 +570,16 @@ async function crearReservaAutomatica(movimiento: Movimiento): Promise<void> {
 // ACTUALIZAR MOVIMIENTO (APROBAR/RECHAZAR)
 // ==========================================
 export async function updateMovimiento(
+  pais: string,
   id: number,
   updateData: UpdateMovimientoData
 ): Promise<Movimiento> {
   try {
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
     // Obtener el movimiento actual antes de actualizarlo
-    const { data: movimientoActual, error: errorGet } = await supabase
+    const { data: movimientoActual, error: errorGet } = await db
       .from('movimientos')
       .select('*')
       .eq('id_movimiento', id)
@@ -576,7 +594,7 @@ export async function updateMovimiento(
       updateData.fecha_aprobacion = new Date().toISOString();
     }
 
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('movimientos')
       .update(updateData)
       .eq('id_movimiento', id)
@@ -587,12 +605,12 @@ export async function updateMovimiento(
 
     // Si se aprobó, aplicar al stock
     if (updateData.estado === 'aprobado') {
-      await aprobarMovimiento(data);
+      await aprobarMovimiento(pais, data);
     }
 
     // Si se rechazó, devolver reserva
     if (updateData.estado === 'rechazado') {
-      await rechazarMovimiento(data);
+      await rechazarMovimiento(pais, data);
     }
 
     return data;
@@ -605,8 +623,11 @@ export async function updateMovimiento(
 // ==========================================
 // APROBAR MOVIMIENTO (eliminar reserva y restar stock)
 // ==========================================
-async function aprobarMovimiento(movimiento: Movimiento): Promise<void> {
+async function aprobarMovimiento(pais: string, movimiento: Movimiento): Promise<void> {
   try {
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
     const {
       id_producto,
       tipo_movimiento,
@@ -621,27 +642,27 @@ async function aprobarMovimiento(movimiento: Movimiento): Promise<void> {
 
     // LÓGICA ESPECÍFICA PARA INGRESO DE MERCANCÍA
     if (tipo_movimiento === 'ingreso_mercancia') {
-      await manejarIngresoMercancia(movimiento);
+      await manejarIngresoMercancia(pais, movimiento);
       return;
     }
 
     // LÓGICA ESPECÍFICA PARA RETIRO DE FULL Y DEVOLUCIONES (siempre a Bodega Oficina)
     if (tipo_movimiento === 'retiro_full' || tipo_movimiento === 'devolucion') {
-      await manejarRetornoProductos(movimiento);
+      await manejarRetornoProductos(pais, movimiento);
       return;
     }
 
     // LÓGICA ESPECÍFICA PARA TRASLADO ENTRE BODEGAS
     if (tipo_movimiento === 'traslado_bodegas') {
       console.log('🔄 Detectado traslado_bodegas, llamando aprobarTraslado...');
-      await aprobarTraslado(movimiento);
+      await aprobarTraslado(pais, movimiento);
       console.log('✅ aprobarTraslado completado');
       return;
     }
 
     // LÓGICA ESPECÍFICA PARA AJUSTES
     if (tipo_movimiento === 'ajuste') {
-      await manejarAjuste(movimiento);
+      await manejarAjuste(pais, movimiento);
       return;
     }
 
@@ -649,7 +670,7 @@ async function aprobarMovimiento(movimiento: Movimiento): Promise<void> {
     const movimientosDeSalida = ['ventas', 'salida_full', 'salida_consigna', 'salida_consigna_bw'];
     if (movimientosDeSalida.includes(tipo_movimiento)) {
       // PASO 1: Buscar y eliminar el stock reservado
-      let queryAprobacion = supabase
+      let queryAprobacion = db
         .from('stock')
         .select('*')
         .eq('id_producto', id_producto)
@@ -677,7 +698,7 @@ async function aprobarMovimiento(movimiento: Movimiento): Promise<void> {
 
       if (nuevaCantidadReserva === 0) {
         // Eliminar el registro si se quedó en 0
-        const { error: errorDelete } = await supabase
+        const { error: errorDelete } = await db
           .from('stock')
           .delete()
           .eq('id_stock', stockReserva.id_stock);
@@ -687,7 +708,7 @@ async function aprobarMovimiento(movimiento: Movimiento): Promise<void> {
         
         // Si es de caja, verificar si el stock general de la caja quedó en 0 y marcarlo como inactivo
         if (id_caja_origen) {
-          const { data: stockCaja, error: errorBusquedaCaja } = await supabase
+          const { data: stockCaja, error: errorBusquedaCaja } = await db
             .from('stock')
             .select('*')
             .eq('id_producto', id_producto)
@@ -698,7 +719,7 @@ async function aprobarMovimiento(movimiento: Movimiento): Promise<void> {
             
           if (stockCaja && stockCaja.cantidad === 0) {
             // Eliminar el registro de stock general en 0
-            const { error: errorDeleteStock } = await supabase
+            const { error: errorDeleteStock } = await db
               .from('stock')
               .delete()
               .eq('id_stock', stockCaja.id_stock);
@@ -710,7 +731,7 @@ async function aprobarMovimiento(movimiento: Movimiento): Promise<void> {
             }
             
             // Marcar la caja como inactiva
-            const { error: errorUpdateCaja } = await supabase
+            const { error: errorUpdateCaja } = await db
               .from('cajas')
               .update({ 
                 activa: false,
@@ -727,7 +748,7 @@ async function aprobarMovimiento(movimiento: Movimiento): Promise<void> {
         }
       } else {
         // Actualizar la cantidad restante
-        const { error: errorUpdate } = await supabase
+        const { error: errorUpdate } = await db
           .from('stock')
           .update({ 
             cantidad: nuevaCantidadReserva,
@@ -754,8 +775,11 @@ async function aprobarMovimiento(movimiento: Movimiento): Promise<void> {
 // ==========================================
 // APROBAR TRASLADO ENTRE BODEGAS (mover ubicación, NO cantidad)
 // ==========================================
-async function aprobarTraslado(movimiento: Movimiento): Promise<void> {
+async function aprobarTraslado(pais: string, movimiento: Movimiento): Promise<void> {
   try {
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
     const {
       id_producto,
       id_ubicacion_origen,
@@ -777,7 +801,7 @@ async function aprobarTraslado(movimiento: Movimiento): Promise<void> {
       console.log(`📦 Trasladando CAJA completa: ${id_caja_origen}`);
       
       // 1.1. Obtener el código de la caja
-      const { data: cajaInfo, error: errorCajaInfo } = await supabase
+      const { data: cajaInfo, error: errorCajaInfo } = await db
         .from('cajas')
         .select('codigo_caja')
         .eq('id_caja', id_caja_origen)
@@ -788,7 +812,7 @@ async function aprobarTraslado(movimiento: Movimiento): Promise<void> {
       }
 
       // 1.2. Actualizar la ubicación de la caja en tabla cajas
-      const { error: errorUpdateCaja } = await supabase
+      const { error: errorUpdateCaja } = await db
         .from('cajas')
         .update({ 
           id_ubicacion: id_ubicacion_destino,
@@ -800,7 +824,7 @@ async function aprobarTraslado(movimiento: Movimiento): Promise<void> {
       console.log(`📦 Caja ${cajaInfo.codigo_caja} (ID: ${id_caja_origen}) movida a ubicación ${id_ubicacion_destino}`);
 
       // 1.3. Actualizar la ubicación de TODO el stock de esta caja (NO solo el producto del movimiento)
-      const { data: todoStock, error: errorStock } = await supabase
+      const { data: todoStock, error: errorStock } = await db
         .from('stock')
         .select('id_stock, id_producto')
         .eq('id_caja', id_caja_origen);
@@ -809,7 +833,7 @@ async function aprobarTraslado(movimiento: Movimiento): Promise<void> {
 
       if (todoStock && todoStock.length > 0) {
         // Actualizar TODA la caja (todos los productos dentro)
-        const { error: errorUpdateTodoStock } = await supabase
+        const { error: errorUpdateTodoStock } = await db
           .from('stock')
           .update({ 
             id_ubicacion: id_ubicacion_destino,
@@ -827,7 +851,7 @@ async function aprobarTraslado(movimiento: Movimiento): Promise<void> {
       console.log(`🏷️ Trasladando stock SUELTO`);
       
       // 2.1. Actualizar ubicación del stock suelto
-      const { error: errorUpdateSuelto } = await supabase
+      const { error: errorUpdateSuelto } = await db
         .from('stock')
         .update({ 
           id_ubicacion: id_ubicacion_destino,
@@ -857,8 +881,11 @@ async function aprobarTraslado(movimiento: Movimiento): Promise<void> {
 // ==========================================
 // RECHAZAR MOVIMIENTO (devolver reserva a stock general)
 // ==========================================
-async function rechazarMovimiento(movimiento: Movimiento): Promise<void> {
+async function rechazarMovimiento(pais: string, movimiento: Movimiento): Promise<void> {
   try {
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
     const {
       id_producto,
       tipo_movimiento,
@@ -872,7 +899,7 @@ async function rechazarMovimiento(movimiento: Movimiento): Promise<void> {
     // Si es INGRESO DE MERCANCIA, eliminar las cajas temporales creadas
     if (tipo_movimiento === 'ingreso_mercancia') {
       // Buscar todas las cajas ligadas a este movimiento
-      const { data: cajasMovimiento, error: errorBusquedaCajas } = await supabase
+      const { data: cajasMovimiento, error: errorBusquedaCajas } = await db
         .from('cajas')
         .select('id_caja, codigo_caja')
         .eq('id_movimiento', movimiento.id_movimiento);
@@ -882,14 +909,14 @@ async function rechazarMovimiento(movimiento: Movimiento): Promise<void> {
       } else if (cajasMovimiento && cajasMovimiento.length > 0) {
         for (const caja of cajasMovimiento) {
           // Verificar si la caja tiene stock
-          const { data: stockCaja } = await supabase
+          const { data: stockCaja } = await db
             .from('stock')
             .select('*')
             .eq('id_caja', caja.id_caja);
             
           if (!stockCaja || stockCaja.length === 0) {
             // La caja no tiene stock, eliminarla
-            const { error: errorDeleteCaja } = await supabase
+            const { error: errorDeleteCaja } = await db
               .from('cajas')
               .delete()
               .eq('id_caja', caja.id_caja);
@@ -922,7 +949,7 @@ async function rechazarMovimiento(movimiento: Movimiento): Promise<void> {
     }
 
     // PASO 1: Buscar el stock reservado
-    let queryRechazoReserva = supabase
+    let queryRechazoReserva = db
       .from('stock')
       .select('*')
       .eq('id_producto', id_producto)
@@ -943,7 +970,7 @@ async function rechazarMovimiento(movimiento: Movimiento): Promise<void> {
     }
 
     // PASO 2: Devolver al stock general
-    let queryRechazoGeneral = supabase
+    let queryRechazoGeneral = db
       .from('stock')
       .select('*')
       .eq('id_producto', id_producto)
@@ -961,7 +988,7 @@ async function rechazarMovimiento(movimiento: Movimiento): Promise<void> {
     if (stockGeneral) {
       // Sumar de vuelta al stock general
       const nuevaCantidadGeneral = stockGeneral.cantidad + cantidad;
-      const { error: errorUpdateGeneral } = await supabase
+      const { error: errorUpdateGeneral } = await db
         .from('stock')
         .update({ 
           cantidad: nuevaCantidadGeneral,
@@ -973,7 +1000,7 @@ async function rechazarMovimiento(movimiento: Movimiento): Promise<void> {
       console.log(`✅ Stock general restaurado: ${stockGeneral.cantidad} → ${nuevaCantidadGeneral}`);
     } else {
       // Crear nuevo registro de stock general si no existe
-      const { error: errorInsertGeneral } = await supabase
+      const { error: errorInsertGeneral } = await db
         .from('stock')
         .insert([{
           id_producto,
@@ -992,7 +1019,7 @@ async function rechazarMovimiento(movimiento: Movimiento): Promise<void> {
 
     if (nuevaCantidadReserva === 0) {
       // Eliminar el registro si se quedó en 0
-      const { error: errorDelete } = await supabase
+      const { error: errorDelete } = await db
         .from('stock')
         .delete()
         .eq('id_stock', stockReserva.id_stock);
@@ -1001,7 +1028,7 @@ async function rechazarMovimiento(movimiento: Movimiento): Promise<void> {
       console.log(`🗑️ Stock reservado eliminado (devuelto completamente)`);
     } else {
       // Actualizar la cantidad restante
-      const { error: errorUpdate } = await supabase
+      const { error: errorUpdate } = await db
         .from('stock')
         .update({ 
           cantidad: nuevaCantidadReserva,
@@ -1023,17 +1050,17 @@ async function rechazarMovimiento(movimiento: Movimiento): Promise<void> {
 // ==========================================
 // MANEJAR AJUSTES
 // ==========================================
-async function manejarAjuste(movimiento: Movimiento): Promise<void> {
+async function manejarAjuste(pais: string, movimiento: Movimiento): Promise<void> {
   const { tipo_ajuste } = movimiento;
 
   console.log(`🔧 Procesando ajuste de tipo: ${tipo_ajuste}`);
 
   switch (tipo_ajuste) {
     case 'liberar_productos':
-      await manejarLiberacionProductos(movimiento);
+      await manejarLiberacionProductos(pais, movimiento);
       break;
     case 'cambiar_tipo':
-      await manejarCambioTipoStock(movimiento);
+      await manejarCambioTipoStock(pais, movimiento);
       break;
     default:
       throw new Error(`Tipo de ajuste "${tipo_ajuste}" no implementado`);
@@ -1043,7 +1070,7 @@ async function manejarAjuste(movimiento: Movimiento): Promise<void> {
 // ==========================================
 // CAMBIAR TIPO DE STOCK A DAMAGED (marcar como merma)
 // ==========================================
-async function manejarCambioTipoStock(movimiento: Movimiento): Promise<void> {
+async function manejarCambioTipoStock(pais: string, movimiento: Movimiento): Promise<void> {
   try {
     const {
       id_producto,
@@ -1060,7 +1087,7 @@ async function manejarCambioTipoStock(movimiento: Movimiento): Promise<void> {
     }
 
     // PASO 1: RESTAR de stock "general"
-    await actualizarStock({
+    await actualizarStock(pais, {
       id_producto,
       id_ubicacion: id_ubicacion_origen,
       id_caja: id_caja_origen || null,
@@ -1071,7 +1098,7 @@ async function manejarCambioTipoStock(movimiento: Movimiento): Promise<void> {
     console.log(`✅ Stock general reducido en ${cantidad} unidades`);
 
     // PASO 2: SUMAR a stock "damaged" (en la MISMA ubicación)
-    await actualizarStock({
+    await actualizarStock(pais, {
       id_producto,
       id_ubicacion: id_ubicacion_origen,
       id_caja: id_caja_origen || null,
@@ -1089,7 +1116,7 @@ async function manejarCambioTipoStock(movimiento: Movimiento): Promise<void> {
 // ==========================================
 // LIBERAR PRODUCTOS DE CAJA (pasar de caja a sueltos)
 // ==========================================
-async function manejarLiberacionProductos(movimiento: Movimiento): Promise<void> {
+async function manejarLiberacionProductos(pais: string, movimiento: Movimiento): Promise<void> {
   try {
     const {
       id_producto,
@@ -1113,7 +1140,7 @@ async function manejarLiberacionProductos(movimiento: Movimiento): Promise<void>
     }
 
     // PASO 1: RESTAR de la caja
-    await actualizarStock({
+    await actualizarStock(pais, {
       id_producto,
       id_ubicacion: id_ubicacion_origen!,
       id_caja: id_caja_origen,
@@ -1124,7 +1151,7 @@ async function manejarLiberacionProductos(movimiento: Movimiento): Promise<void>
     console.log(`✅ Stock de caja reducido en ${cantidad} unidades`);
 
     // PASO 2: SUMAR como sueltos en destino
-    await actualizarStock({
+    await actualizarStock(pais, {
       id_producto,
       id_ubicacion: id_ubicacion_destino,
       id_caja: null, // SUELTOS
@@ -1143,8 +1170,11 @@ async function manejarLiberacionProductos(movimiento: Movimiento): Promise<void>
 // MANEJAR RETORNO DE PRODUCTOS (retiro_full, devolucion)
 // Siempre van a Bodega Oficina (id = 4), solo sueltos
 // ==========================================
-async function manejarRetornoProductos(movimiento: Movimiento): Promise<void> {
+async function manejarRetornoProductos(pais: string, movimiento: Movimiento): Promise<void> {
   try {
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
     const {
       id_producto,
       cantidad,
@@ -1157,7 +1187,7 @@ async function manejarRetornoProductos(movimiento: Movimiento): Promise<void> {
     console.log(`📍 Destino: Bodega Oficina (id_ubicacion: ${BODEGA_OFICINA_ID})`);
 
     // Validar que el producto existe
-    const { data: producto, error: errorProducto } = await supabase
+    const { data: producto, error: errorProducto } = await db
       .from('productos')
       .select('id_producto, sku, descripcion')
       .eq('id_producto', id_producto)
@@ -1168,7 +1198,7 @@ async function manejarRetornoProductos(movimiento: Movimiento): Promise<void> {
     }
 
     // Sumar al stock suelto en Bodega Oficina (tipo 'general', sin caja)
-    await actualizarStock({
+    await actualizarStock(pais, {
       id_producto,
       id_ubicacion: BODEGA_OFICINA_ID,
       id_caja: null, // Siempre suelto
@@ -1186,8 +1216,11 @@ async function manejarRetornoProductos(movimiento: Movimiento): Promise<void> {
 // ==========================================
 // MANEJAR INGRESO DE MERCANCÍA
 // ==========================================
-async function manejarIngresoMercancia(movimiento: Movimiento): Promise<void> {
+async function manejarIngresoMercancia(pais: string, movimiento: Movimiento): Promise<void> {
   try {
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
     const {
       id_producto,
       cantidad,
@@ -1196,7 +1229,7 @@ async function manejarIngresoMercancia(movimiento: Movimiento): Promise<void> {
     } = movimiento;
 
     // Obtener el código de caja del movimiento desde la tabla movimientos
-    const { data: movimientoCompleto, error: errorMovimiento } = await supabase
+    const { data: movimientoCompleto, error: errorMovimiento } = await db
       .from('movimientos')
       .select('caja_destino_codigo')
       .eq('id_movimiento', movimiento.id_movimiento)
@@ -1209,7 +1242,7 @@ async function manejarIngresoMercancia(movimiento: Movimiento): Promise<void> {
     const caja_destino_codigo = movimientoCompleto?.caja_destino_codigo;
 
     // Validar que el producto existe
-    const { data: producto, error: errorProducto } = await supabase
+    const { data: producto, error: errorProducto } = await db
       .from('productos')
       .select('id_producto, sku, descripcion')
       .eq('id_producto', id_producto)
@@ -1227,7 +1260,7 @@ async function manejarIngresoMercancia(movimiento: Movimiento): Promise<void> {
     }
 
     // Actualizar o crear registro de stock
-    await actualizarStock({
+    await actualizarStock(pais, {
       id_producto,
       id_ubicacion: id_ubicacion_destino!,
       id_caja: id_caja_final,
@@ -1253,12 +1286,14 @@ interface ActualizarStockParams {
   cantidad: number; // Positivo para sumar, negativo para restar
 }
 
-async function actualizarStock(params: ActualizarStockParams): Promise<void> {
+async function actualizarStock(pais: string, params: ActualizarStockParams): Promise<void> {
+  const paisNormalizado = normalizarPais(pais);
+  const db = getSupabaseClient(paisNormalizado);
   const { id_producto, id_ubicacion, id_caja, tipo, cantidad } = params;
 
   try {
     // Verificar si existe el registro de stock
-    let queryStock = supabase
+    let queryStock = db
       .from('stock')
       .select('*')
       .eq('id_producto', id_producto)
@@ -1281,7 +1316,7 @@ async function actualizarStock(params: ActualizarStockParams): Promise<void> {
         throw new Error(`Stock insuficiente. Disponible: ${stockExistente.cantidad}, Requerido: ${Math.abs(cantidad)}`);
       }
 
-      const { error: errorUpdate } = await supabase
+      const { error: errorUpdate } = await db
         .from('stock')
         .update({ 
           cantidad: nuevaCantidad,
@@ -1296,7 +1331,7 @@ async function actualizarStock(params: ActualizarStockParams): Promise<void> {
         throw new Error('No se puede restar stock de un registro que no existe');
       }
 
-      const { error: errorInsert } = await supabase
+      const { error: errorInsert } = await db
         .from('stock')
         .insert([{
           id_producto,
@@ -1317,10 +1352,13 @@ async function actualizarStock(params: ActualizarStockParams): Promise<void> {
 // ==========================================
 // ELIMINAR MOVIMIENTO (Solo si está pendiente)
 // ==========================================
-export async function deleteMovimiento(id: number): Promise<void> {
+export async function deleteMovimiento(pais: string, id: number): Promise<void> {
   try {
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
     // Verificar que esté pendiente
-    const { data: movimiento } = await supabase
+    const { data: movimiento } = await db
       .from('movimientos')
       .select('estado')
       .eq('id_movimiento', id)
@@ -1330,7 +1368,7 @@ export async function deleteMovimiento(id: number): Promise<void> {
       throw new Error('Solo se pueden eliminar movimientos pendientes');
     }
 
-    const { error } = await supabase
+    const { error } = await db
       .from('movimientos')
       .delete()
       .eq('id_movimiento', id);
@@ -1345,9 +1383,12 @@ export async function deleteMovimiento(id: number): Promise<void> {
 // ==========================================
 // OBTENER ESTADÍSTICAS DE MOVIMIENTOS
 // ==========================================
-export async function getEstadisticasMovimientos() {
+export async function getEstadisticasMovimientos(pais: string) {
   try {
-    const { data, error } = await supabase
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
+    const { data, error } = await db
       .from('movimientos')
       .select('estado, tipo_movimiento');
 

@@ -3,7 +3,8 @@ import { getAllSuppliers, getSupplierById, createSupplier, updateSupplier, delet
 
 export async function getAllSuppliersController(req: Request, res: Response): Promise<void> {
   try {
-    const suppliers = await getAllSuppliers();
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
+    const suppliers = await getAllSuppliers(userPais);
     res.status(200).json({
       success: true,
       data: suppliers
@@ -20,6 +21,7 @@ export async function getAllSuppliersController(req: Request, res: Response): Pr
 
 export async function getSupplierByIdController(req: Request, res: Response): Promise<void> {
   try {
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
     const id = parseInt(req.params.id);
     if (isNaN(id)) {
       res.status(400).json({
@@ -29,7 +31,7 @@ export async function getSupplierByIdController(req: Request, res: Response): Pr
       return;
     }
 
-    const supplier = await getSupplierById(id);
+    const supplier = await getSupplierById(userPais, id);
     if (!supplier) {
       res.status(404).json({
         success: false,
@@ -54,6 +56,7 @@ export async function getSupplierByIdController(req: Request, res: Response): Pr
 
 export async function createSupplierController(req: Request, res: Response): Promise<void> {
   try {
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
     const { nombre, email, telefono, direccion, rfc, activo } = req.body;
 
     if (!nombre || nombre.trim() === '') {
@@ -73,7 +76,7 @@ export async function createSupplierController(req: Request, res: Response): Pro
       activo: activo !== undefined ? activo : true
     };
 
-    const newSupplier = await createSupplier(supplierData);
+    const newSupplier = await createSupplier(userPais, supplierData);
     res.status(201).json({
       success: true,
       data: newSupplier,
@@ -91,6 +94,7 @@ export async function createSupplierController(req: Request, res: Response): Pro
 
 export async function updateSupplierController(req: Request, res: Response): Promise<void> {
   try {
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
     const id = parseInt(req.params.id);
     if (isNaN(id)) {
       res.status(400).json({
@@ -119,7 +123,7 @@ export async function updateSupplierController(req: Request, res: Response): Pro
       activo: activo !== undefined ? activo : true
     };
 
-    const updatedSupplier = await updateSupplier(id, updateData);
+    const updatedSupplier = await updateSupplier(userPais, id, updateData);
     if (!updatedSupplier) {
       res.status(404).json({
         success: false,
@@ -145,6 +149,7 @@ export async function updateSupplierController(req: Request, res: Response): Pro
 
 export async function deleteSupplierController(req: Request, res: Response): Promise<void> {
   try {
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
     const id = parseInt(req.params.id);
     if (isNaN(id)) {
       res.status(400).json({
@@ -154,7 +159,7 @@ export async function deleteSupplierController(req: Request, res: Response): Pro
       return;
     }
 
-    const deleted = await deleteSupplier(id);
+    const deleted = await deleteSupplier(userPais, id);
     if (!deleted) {
       res.status(404).json({
         success: false,

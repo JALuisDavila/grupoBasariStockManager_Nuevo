@@ -12,6 +12,10 @@ import { errorHandler, notFoundHandler } from "./middlewares/errorHandler.js";
 // Cargar variables de entorno
 dotenv.config();
 
+// Importar configuraciones de Supabase para validar la conexión
+import './config/supabase.js';
+import './config/supabase-colombia.js';
+
 const app = express();
 const PORT = process.env.PORT || 5000;
 const FRONTEND_URL = process.env.FRONTEND_URL || "http://localhost:5173";

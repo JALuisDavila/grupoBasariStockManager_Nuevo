@@ -3,7 +3,8 @@ import { getAllCategories, getCategoryById, createCategory, updateCategory, dele
 
 export async function getAllCategoriesController(req: Request, res: Response): Promise<void> {
   try {
-    const categories = await getAllCategories();
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
+    const categories = await getAllCategories(userPais);
     res.status(200).json({
       success: true,
       data: categories
@@ -20,6 +21,7 @@ export async function getAllCategoriesController(req: Request, res: Response): P
 
 export async function getCategoryByIdController(req: Request, res: Response): Promise<void> {
   try {
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
     const id = parseInt(req.params.id);
     if (isNaN(id)) {
       res.status(400).json({
@@ -29,7 +31,7 @@ export async function getCategoryByIdController(req: Request, res: Response): Pr
       return;
     }
 
-    const category = await getCategoryById(id);
+    const category = await getCategoryById(userPais, id);
     if (!category) {
       res.status(404).json({
         success: false,
@@ -54,6 +56,7 @@ export async function getCategoryByIdController(req: Request, res: Response): Pr
 
 export async function createCategoryController(req: Request, res: Response): Promise<void> {
   try {
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
     const { nombre, descripcion, categoria_padre_id, activa } = req.body;
 
     if (!nombre || nombre.trim() === '') {
@@ -71,7 +74,7 @@ export async function createCategoryController(req: Request, res: Response): Pro
       activa: activa !== undefined ? activa : true
     };
 
-    const newCategory = await createCategory(categoryData);
+    const newCategory = await createCategory(userPais, categoryData);
     res.status(201).json({
       success: true,
       data: newCategory,
@@ -89,6 +92,7 @@ export async function createCategoryController(req: Request, res: Response): Pro
 
 export async function updateCategoryController(req: Request, res: Response): Promise<void> {
   try {
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
     const id = parseInt(req.params.id);
     if (isNaN(id)) {
       res.status(400).json({
@@ -115,7 +119,7 @@ export async function updateCategoryController(req: Request, res: Response): Pro
       activa: activa !== undefined ? activa : true
     };
 
-    const updatedCategory = await updateCategory(id, updateData);
+    const updatedCategory = await updateCategory(userPais, id, updateData);
     if (!updatedCategory) {
       res.status(404).json({
         success: false,
@@ -141,6 +145,7 @@ export async function updateCategoryController(req: Request, res: Response): Pro
 
 export async function deleteCategoryController(req: Request, res: Response): Promise<void> {
   try {
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
     const id = parseInt(req.params.id);
     if (isNaN(id)) {
       res.status(400).json({
@@ -150,7 +155,7 @@ export async function deleteCategoryController(req: Request, res: Response): Pro
       return;
     }
 
-    const deleted = await deleteCategory(id);
+    const deleted = await deleteCategory(userPais, id);
     if (!deleted) {
       res.status(404).json({
         success: false,

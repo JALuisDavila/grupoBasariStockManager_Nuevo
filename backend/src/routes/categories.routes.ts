@@ -1,11 +1,13 @@
 import { Router } from 'express';
-import {
-  getAllCategoriesController,
+import { 
+  getAllCategoriesController, 
   getCategoryByIdController,
   createCategoryController,
   updateCategoryController,
   deleteCategoryController
 } from '../controllers/categories.controller.js';
+import { validateWritePermission } from '../middlewares/permissions.middleware.js';
+import { verifyAuth } from '../middlewares/auth.middleware.js';
 
 const router = Router();
 
@@ -16,12 +18,12 @@ router.get('/all', getAllCategoriesController);
 router.get('/:id', getCategoryByIdController);
 
 // Crear nueva categoría
-router.post('/', createCategoryController);
+router.post('/', verifyAuth, validateWritePermission, createCategoryController);
 
 // Actualizar categoría
-router.put('/:id', updateCategoryController);
+router.put('/:id', verifyAuth, validateWritePermission, updateCategoryController);
 
 // Eliminar categoría
-router.delete('/:id', deleteCategoryController);
+router.delete('/:id', verifyAuth, validateWritePermission, deleteCategoryController);
 
 export default router;

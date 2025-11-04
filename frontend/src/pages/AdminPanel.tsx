@@ -48,9 +48,16 @@ interface ApprovalForm {
   nombre_completo: string;
   rol: 'admin_global' | 'admin_regional' | 'gestor_inventario' | 'configurador_catalogo' | 'aprobador_movimientos' | 'analista_reporte' | 'visualizador_externo';
   pais: 'mexico' | 'colombia';
-  password: string;
-  confirmPassword: string;
   acceso_finanzas: boolean;
+}
+
+interface WelcomeModalData {
+  nombre_completo: string;
+  email: string;
+  password: string;
+  rol: string;
+  pais: string;
+  provider: string;
 }
 
 export function AdminPanel() {
@@ -71,11 +78,12 @@ export function AdminPanel() {
     nombre_completo: '',
     rol: 'gestor_inventario',
     pais: 'mexico',
-    password: '',
-    confirmPassword: '',
     acceso_finanzas: false
   });
   const [isApproving, setIsApproving] = useState(false);
+  
+  // Estado para el modal de bienvenida (mostrar contraseña generada)
+  const [welcomeModal, setWelcomeModal] = useState<WelcomeModalData | null>(null);
   
   // Estado para el modal de edición
   const [selectedUser, setSelectedUser] = useState<ConfirmedUser | null>(null);
@@ -159,6 +167,153 @@ export function AdminPanel() {
     }
   };
 
+  /**
+   * Generar contraseña aleatoria segura
+   */
+  const generatePassword = (): string => {
+    const length = 12;
+    const charset = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%&*';
+    let password = '';
+    for (let i = 0; i < length; i++) {
+      const randomIndex = Math.floor(Math.random() * charset.length);
+      password += charset[randomIndex];
+    }
+    return password;
+  };
+
+  /**
+   * Obtener descripción del rol
+   */
+  const getRolDescription = (rol: string): string => {
+    const descriptions: Record<string, string> = {
+      'admin_global': 'Acceso completo a todas las funciones del sistema en todos los países',
+      'admin_regional': 'Acceso completo a todas las funciones del sistema en su país asignado',
+      'gestor_inventario': 'Gestión de inventario, stock y movimientos de productos',
+      'configurador_catalogo': 'Configuración y edición del catálogo de productos, categorías y proveedores',
+      'aprobador_movimientos': 'Aprobación y rechazo de movimientos de inventario',
+      'analista_reporte': 'Visualización y generación de reportes del sistema',
+      'visualizador_externo': 'Solo lectura de información del sistema'
+    };
+    return descriptions[rol] || 'Usuario del sistema';
+  };
+
+  /**
+   * Copiar mensaje de bienvenida al portapapeles
+   */
+  const handleCopyWelcomeMessage = () => {
+    if (!welcomeModal) return;
+
+    const message = `
+╔════════════════════════════════════════════════════════╗
+║     ¡Bienvenido a Grupo Basari Stock Manager!          ║
+╚════════════════════════════════════════════════════════╝
+
+Tu solicitud ha sido APROBADA ✅
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+📋 DATOS DE ACCESO:
+
+👤 Nombre: ${welcomeModal.nombre_completo}
+📧 Email: ${welcomeModal.email}
+🔑 Contraseña: ${welcomeModal.password}
+🌍 País: ${welcomeModal.pais.toUpperCase()}
+👔 Rol: ${welcomeModal.rol}
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+📝 DESCRIPCIÓN DE TU ROL:
+${getRolDescription(welcomeModal.rol)}
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+🔗 ENLACE DE ACCESO:
+https://tu-sistema.com/login
+
+⚠️ IMPORTANTE:
+• Guarda esta información en un lugar seguro
+• Te recomendamos cambiar tu contraseña al iniciar sesión
+• Mantén tu contraseña confidencial
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+¡Estamos listos para que comiences! 🚀
+
+Grupo Basari de Américas
+    `.trim();
+
+    navigator.clipboard.writeText(message).then(() => {
+      alert('✅ Mensaje copiado al portapapeles');
+    }).catch(() => {
+      alert('❌ Error al copiar. Por favor, copia manualmente.');
+    });
+  };
+
+  /**
+   * Enviar mensaje de bienvenida por email
+   */
+  const handleSendWelcomeEmail = () => {
+    if (!welcomeModal) return;
+
+    const subject = encodeURIComponent('🎉 ¡Bienvenido a Grupo Basari Stock Manager!');
+    const body = encodeURIComponent(`
+Hola ${welcomeModal.nombre_completo},
+
+¡Tu solicitud ha sido APROBADA! ✅
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+📋 DATOS DE ACCESO:
+
+👤 Nombre: ${welcomeModal.nombre_completo}
+📧 Email: ${welcomeModal.email}
+🔑 Contraseña: ${welcomeModal.password}
+🌍 País: ${welcomeModal.pais.toUpperCase()}
+👔 Rol: ${welcomeModal.rol}
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+📝 DESCRIPCIÓN DE TU ROL:
+${getRolDescription(welcomeModal.rol)}
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+🔗 ENLACE DE ACCESO:
+https://tu-sistema.com/login
+
+⚠️ IMPORTANTE:
+• Guarda esta información en un lugar seguro
+• Te recomendamos cambiar tu contraseña al iniciar sesión
+• Mantén tu contraseña confidencial
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+¡Estamos listos para que comiences! 🚀
+
+Grupo Basari de Américas
+    `.trim());
+
+    // Determinar el servicio de email según el dominio
+    const domain = welcomeModal.email.split('@')[1].toLowerCase();
+    let mailtoUrl = '';
+
+    if (domain === 'gmail.com') {
+      // Gmail
+      mailtoUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${welcomeModal.email}&su=${subject}&body=${body}`;
+    } else if (domain === 'outlook.com' || domain === 'hotmail.com' || domain === 'live.com' || domain.includes('outlook')) {
+      // Outlook
+      mailtoUrl = `https://outlook.live.com/mail/0/deeplink/compose?to=${welcomeModal.email}&subject=${subject}&body=${body}`;
+    } else if (domain.includes('basariworld.com')) {
+      // Microsoft 365 (empresarial)
+      mailtoUrl = `https://outlook.office365.com/mail/deeplink/compose?to=${welcomeModal.email}&subject=${subject}&body=${body}`;
+    } else {
+      // Fallback: cliente de correo local
+      mailtoUrl = `mailto:${welcomeModal.email}?subject=${subject}&body=${body}`;
+    }
+
+    window.open(mailtoUrl, '_blank');
+  };
+
   const handleApproveClick = (request: PendingRequest) => {
     setSelectedRequest(request);
     
@@ -173,8 +328,6 @@ export function AdminPanel() {
       nombre_completo: '',
       rol: 'gestor_inventario',
       pais: defaultPais,
-      password: '',
-      confirmPassword: '',
       acceso_finanzas: false
     });
   };
@@ -184,34 +337,44 @@ export function AdminPanel() {
 
     if (!selectedRequest || !authenticatedUser?.email) return;
 
-    // Validar contraseñas
-    if (approvalForm.password !== approvalForm.confirmPassword) {
-      alert('Las contraseñas no coinciden');
-      return;
-    }
-
-    if (approvalForm.password.length < 8) {
-      alert('La contraseña debe tener al menos 8 caracteres');
+    // Validar nombre completo
+    if (!approvalForm.nombre_completo || approvalForm.nombre_completo.trim().length < 3) {
+      alert('El nombre completo debe tener al menos 3 caracteres');
       return;
     }
 
     try {
       setIsApproving(true);
 
+      // Generar contraseña automáticamente
+      const generatedPassword = generatePassword();
+
       const result = await approveUserRequest({
         solicitud_id: selectedRequest.id,
         nombre_completo: approvalForm.nombre_completo,
         rol: approvalForm.rol,
         pais: approvalForm.pais,
-        password: approvalForm.password,
+        password: generatedPassword,
         acceso_finanzas: approvalForm.acceso_finanzas,
         adminEmail: authenticatedUser.email
       });
 
       if (result.success) {
-        alert('¡Usuario aprobado exitosamente!');
+        // Cerrar modal de aprobación
         setSelectedRequest(null);
-        loadPendingRequests(); // Recargar lista
+        
+        // Mostrar modal de bienvenida con la contraseña generada
+        setWelcomeModal({
+          nombre_completo: approvalForm.nombre_completo,
+          email: selectedRequest.email,
+          password: generatedPassword,
+          rol: approvalForm.rol,
+          pais: approvalForm.pais,
+          provider: selectedRequest.provider
+        });
+        
+        // Recargar lista
+        loadPendingRequests();
       } else {
         alert(result.message || 'Error al aprobar usuario');
       }
@@ -512,6 +675,8 @@ export function AdminPanel() {
                       }
                       className="select-input"
                     >
+                      <option value="admin_global">Admin Global</option>
+                      <option value="admin_regional">Admin Regional</option>
                       <option value="gestor_inventario">Gestor de Inventario</option>
                       <option value="configurador_catalogo">Configurador de Catálogo</option>
                       <option value="aprobador_movimientos">Aprobador de Movimientos</option>
@@ -544,27 +709,16 @@ export function AdminPanel() {
                   </div>
                 </div>
 
-                <Input
-                  label="Contraseña"
-                  type="password"
-                  value={approvalForm.password}
-                  onChange={(value) => 
-                    setApprovalForm(prev => ({ ...prev, password: value }))
-                  }
-                  required
-                  placeholder="Mínimo 8 caracteres"
-                />
-
-                <Input
-                  label="Confirmar Contraseña"
-                  type="password"
-                  value={approvalForm.confirmPassword}
-                  onChange={(value) => 
-                    setApprovalForm(prev => ({ ...prev, confirmPassword: value }))
-                  }
-                  required
-                  placeholder="Repetir contraseña"
-                />
+                <div style={{ 
+                  padding: '15px', 
+                  background: '#e0f2fe', 
+                  border: '1px solid #0ea5e9', 
+                  borderRadius: '8px',
+                  color: '#075985',
+                  marginBottom: '20px'
+                }}>
+                  🔐 <strong>Contraseña:</strong> El sistema generará automáticamente una contraseña segura que se mostrará después de aprobar al usuario.
+                </div>
 
                 <div className="form-checkbox-group">
                   <label style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer' }}>
@@ -720,6 +874,108 @@ export function AdminPanel() {
                   </Button>
                 </div>
               </form>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal de Bienvenida (mostrar contraseña generada) */}
+      {welcomeModal && (
+        <div className="modal-overlay" onClick={() => setWelcomeModal(null)}>
+          <div className="modal-content modal-welcome" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3>🎉 ¡Usuario Aprobado Exitosamente!</h3>
+              <button 
+                className="modal-close" 
+                onClick={() => setWelcomeModal(null)}
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="modal-body">
+              <div className="welcome-message">
+                <div className="welcome-banner">
+                  ✅ <strong>Solicitud Aprobada</strong>
+                </div>
+
+                <div className="welcome-info-section">
+                  <h4>📋 Datos de Acceso del Usuario</h4>
+                  
+                  <div className="info-grid">
+                    <div className="info-item">
+                      <span className="info-label">👤 Nombre:</span>
+                      <span className="info-value">{welcomeModal.nombre_completo}</span>
+                    </div>
+                    
+                    <div className="info-item">
+                      <span className="info-label">📧 Email:</span>
+                      <span className="info-value">{welcomeModal.email}</span>
+                    </div>
+                    
+                    <div className="info-item password-item">
+                      <span className="info-label">🔑 Contraseña:</span>
+                      <span className="info-value password-value">{welcomeModal.password}</span>
+                    </div>
+                    
+                    <div className="info-item">
+                      <span className="info-label">🌍 País:</span>
+                      <span className="info-value">{welcomeModal.pais.toUpperCase()}</span>
+                    </div>
+                    
+                    <div className="info-item">
+                      <span className="info-label">👔 Rol:</span>
+                      <span className={`info-value role-badge role-${welcomeModal.rol}`}>
+                        {welcomeModal.rol}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="welcome-description-section">
+                  <h4>📝 Descripción del Rol</h4>
+                  <p className="role-description">
+                    {getRolDescription(welcomeModal.rol)}
+                  </p>
+                </div>
+
+                <div className="welcome-warning">
+                  <strong>⚠️ IMPORTANTE:</strong>
+                  <ul>
+                    <li>Esta contraseña solo se mostrará UNA VEZ</li>
+                    <li>Copia o envía esta información al usuario</li>
+                    <li>El usuario puede cambiar su contraseña después del primer acceso</li>
+                  </ul>
+                </div>
+
+                <div className="welcome-actions">
+                  <Button 
+                    variant="secondary" 
+                    onClick={handleCopyWelcomeMessage}
+                    className="action-btn"
+                  >
+                    📋 Copiar Todo
+                  </Button>
+                  <Button 
+                    variant="primary" 
+                    onClick={handleSendWelcomeEmail}
+                    className="action-btn"
+                  >
+                    📧 Enviar por {welcomeModal.email.includes('@gmail.com') ? 'Gmail' : 
+                                  welcomeModal.email.includes('@outlook') || welcomeModal.email.includes('@hotmail') || welcomeModal.email.includes('@live.com') ? 'Outlook' :
+                                  welcomeModal.email.includes('@basariworld.com') ? 'Outlook' : 'Email'}
+                  </Button>
+                </div>
+              </div>
+            </div>
+
+            <div className="modal-footer">
+              <Button 
+                variant="secondary" 
+                onClick={() => setWelcomeModal(null)}
+              >
+                Cerrar
+              </Button>
             </div>
           </div>
         </div>

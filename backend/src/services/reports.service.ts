@@ -1,4 +1,5 @@
 import { supabase } from '../config/supabase.js';
+import { getSupabaseClient, normalizarPais } from '../utils/db-selector.js';
 import ExcelJS from 'exceljs';
 import type { ApiResponse } from '../types/index.js';
 
@@ -10,12 +11,15 @@ import type { ApiResponse } from '../types/index.js';
 /**
  * Generar reporte de stock general en Excel
  */
-export async function generateStockReport(): Promise<ApiResponse<Buffer>> {
+export async function generateStockReport(pais: string): Promise<ApiResponse<Buffer>> {
   try {
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
     console.log('📊 [REPORTS] Generando reporte de stock general...');
 
     // 1. Obtener todos los productos con stock y relaciones
-    const { data: productos, error } = await supabase
+    const { data: productos, error } = await db
       .from('productos')
       .select(`
         id_producto,

@@ -16,7 +16,7 @@ import type {
 import '../styles/DashboardHome.css';
 import '../styles/Finanzas.css';
 
-type ViewMode = 'products' | 'history' | 'stats';
+type ViewMode = 'products' | 'history' | 'stats' | 'import';
 
 export const Finanzas: React.FC = () => {
   // Hook de autenticación
@@ -41,6 +41,18 @@ export const Finanzas: React.FC = () => {
     precio: '',
     comentario: ''
   });
+  
+  // Estados de importación masiva
+  const [importFile, setImportFile] = useState<File | null>(null);
+  const [showImportModal, setShowImportModal] = useState(false);
+  const [validationData, setValidationData] = useState<any>(null);
+  const [isImporting, setIsImporting] = useState(false);
+  const [importProgress, setImportProgress] = useState(0);
+  const [importResult, setImportResult] = useState<{
+    exitosos: number;
+    total: number;
+    errores: Array<{ fila: number; sku: string; error: string }>;
+  } | null>(null);
   
   // Estados de filtros
   const [searchTerm, setSearchTerm] = useState('');
@@ -166,6 +178,150 @@ export const Finanzas: React.FC = () => {
     }
   };
 
+  // Importar precios (TRANSACCIONAL con progreso)
+  const handleConfirmImport = async () => {
+    if (!importFile || !authenticatedUser?.id) {
+      setError('Datos incompletos');
+      return;
+    }
+
+    setIsImporting(true);
+    setError(null);
+    setImportProgress(0);
+
+    try {
+      const formData = new FormData();
+      formData.append('file', importFile);
+
+      const baseUrl = import.meta.env.VITE_API_URL || 'http://localhost:5000';
+      const apiUrl = baseUrl.endsWith('/api') ? baseUrl : `${baseUrl}/api`;
+      const paisSeleccionado = localStorage.getItem('pais_seleccionado') || 'mexico';
+
+      // Simular progreso
+      const progressInterval = setInterval(() => {
+        setImportProgress(prev => Math.min(prev + 10, 90));
+      }, 200);
+
+      const response = await fetch(`${apiUrl}/finanzas/importar-precios`, {
+        method: 'POST',
+        headers: {
+          'X-User-Pais': paisSeleccionado,
+          'X-User-Id': authenticatedUser.id
+        },
+        body: formData
+      });
+
+      clearInterval(progressInterval);
+      setImportProgress(100);
+
+      const result = await response.json();
+
+      if (result.success) {
+        setSuccess(result.message);
+        setImportResult(result.data);
+        setImportFile(null);
+        setShowImportModal(false);
+        setValidationData(null);
+        
+        // Recargar productos
+        await loadProducts();
+      } else {
+        setError(result.message || 'Importación cancelada por errores');
+        setImportResult(result.data);
+      }
+    } catch (err) {
+      console.error('Error al importar:', err);
+      setError('Error crítico en la importación. NO SE INSERTÓ NADA.');
+    } finally {
+      setIsImporting(false);
+      setImportProgress(0);
+    }
+  };
+
+  // Manejar selección de archivo
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      setImportFile(file);
+      setImportResult(null);
+      setValidationData(null);
+    }
+  };
+
+  // Descargar plantilla Excel desde backend
+  const downloadTemplate = async () => {
+    try {
+      const baseUrl = import.meta.env.VITE_API_URL || 'http://localhost:5000';
+      const apiUrl = baseUrl.endsWith('/api') ? baseUrl : `${baseUrl}/api`;
+      
+      const response = await fetch(`${apiUrl}/finanzas/plantilla-importacion`, {
+        method: 'GET'
+      });
+
+      if (!response.ok) {
+        throw new Error('Error al descargar plantilla');
+      }
+
+      const blob = await response.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'plantilla-importacion-precios.xlsx';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.URL.revokeObjectURL(url);
+
+      console.log('✅ Plantilla Excel descargada');
+    } catch (error) {
+      console.error('Error al descargar plantilla:', error);
+      setError('Error al descargar plantilla');
+    }
+  };
+
+  // Validar archivo (Vista Previa)
+  const handleValidateFile = async () => {
+    if (!importFile) {
+      setError('Por favor selecciona un archivo');
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+    setValidationData(null);
+
+    try {
+      const formData = new FormData();
+      formData.append('file', importFile);
+
+      const baseUrl = import.meta.env.VITE_API_URL || 'http://localhost:5000';
+      const apiUrl = baseUrl.endsWith('/api') ? baseUrl : `${baseUrl}/api`;
+      const paisSeleccionado = localStorage.getItem('pais_seleccionado') || 'mexico';
+
+      const response = await fetch(`${apiUrl}/finanzas/validar-importacion`, {
+        method: 'POST',
+        headers: {
+          'X-User-Pais': paisSeleccionado
+        },
+        body: formData
+      });
+
+      const result = await response.json();
+
+      if (result.success) {
+        setValidationData(result.data);
+        setShowImportModal(true);
+      } else {
+        setError(result.message || 'Error al validar archivo');
+      }
+    } catch (err) {
+      console.error('Error al validar:', err);
+      setError('Error al validar archivo');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   // Formatear moneda
   const formatCurrency = (amount: number) => {
     return new Intl.NumberFormat('es-MX', {
@@ -240,6 +396,12 @@ export const Finanzas: React.FC = () => {
           onClick={() => setActiveView('products')}
         >
           📦 Productos
+        </button>
+        <button
+          className={`nav-btn ${activeView === 'import' ? 'active' : ''}`}
+          onClick={() => setActiveView('import')}
+        >
+          📤 Importar Masivo
         </button>
         {selectedProduct && (
           <>
@@ -455,7 +617,283 @@ export const Finanzas: React.FC = () => {
             </div>
           </div>
         )}
+
+        {activeView === 'import' && (
+          <div className="import-section">
+            <h2>📤 Importación Masiva de Precios</h2>
+            
+            <div className="import-instructions">
+              <h3>📋 Instrucciones:</h3>
+              <ol>
+                <li>Descarga la plantilla Excel (.xlsx) con ejemplos incluidos</li>
+                <li>Llena los datos: <code>sku</code>, <code>precio</code>, <code>observaciones</code>, <code>fecha_registro</code>, <code>accion</code></li>
+                <li>Guarda el archivo Excel</li>
+                <li>Sube el archivo y valida los datos</li>
+                <li>Si todo está correcto, confirma la importación</li>
+              </ol>
+              
+              <Button onClick={downloadTemplate} variant="secondary">
+                📥 Descargar Plantilla Excel (.xlsx)
+              </Button>
+            </div>
+
+            <div className="import-form">
+              <div className="file-upload-area">
+                <input
+                  type="file"
+                  accept=".xlsx,.xls"
+                  onChange={handleFileChange}
+                  id="file-input"
+                  style={{ display: 'none' }}
+                />
+                <label htmlFor="file-input" className="file-upload-label">
+                  {importFile ? (
+                    <>
+                      ✅ {importFile.name}
+                      <span className="file-size">({(importFile.size / 1024).toFixed(2)} KB)</span>
+                    </>
+                  ) : (
+                    <>
+                      📁 Seleccionar archivo Excel (.xlsx)
+                      <span className="file-hint">Click para seleccionar o arrastra aquí</span>
+                    </>
+                  )}
+                </label>
+              </div>
+
+              {importFile && (
+                <Button
+                  onClick={handleValidateFile}
+                  variant="primary"
+                  disabled={loading}
+                >
+                  {loading ? '⏳ Validando...' : '🔍 Validar y Vista Previa'}
+                </Button>
+              )}
+            </div>
+
+            {importResult && (
+              <div className="import-result">
+                <div className={`result-summary ${importResult.errores.length === 0 ? 'success' : 'error'}`}>
+                  <h3>✅ Resultado Final de la Importación</h3>
+                  <div className="result-stats">
+                    <div className="result-stat success">
+                      <span className="result-icon">✅</span>
+                      <div>
+                        <div className="result-label">Insertados</div>
+                        <div className="result-value">{importResult.exitosos}</div>
+                      </div>
+                    </div>
+                    <div className="result-stat">
+                      <span className="result-icon">📊</span>
+                      <div>
+                        <div className="result-label">Total Procesado</div>
+                        <div className="result-value">{importResult.total}</div>
+                      </div>
+                    </div>
+                  </div>
+                  
+                  {importResult.errores.length === 0 ? (
+                    <p className="success-message">
+                      🎉 Todos los precios se importaron correctamente a la base de datos.
+                    </p>
+                  ) : (
+                    <p className="error-message-box">
+                      ❌ La importación fue cancelada. NO SE INSERTÓ NINGÚN REGISTRO por encontrar errores.
+                    </p>
+                  )}
+                </div>
+
+                {importResult.errores.length > 0 && (
+                  <div className="error-list">
+                    <h4>⚠️ Errores Que Causaron la Cancelación:</h4>
+                    <table className="error-table">
+                      <thead>
+                        <tr>
+                          <th>Fila</th>
+                          <th>SKU</th>
+                          <th>Error</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {importResult.errores.slice(0, 10).map((err, index) => (
+                          <tr key={index}>
+                            <td>{err.fila}</td>
+                            <td className="sku-cell">{err.sku}</td>
+                            <td className="error-message">{err.error}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    {importResult.errores.length > 10 && (
+                      <p className="more-errors">
+                        ... y {importResult.errores.length - 10} errores más
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
       </div>
+
+      {/* Modal de Vista Previa de Importación */}
+      {showImportModal && validationData && (
+        <div className="modal-overlay">
+          <div className="modal-content modal-large">
+            <div className="modal-header">
+              <h2>🔍 Vista Previa de Importación</h2>
+              <button onClick={() => setShowImportModal(false)} className="close-btn">✕</button>
+            </div>
+            
+            <div className="modal-body">
+              {/* Resumen de validación */}
+              <div className={`validation-summary ${validationData.valido ? 'valid' : 'invalid'}`}>
+                <div className="validation-icon">
+                  {validationData.valido ? '✅' : '⚠️'}
+                </div>
+                <div className="validation-content">
+                  <h3>
+                    {validationData.valido ? 
+                      '✅ Archivo Válido - Listo para Importar' : 
+                      `⚠️ Se encontraron ${validationData.errores.length} errores`}
+                  </h3>
+                  <p>
+                    <strong>{validationData.datos_procesados.filter((d: any) => d.estado === 'ok').length}</strong> registros listos de <strong>{validationData.total}</strong> total
+                  </p>
+                  
+                  {!validationData.valido && (
+                    <div className="warning-box">
+                      ⚠️ <strong>IMPORTANTE:</strong> Si continúas con errores, la importación será CANCELADA y NO SE INSERTARÁ NADA.
+                      Corrige los errores y vuelve a subir el archivo.
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Tabla de vista previa */}
+              <div className="preview-table-container">
+                <h4>📋 Vista Previa de Datos:</h4>
+                <div className="preview-table-scroll">
+                  <table className="preview-table">
+                    <thead>
+                      <tr>
+                        <th>Estado</th>
+                        <th>Fila</th>
+                        <th>SKU</th>
+                        <th>ID Producto</th>
+                        <th>Precio</th>
+                        <th>Observaciones</th>
+                        <th>Fecha</th>
+                        <th>Acción</th>
+                        <th>Mensaje</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {validationData.datos_procesados.slice(0, 20).map((dato: any, index: number) => (
+                        <tr key={index} className={dato.estado === 'ok' ? 'row-ok' : 'row-error'}>
+                          <td className="status-cell">
+                            {dato.estado === 'ok' ? '✅' : '❌'}
+                          </td>
+                          <td>{dato.fila}</td>
+                          <td className="sku-cell">{dato.sku}</td>
+                          <td>{dato.id_producto || '-'}</td>
+                          <td>${dato.precio?.toFixed(2) || '0.00'}</td>
+                          <td className="obs-cell">{dato.observaciones || '-'}</td>
+                          <td>{dato.fecha_registro || 'Ahora'}</td>
+                          <td>{dato.accion || 'registro'}</td>
+                          <td className={dato.estado === 'error' ? 'error-message' : 'success-text'}>
+                            {dato.mensaje || '✓'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {validationData.datos_procesados.length > 20 && (
+                  <p className="preview-note">
+                    Mostrando 20 de {validationData.datos_procesados.length} registros
+                  </p>
+                )}
+              </div>
+
+              {/* Lista de errores */}
+              {validationData.errores.length > 0 && (
+                <div className="error-list">
+                  <h4>❌ Errores Detectados:</h4>
+                  <table className="error-table">
+                    <thead>
+                      <tr>
+                        <th>Fila</th>
+                        <th>SKU</th>
+                        <th>Problema</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {validationData.errores.slice(0, 10).map((err: any, index: number) => (
+                        <tr key={index}>
+                          <td>{err.fila}</td>
+                          <td className="sku-cell">{err.sku}</td>
+                          <td className="error-message">{err.error}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  {validationData.errores.length > 10 && (
+                    <p className="more-errors">
+                      ... y {validationData.errores.length - 10} errores más
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="modal-footer">
+              <Button
+                onClick={() => setShowImportModal(false)}
+                variant="secondary"
+              >
+                Cancelar
+              </Button>
+              
+              {validationData.valido && (
+                <Button
+                  onClick={handleConfirmImport}
+                  variant="primary"
+                  disabled={isImporting}
+                >
+                  {isImporting ? 
+                    `⏳ Importando... ${importProgress}%` : 
+                    `✅ Confirmar e Importar ${validationData.datos_procesados.filter((d: any) => d.estado === 'ok').length} Registros`}
+                </Button>
+              )}
+              
+              {!validationData.valido && (
+                <p className="cancel-message">
+                  ⚠️ Corrige los errores antes de importar
+                </p>
+              )}
+            </div>
+
+            {/* Barra de progreso */}
+            {isImporting && (
+              <div className="progress-bar-container">
+                <div className="progress-bar">
+                  <div 
+                    className="progress-fill" 
+                    style={{ width: `${importProgress}%` }}
+                  ></div>
+                </div>
+                <p className="progress-text">
+                  Importando... {importProgress}% completado
+                  {importProgress < 100 && ' - Por favor espera...'}
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Modal de formulario */}
       {showForm && (

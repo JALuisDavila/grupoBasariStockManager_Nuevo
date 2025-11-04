@@ -2,7 +2,9 @@ import { Router } from 'express';
 import {
   // Vistas de stock
   getStockGeneralController,
+  getResumenUbicacionesController,
   getStockPorUbicacionController,
+  getStockIndividualPorUbicacionController,
   getStockPorCajaController,
   getStockSueltoController,
   // Ajuste de stock
@@ -21,6 +23,8 @@ import {
   updateCajaController,
   deleteCajaController
 } from '../controllers/inventory.controller.js';
+import { validateWritePermission } from '../middlewares/permissions.middleware.js';
+import { verifyAuth } from '../middlewares/auth.middleware.js';
 
 const router = Router();
 
@@ -35,10 +39,23 @@ const router = Router();
 router.get('/stock/general', getStockGeneralController);
 
 /**
+ * GET /api/inventory/stock/resumen-ubicaciones
+ * Obtener resumen por ubicaciones (para Dashboard)
+ */
+router.get('/stock/resumen-ubicaciones', getResumenUbicacionesController);
+
+/**
  * GET /api/inventory/stock/by-location
  * Obtener stock agrupado por ubicación
  */
 router.get('/stock/by-location', getStockPorUbicacionController);
+
+/**
+ * GET /api/inventory/stock/individual-por-ubicacion
+ * Obtener stock individual por ubicación (sin agrupar)
+ * Query params: id_ubicacion (opcional)
+ */
+router.get('/stock/individual-por-ubicacion', getStockIndividualPorUbicacionController);
 
 /**
  * GET /api/inventory/stock/by-box
@@ -88,7 +105,7 @@ router.get('/search-box/:codigo', buscarCajaController);
  *   motivo: string
  * }
  */
-router.post('/stock/adjust', ajustarStockController);
+router.post('/stock/adjust', verifyAuth, validateWritePermission, ajustarStockController);
 
 // ==========================================
 // GESTIÓN DE UBICACIONES
@@ -111,19 +128,19 @@ router.get('/locations', getAllUbicacionesController);
  *   activa?: boolean
  * }
  */
-router.post('/locations', createUbicacionController);
+router.post('/locations', verifyAuth, validateWritePermission, createUbicacionController);
 
 /**
  * PUT /api/inventory/locations/:id
  * Actualizar ubicación
  */
-router.put('/locations/:id', updateUbicacionController);
+router.put('/locations/:id', verifyAuth, validateWritePermission, updateUbicacionController);
 
 /**
  * DELETE /api/inventory/locations/:id
  * Eliminar ubicación (solo si no tiene stock)
  */
-router.delete('/locations/:id', deleteUbicacionController);
+router.delete('/locations/:id', verifyAuth, validateWritePermission, deleteUbicacionController);
 
 // ==========================================
 // GESTIÓN DE CAJAS
@@ -145,19 +162,19 @@ router.get('/boxes', getAllCajasController);
  *   estatus?: 'activa' | 'cerrada' | 'inactiva'
  * }
  */
-router.post('/boxes', createCajaController);
+router.post('/boxes', verifyAuth, validateWritePermission, createCajaController);
 
 /**
  * PUT /api/inventory/boxes/:id
  * Actualizar caja
  */
-router.put('/boxes/:id', updateCajaController);
+router.put('/boxes/:id', verifyAuth, validateWritePermission, updateCajaController);
 
 /**
  * DELETE /api/inventory/boxes/:id
  * Eliminar caja (solo si no tiene stock)
  */
-router.delete('/boxes/:id', deleteCajaController);
+router.delete('/boxes/:id', verifyAuth, validateWritePermission, deleteCajaController);
 
 export default router;
 

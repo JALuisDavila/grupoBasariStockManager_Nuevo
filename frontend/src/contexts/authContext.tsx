@@ -58,13 +58,13 @@ export function AuthProvider({ children }: AuthProviderProps) {
       });
     }
 
-    // Cargar usuario autenticado desde localStorage
-    const authUserData = localStorage.getItem('authenticated_user');
+    // Cargar usuario autenticado desde sessionStorage (independiente por pestaña)
+    const authUserData = sessionStorage.getItem('authenticated_user');
     if (authUserData) {
       try {
         setAuthenticatedUserState(JSON.parse(authUserData));
       } catch (error) {
-        localStorage.removeItem('authenticated_user');
+        sessionStorage.removeItem('authenticated_user');
       }
     }
   }, []);
@@ -83,7 +83,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
   // Función para establecer usuario autenticado (login exitoso)
   const setAuthenticatedUser = (authUser: AuthenticatedUser) => {
     setAuthenticatedUserState(authUser);
-    localStorage.setItem('authenticated_user', JSON.stringify(authUser));
+    // Usar sessionStorage para que cada pestaña tenga su propia sesión
+    sessionStorage.setItem('authenticated_user', JSON.stringify(authUser));
   };
 
   // Función para actualizar solo el estado
@@ -123,7 +124,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
     setUserState(null);
     setAuthenticatedUserState(null);
     clearUserData();
-    localStorage.removeItem('authenticated_user');
+    // Limpiar sessionStorage (sesión independiente por pestaña)
+    sessionStorage.removeItem('authenticated_user');
   };
 
   const value: AuthContextType = {

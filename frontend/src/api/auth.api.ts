@@ -59,12 +59,14 @@ interface LoginResponse {
 
 /**
  * Registrar nueva solicitud de acceso
- * @param clerkUserId - ID del usuario en Clerk
+ * @param clerkUserId - ID aleatorio (no se usa realmente)
+ * @param nombreCompleto - Nombre completo del usuario
  * @param email - Email del usuario
- * @param provider - Proveedor OAuth2 (google o microsoft)
+ * @param provider - Proveedor (se determina automáticamente del dominio)
  */
 export async function registerUser(
   clerkUserId: string,
+  nombreCompleto: string,
   email: string,
   provider: 'google' | 'microsoft'
 ): Promise<ApiResponse<RegisterResponse>> {
@@ -72,6 +74,7 @@ export async function registerUser(
     // El interceptor retorna directamente response.data
     const response = await apiClient.post('/auth/register', {
       clerkUserId,
+      nombreCompleto,
       email,
       provider,
     });

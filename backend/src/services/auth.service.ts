@@ -1,5 +1,5 @@
 import { supabase } from '../config/supabase.js';
-import { clerk } from '../config/clerk.js';
+import { supabaseColombia } from '../config/supabase-colombia.js';
 import type {
   CreateSolicitudData,
   SolicitudAcceso,
@@ -14,30 +14,23 @@ import type {
 // ==========================================
 
 /**
- * Registrar nueva solicitud de acceso
+ * Registrar nueva solicitud de acceso (SIN contraseña)
+ * La contraseña se genera automáticamente cuando el admin aprueba
  */
 export async function registerUser(
   clerkUserId: string,
+  nombreCompleto: string,
   email: string,
   provider: AuthProvider
 ): Promise<ApiResponse<{ id: string; status: RequestStatus }>> {
   try {
-    // 1. Verificar que el usuario existe en Clerk
-    const clerkUser = await clerk.users.getUser(clerkUserId);
+    console.log('🔔 [AUTH SERVICE] Procesando registro:', { clerkUserId, nombreCompleto, email, provider });
     
-    if (!clerkUser) {
-      return {
-        success: false,
-        message: 'Usuario no encontrado en Clerk',
-        error: 'CLERK_USER_NOT_FOUND'
-      };
-    }
-
-    // 2. Verificar si ya existe una solicitud
+    // 1. Verificar si ya existe una solicitud con este email
     const { data: existingSolicitud } = await supabase
       .from('solicitudes_acceso')
       .select('id, status, email')
-      .eq('id_clerk_user', clerkUserId)
+      .eq('email', email)
       .single();
 
     if (existingSolicitud) {
@@ -49,23 +42,16 @@ export async function registerUser(
       };
     }
 
-    // 3. Obtener imagen de perfil desde Clerk
-    let profileImageUrl = 'https://tmdiahjgbupgcdgljvaj.supabase.co/storage/v1/object/public/user-avatars/avatars/grupo_basari_logo.jpeg'; // Imagen por defecto desde Supabase Storage
-    
-    try {
-      if (clerkUser.imageUrl) {
-        profileImageUrl = clerkUser.imageUrl;
-      }
-    } catch (error) {
-      console.log('No se pudo obtener imagen de perfil desde Clerk, usando imagen por defecto');
-    }
+    // 2. Imagen de perfil por defecto
+    const profileImageUrl = 'https://tmdiahjgbupgcdgljvaj.supabase.co/storage/v1/object/public/user-avatars/avatars/grupo_basari_logo.jpeg';
 
-    // 4. Crear la solicitud en Supabase
-    const newSolicitud: CreateSolicitudData = {
+    // 3. Crear la solicitud en Supabase (México - centralizado)
+    const newSolicitud: any = {
       id_clerk_user: clerkUserId,
+      nombre_completo: nombreCompleto.trim(),
       email: email,
       provider: provider,
-      profile_image_url: profileImageUrl
+      avatar_url: profileImageUrl
     };
 
     const { data, error } = await supabase
@@ -78,7 +64,20 @@ export async function registerUser(
       throw new Error(`Error en Supabase: ${error.message}`);
     }
 
-    // 4. Retornar éxito
+    console.log('✅ [AUTH SERVICE] Solicitud creada:', data);
+
+    // 4. SINCRONIZAR: Replicar solicitud en Supabase Colombia
+    try {
+      await supabaseColombia
+        .from('solicitudes_acceso')
+        .insert(newSolicitud);
+      
+      console.log('✅ Solicitud sincronizada en Supabase Colombia');
+    } catch (colError) {
+      console.error('⚠️ Error al replicar solicitud en Colombia:', colError);
+    }
+
+    // 5. Retornar éxito
     return {
       success: true,
       message: 'Solicitud creada exitosamente. Espera la aprobación de un administrador.',

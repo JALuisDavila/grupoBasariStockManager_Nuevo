@@ -29,3 +29,34 @@ const upload = multer({
 // Middleware para subir una sola imagen de avatar
 export const uploadAvatar = upload.single('avatar');
 
+// ==========================================
+// CONFIGURACIÓN PARA ARCHIVOS CSV/EXCEL
+// ==========================================
+
+// Configurar filtro para CSV y Excel
+const csvExcelFilter = (req: any, file: Express.Multer.File, cb: multer.FileFilterCallback) => {
+  const allowedMimes = [
+    'text/csv',
+    'application/vnd.ms-excel',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+  ];
+  
+  if (allowedMimes.includes(file.mimetype)) {
+    cb(null, true);
+  } else {
+    cb(new Error('Solo se permiten archivos CSV o Excel (.csv, .xls, .xlsx)'));
+  }
+};
+
+// Configurar multer para CSV/Excel
+const uploadCSV = multer({
+  storage: storage,
+  fileFilter: csvExcelFilter,
+  limits: {
+    fileSize: 10 * 1024 * 1024 // 10MB máximo
+  }
+});
+
+// Middleware para subir archivo CSV/Excel
+export const uploadPricesFile = uploadCSV.single('file');
+

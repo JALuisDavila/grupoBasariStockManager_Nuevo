@@ -1,0 +1,33 @@
+# ========================================
+# CONFIGURACIÓN DE NETLIFY PARA FRONTEND
+# ========================================
+
+[build]
+  # Directorio del proyecto frontend
+  base = "frontend"
+  
+  # Comando para construir el proyecto
+  command = "npm run build"
+  
+  # Directorio donde se genera el build
+  publish = "dist"
+
+# Variables de entorno (también configúralas en Netlify UI)
+[build.environment]
+  NODE_VERSION = "20"
+
+# Redirecciones para SPA (React Router)
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
+
+# Headers de seguridad
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Frame-Options = "DENY"
+    X-Content-Type-Options = "nosniff"
+    X-XSS-Protection = "1; mode=block"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+

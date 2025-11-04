@@ -12,9 +12,10 @@ import { generateStockReport } from '../services/reports.service.js';
  */
 export async function downloadStockReportController(req: Request, res: Response): Promise<void> {
   try {
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
     console.log('📊 [CONTROLLER] Petición de reporte de stock recibida');
 
-    const result = await generateStockReport();
+    const result = await generateStockReport(userPais);
 
     if (!result.success || !result.data) {
       res.status(400).json({

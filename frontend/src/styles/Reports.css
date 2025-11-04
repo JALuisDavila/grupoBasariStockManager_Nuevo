@@ -26,6 +26,24 @@
   font-size: 16px;
   color: var(--color-text-secondary);
   margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.reports-subtitle strong {
+  color: #3b82f6;
+  font-weight: 700;
+}
+
+.reports-subtitle .readonly-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  background: rgba(239, 68, 68, 0.1);
+  color: #ef4444;
+  font-size: 0.75rem;
+  font-weight: 600;
+  border-radius: 4px;
 }
 
 /* Report Cards */

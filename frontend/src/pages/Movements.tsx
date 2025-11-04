@@ -8,6 +8,7 @@ import { getAllSuppliers } from '../api/suppliers.api';
 import { apiClient } from '../api/client';
 import { useAuth } from '../hooks/useAuth';
 import { canApproveMovements, canCreateMovements } from '../utils/permissions';
+import type { ApiResponse } from '../types/auth';
 
 // ==========================================
 // INTERFACES
@@ -77,6 +78,54 @@ interface Canal {
 
 type TipoIngreso = 'suelto' | 'caja';
 
+// Interfaces para búsqueda de stock
+interface StockDisponible {
+  id_ubicacion: number;
+  ubicacion_nombre: string;
+  cantidad_suelto: number;
+  cajas: {
+    id_caja: number;
+    codigo_caja: string;
+    cantidad: number;
+    tipo: string;
+  }[];
+  es_bodega_oficina: boolean;
+}
+
+interface BusquedaStockResponse {
+  producto: {
+    id_producto: number;
+    sku: string;
+    ean?: string;
+    descripcion: string;
+  };
+  stock_total: number;
+  stock_disponible: StockDisponible[];
+  ubicacion_recomendada?: StockDisponible;
+}
+
+interface ProductoEnCaja {
+  id_producto: number;
+  sku: string;
+  ean?: string;
+  descripcion: string;
+  cantidad: number;
+  tipo: string;
+}
+
+interface BusquedaCajaResponse {
+  caja: {
+    id_caja: number;
+    codigo_caja: string;
+    id_ubicacion: number;
+    ubicacion_nombre: string;
+    estatus: string;
+  };
+  productos: ProductoEnCaja[];
+  total_productos: number;
+  es_mixta: boolean;
+}
+
 // ==========================================
 // CONSTANTES
 // ==========================================
@@ -121,18 +170,18 @@ export function Movements() {
   const [errorProducto, setErrorProducto] = useState<string | null>(null);
   
   // Estados para stock disponible (Ventas)
-  const [stockDisponible, setStockDisponible] = useState<any>(null);
-  const [ubicacionRecomendada, setUbicacionRecomendada] = useState<any>(null);
+  const [stockDisponible, setStockDisponible] = useState<StockDisponible[] | null>(null);
+  const [ubicacionRecomendada, setUbicacionRecomendada] = useState<StockDisponible | null>(null);
   
   // Estados para Sistema POS (escaneo 1 a 1)
   const [modoEscaneo, setModoEscaneo] = useState(false);
   const [eanEscaneo, setEanEscaneo] = useState('');
   
   // Estados para búsqueda de cajas (Ventas + Caja)
-  const [cajaEncontrada, setCajaEncontrada] = useState<any>(null);
-  const [productosCaja, setProductosCaja] = useState<any[]>([]);
+  const [cajaEncontrada, setCajaEncontrada] = useState<BusquedaCajaResponse['caja'] | null>(null);
+  const [productosCaja, setProductosCaja] = useState<ProductoEnCaja[]>([]);
   const [showModalCajaMixta, setShowModalCajaMixta] = useState(false);
-  const [productoSeleccionadoCaja, setProductoSeleccionadoCaja] = useState<any>(null);
+  const [productoSeleccionadoCaja, setProductoSeleccionadoCaja] = useState<ProductoEnCaja | null>(null);
 
   // Lista temporal de items
   const [tempItems, setTempItems] = useState<MovementItem[]>([]);
@@ -150,6 +199,7 @@ export function Movements() {
   useEffect(() => {
     loadMovements();
     loadCatalogs();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const loadMovements = async () => {
@@ -225,27 +275,27 @@ export function Movements() {
       }
 
       // Cargar canales reales
-      const canalesResponse: any = await apiClient.get('/products/channels/all');
+      const canalesResponse = await apiClient.get('/products/channels/all') as ApiResponse<Canal[]>;
       if (canalesResponse && canalesResponse.data && Array.isArray(canalesResponse.data)) {
-        const canalesActivos = canalesResponse.data.filter((c: any) => c.activo);
+        const canalesActivos = canalesResponse.data.filter((c: Canal) => c.activo);
         setCanales(canalesActivos);
       }
 
       // Cargar ubicaciones reales
-      const ubicacionesResponse: any = await apiClient.get('/inventory/locations');
+      const ubicacionesResponse = await apiClient.get('/inventory/locations') as ApiResponse<Array<{id_ubicacion: number; nombre: string; activa: boolean}>>;
       if (ubicacionesResponse && ubicacionesResponse.data) {
-        const ubicacionesActivas = ubicacionesResponse.data.filter((u: any) => u.activa);
-        setUbicaciones(ubicacionesActivas.map((u: any) => ({
+        const ubicacionesActivas = ubicacionesResponse.data.filter((u) => u.activa);
+        setUbicaciones(ubicacionesActivas.map((u) => ({
           id_ubicacion: u.id_ubicacion,
           nombre: u.nombre
         })));
       }
 
       // Cargar productos reales (solo los activos)
-      const productosResponse: any = await apiClient.get('/products');
+      const productosResponse = await apiClient.get('/products') as ApiResponse<Array<{id_producto: number; sku: string; ean?: string; descripcion: string; estatus: string}>>;
       if (productosResponse && productosResponse.data) {
-        const productosActivos = productosResponse.data.filter((p: any) => p.estatus === 'activo');
-        setProductos(productosActivos.map((p: any) => ({
+        const productosActivos = productosResponse.data.filter((p) => p.estatus === 'activo');
+        setProductos(productosActivos.map((p) => ({
           id_producto: p.id_producto,
           sku: p.sku,
           ean: p.ean,
@@ -376,12 +426,12 @@ export function Movements() {
     try {
       // Si es movimiento de salida o traslado, buscar con información de stock
       if (MOVIMIENTOS_SALIDA.includes(tipoMovimiento) || tipoMovimiento === 'traslado_bodegas') {
-        const response: any = await apiClient.get(`/inventory/search/${sku.trim()}`);
+        const response = await apiClient.get(`/inventory/search/${sku.trim()}`) as ApiResponse<BusquedaStockResponse>;
         
         if (response && response.success && response.data) {
           setProductoEncontrado(response.data.producto);
           setStockDisponible(response.data.stock_disponible);
-          setUbicacionRecomendada(response.data.ubicacion_recomendada);
+          setUbicacionRecomendada(response.data.ubicacion_recomendada || null);
           
           // Auto-seleccionar ubicación recomendada
           if (response.data.ubicacion_recomendada) {
@@ -509,7 +559,7 @@ export function Movements() {
     setProductosCaja([]);
 
     try {
-      const response: any = await apiClient.get(`/inventory/search-box/${codigo.trim()}`);
+      const response = await apiClient.get(`/inventory/search-box/${codigo.trim()}`) as ApiResponse<BusquedaCajaResponse>;
       
       if (response && response.success && response.data) {
         setCajaEncontrada(response.data.caja);
@@ -898,16 +948,8 @@ export function Movements() {
         creado_por: authenticatedUser?.id || '' // ID del usuario actual
       };
 
-      // Llamar al endpoint de movimientos
-      const response = await fetch('http://localhost:5000/api/movements/batch', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(movimientoData)
-      });
-
-      const result = await response.json();
+      // Llamar al endpoint de movimientos usando apiClient (para que pase por el interceptor)
+      const result = await apiClient.post('/movements/batch', movimientoData);
 
       if (result.success) {
         setSuccess('✅ Movimiento guardado como PENDIENTE');
@@ -965,19 +1007,11 @@ export function Movements() {
     setLoading(true);
     
     try {
-      // Llamar al endpoint para aprobar el movimiento
-      const response = await fetch(`http://localhost:5000/api/movements/${movimiento.id_movimiento}`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          estado: 'aprobado',
-          aprobado_por: authenticatedUser?.id || '' // ID del usuario actual
-        })
+      // Llamar al endpoint para aprobar el movimiento usando apiClient
+      const result = await apiClient.patch(`/movements/${movimiento.id_movimiento}`, {
+        estado: 'aprobado',
+        aprobado_por: authenticatedUser?.id || '' // ID del usuario actual
       });
-
-      const result = await response.json();
 
       if (result.success) {
         setSuccess(`✅ Movimiento #${movimiento.id_movimiento} APROBADO. Stock actualizado.`);
@@ -1014,15 +1048,8 @@ export function Movements() {
 
       console.log('📤 Enviando rechazo:', payload);
 
-      const response = await fetch(`http://localhost:5000/api/movements/${movimiento.id_movimiento}`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify(payload)
-      });
-
-      const result = await response.json();
+      // Llamar al endpoint para rechazar usando apiClient
+      const result = await apiClient.patch(`/movements/${movimiento.id_movimiento}`, payload);
 
       if (result.success) {
         setSuccess(`✅ Movimiento #${movimiento.id_movimiento} RECHAZADO. Reserva devuelta al stock.`);
@@ -1757,7 +1784,7 @@ export function Movements() {
                                   </h4>
                                   {/* Filtrar ubicaciones según tipo de salida */}
                                   {stockDisponible
-                                    .filter((ub: any) => {
+                                    .filter((ub) => {
                                       // Si es suelto, solo mostrar ubicaciones con stock suelto
                                       if (tipoIngreso === 'suelto') {
                                         return ub.cantidad_suelto > 0;
@@ -1766,7 +1793,7 @@ export function Movements() {
                                       return ub.cajas && ub.cajas.length > 0;
                                     })
                                     .slice(0, 3) // Mostrar solo 3 primeras
-                                    .map((ubicacion: any, index: number) => (
+                                    .map((ubicacion, index) => (
                                       <div 
                                         key={index} 
                                         className={`stock-ubicacion ${ubicacion.es_bodega_oficina ? 'recomendada' : ''}`}
@@ -1791,7 +1818,7 @@ export function Movements() {
                                           {tipoIngreso === 'caja' && ubicacion.cajas && ubicacion.cajas.length > 0 && (
                                             <span className="stock-item">
                                               📦 Cajas: <strong>{ubicacion.cajas.length}</strong> 
-                                              ({ubicacion.cajas.reduce((sum: number, c: any) => sum + c.cantidad, 0)} unidades)
+                                              ({ubicacion.cajas.reduce((sum: number, c) => sum + c.cantidad, 0)} unidades)
                                             </span>
                                           )}
                                         </div>
@@ -1799,7 +1826,7 @@ export function Movements() {
                                     ))
                                   }
                                   {/* Mostrar indicador si hay más ubicaciones */}
-                                  {stockDisponible.filter((ub: any) => 
+                                  {stockDisponible.filter((ub) => 
                                     tipoIngreso === 'suelto' ? ub.cantidad_suelto > 0 : (ub.cajas && ub.cajas.length > 0)
                                   ).length > 3 && (
                                     <div style={{
@@ -1809,7 +1836,7 @@ export function Movements() {
                                       fontSize: '0.85rem',
                                       fontStyle: 'italic'
                                     }}>
-                                      + {stockDisponible.filter((ub: any) => 
+                                      + {stockDisponible.filter((ub) => 
                                         tipoIngreso === 'suelto' ? ub.cantidad_suelto > 0 : (ub.cajas && ub.cajas.length > 0)
                                       ).length - 3} ubicaciones más con stock
                                     </div>
@@ -1991,7 +2018,7 @@ export function Movements() {
                       <label>Tipo de Stock</label>
                       <select
                         value={tipoStockInput}
-                        onChange={(e) => setTipoStockInput(e.target.value as any)}
+                        onChange={(e) => setTipoStockInput(e.target.value as 'general' | 'reserva' | 'damaged')}
                         className="form-select"
                       >
                         <option value="general">General</option>
@@ -2137,7 +2164,219 @@ export function Movements() {
               <h3>No hay movimientos registrados</h3>
               <p>Crea tu primer movimiento usando el botón de arriba</p>
             </div>
-          ) : (
+          ) : (() => {
+            // Separar movimientos externos (entradas y salidas) de internos (traslados y ajustes)
+            const movimientosExternos = movements.filter(mov => mov.tipo === 'ingreso' || mov.tipo === 'salida');
+            const movimientosInternos = movements.filter(mov => mov.tipo === 'transferencia' || mov.tipo === 'ajuste');
+
+            return (
+              <>
+                {/* Sección de Movimientos Externos */}
+                {movimientosExternos.length > 0 && (
+                  <div style={{ marginBottom: '2rem' }}>
+                    <div className="list-header" style={{ marginBottom: '1rem' }}>
+                      <h3 className="list-title" style={{ fontSize: '1.25rem', fontWeight: '600' }}>
+                        🔄 Movimientos Externos
+                      </h3>
+                      <span className="list-count" style={{ fontSize: '0.9rem' }}>
+                        {movimientosExternos.length} movimientos
+                      </span>
+                    </div>
+                    <div className="movements-table">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>Tipo</th>
+                            <th>Estado</th>
+                            <th>Producto</th>
+                            <th className="hide-mobile">Cantidad</th>
+                            <th className="hide-mobile">Ubicación</th>
+                            <th className="hide-mobile">Nº Caja</th>
+                            <th className="hide-tablet">Proveedor/Canal</th>
+                            <th className="hide-tablet">Creado por</th>
+                            <th className="hide-mobile">Fecha</th>
+                            <th>Acciones</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {movimientosExternos.map((mov) => (
+                            <tr key={mov.id_movimiento} className={`movement-row status-${mov.estatus}`}>
+                              <td>
+                                <span className={`type-badge type-${mov.tipo}`}>
+                                  {mov.tipo === 'ingreso' && '📥'}
+                                  {mov.tipo === 'salida' && '📤'}
+                                  {mov.tipo === 'transferencia' && '🔄'}
+                                  {mov.tipo === 'ajuste' && '⚙️'}
+                                  <span className="hide-mobile">
+                                    {mov.tipo === 'ingreso' && ' Ingreso'}
+                                    {mov.tipo === 'salida' && ' Salida'}
+                                    {mov.tipo === 'transferencia' && ' Transferencia'}
+                                    {mov.tipo === 'ajuste' && ' Ajuste'}
+                                  </span>
+                                </span>
+                              </td>
+                              <td>
+                                <span className={`status-badge status-${mov.estatus}`}>
+                                  {mov.estatus === 'pendiente' && '🟡'}
+                                  {mov.estatus === 'aprobado' && '✅'}
+                                  {mov.estatus === 'rechazado' && '❌'}
+                                  <span className="hide-mobile">
+                                    {mov.estatus === 'pendiente' && ' Pend.'}
+                                    {mov.estatus === 'aprobado' && ' Apr.'}
+                                    {mov.estatus === 'rechazado' && ' Rech.'}
+                                  </span>
+                                </span>
+                              </td>
+                              <td>
+                                <div style={{ fontSize: '0.85rem' }}>
+                                  <strong>{mov.producto_sku || '-'}</strong>
+                                  <br />
+                                  <span style={{ color: '#64748b' }} className="hide-mobile">{mov.producto_descripcion || '-'}</span>
+                                </div>
+                              </td>
+                              <td className="text-center hide-mobile">
+                                <span className="quantity-badge">{mov.cantidad || '-'}</span>
+                              </td>
+                              <td className="hide-mobile">
+                                <div style={{ fontSize: '0.85rem' }}>
+                                  {mov.tipo === 'ingreso' || mov.tipo === 'transferencia' ? (
+                                    <>
+                                      {mov.ubicacion_destino_nombre && (
+                                        <span style={{ color: '#16a34a' }}>
+                                          📍 {mov.ubicacion_destino_nombre}
+                                        </span>
+                                      )}
+                                    </>
+                                  ) : (
+                                    <>
+                                      {mov.ubicacion_origen_nombre && (
+                                        <span style={{ color: '#dc2626' }}>
+                                          📍 {mov.ubicacion_origen_nombre}
+                                        </span>
+                                      )}
+                                    </>
+                                  )}
+                                </div>
+                              </td>
+                              <td className="text-center hide-mobile">
+                                {mov.tipo === 'ingreso' ? (
+                                  mov.caja_destino_codigo ? (
+                                    <span style={{ 
+                                      padding: '4px 8px', 
+                                      background: '#dbeafe', 
+                                      borderRadius: '4px',
+                                      fontSize: '0.85rem',
+                                      fontWeight: '600',
+                                      color: '#1e40af'
+                                    }}>
+                                      📦 {mov.caja_destino_codigo}
+                                    </span>
+                                  ) : (
+                                    <span style={{ color: '#94a3b8', fontSize: '0.85rem' }}>Suelto</span>
+                                  )
+                                ) : mov.tipo === 'transferencia' ? (
+                                  // Para traslados, mostrar la caja de origen (la que se traslada)
+                                  mov.caja_origen_codigo ? (
+                                    <span style={{ 
+                                      padding: '4px 8px', 
+                                      background: '#fef3c7', 
+                                      borderRadius: '4px',
+                                      fontSize: '0.85rem',
+                                      fontWeight: '600',
+                                      color: '#92400e'
+                                    }}>
+                                      📦 {mov.caja_origen_codigo}
+                                    </span>
+                                  ) : (
+                                    <span style={{ color: '#94a3b8', fontSize: '0.85rem' }}>Suelto</span>
+                                  )
+                                ) : (
+                                  // Para salidas y ajustes, mostrar caja de origen
+                                  mov.caja_origen_codigo ? (
+                                    <span style={{ 
+                                      padding: '4px 8px', 
+                                      background: '#fee2e2', 
+                                      borderRadius: '4px',
+                                      fontSize: '0.85rem',
+                                      fontWeight: '600',
+                                      color: '#991b1b'
+                                    }}>
+                                      📦 {mov.caja_origen_codigo}
+                                    </span>
+                                  ) : (
+                                    <span style={{ color: '#94a3b8', fontSize: '0.85rem' }}>Suelto</span>
+                                  )
+                                )}
+                              </td>
+                              <td className="hide-tablet">{mov.proveedor_nombre || mov.canal_nombre || '-'}</td>
+                              <td className="hide-tablet" style={{ fontSize: '0.85rem' }}>{mov.usuario_creador}</td>
+                              <td className="date-cell hide-mobile">{formatDate(mov.created_at)}</td>
+                              <td className="actions-cell">
+                                {mov.estatus === 'pendiente' ? (
+                                  canApproveMovements(authenticatedUser?.rol) ? (
+                                    <div className="action-buttons">
+                                      <Button
+                                        onClick={() => handleApprove(mov)}
+                                        variant="primary"
+                                        className="action-btn-small"
+                                      >
+                                        ✓
+                                      </Button>
+                                      <Button
+                                        onClick={() => handleReject(mov)}
+                                        variant="danger"
+                                        className="action-btn-small"
+                                      >
+                                        ✕
+                                      </Button>
+                                    </div>
+                                  ) : (
+                                    <span style={{ fontSize: '0.75rem', color: '#94a3b8' }}>⏳ Pendiente</span>
+                                  )
+                                ) : mov.estatus === 'aprobado' ? (
+                                  <div style={{ fontSize: '0.75rem', color: '#16a34a' }}>
+                                    <div>✅ Aprobado</div>
+                                    {mov.aprobado_por && (
+                                      <div style={{ color: '#64748b', marginTop: '2px' }}>
+                                        por {mov.aprobado_por}
+                                      </div>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <div style={{ fontSize: '0.75rem', color: '#dc2626' }}>
+                                    <div>❌ Rechazado</div>
+                                    {mov.aprobado_por && (
+                                      <div style={{ color: '#64748b', marginTop: '2px' }}>
+                                        por {mov.aprobado_por}
+                                      </div>
+                                    )}
+                                    {mov.motivo_rechazo && (
+                                      <div style={{ color: '#94a3b8', fontSize: '0.7rem', marginTop: '2px' }} title={mov.motivo_rechazo}>
+                                        {mov.motivo_rechazo.substring(0, 30)}...
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
+                {/* Sección de Movimientos Internos */}
+                {movimientosInternos.length > 0 && (
+                  <div>
+                    <div className="list-header" style={{ marginBottom: '1rem' }}>
+                      <h3 className="list-title" style={{ fontSize: '1.25rem', fontWeight: '600' }}>
+                        ⚙️ Movimientos Internos
+                      </h3>
+                      <span className="list-count" style={{ fontSize: '0.9rem' }}>
+                        {movimientosInternos.length} movimientos
+                      </span>
+                    </div>
             <div className="movements-table">
               <table>
                 <thead>
@@ -2155,7 +2394,7 @@ export function Movements() {
                   </tr>
                 </thead>
                 <tbody>
-                  {movements.map((mov) => (
+                          {movimientosInternos.map((mov) => (
                     <tr key={mov.id_movimiento} className={`movement-row status-${mov.estatus}`}>
                       <td>
                         <span className={`type-badge type-${mov.tipo}`}>
@@ -2318,8 +2557,12 @@ export function Movements() {
                   ))}
                 </tbody>
               </table>
+                    </div>
             </div>
           )}
+              </>
+            );
+          })()}
         </div>
 
         {/* Modal para Cajas Mixtas */}

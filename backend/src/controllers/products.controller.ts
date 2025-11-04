@@ -46,7 +46,8 @@ export const upload = multer({
  */
 export async function getAllProductsController(req: Request, res: Response): Promise<void> {
   try {
-    const result = await getAllProducts();
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
+    const result = await getAllProducts(userPais);
 
     if (result.success) {
       res.status(200).json(result);
@@ -67,6 +68,7 @@ export async function getAllProductsController(req: Request, res: Response): Pro
  */
 export async function getProductsPaginatedController(req: Request, res: Response): Promise<void> {
   try {
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
     const page = parseInt(req.query.page as string) || 1;
     const limit = parseInt(req.query.limit as string) || 10;
     const search = req.query.search as string || '';
@@ -76,7 +78,7 @@ export async function getProductsPaginatedController(req: Request, res: Response
     const canal_id = req.query.canal_id ? parseInt(req.query.canal_id as string) : undefined;
     const estado = req.query.estado as string || 'activo';
 
-    const result = await getProductsPaginated({
+    const result = await getProductsPaginated(userPais, {
       page,
       limit,
       search,
@@ -117,7 +119,8 @@ export async function getProductByIdController(req: Request, res: Response): Pro
       return;
     }
 
-    const result = await getProductById(id);
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
+    const result = await getProductById(userPais, id);
 
     if (result.success) {
       res.status(200).json(result);
@@ -138,8 +141,9 @@ export async function getProductByIdController(req: Request, res: Response): Pro
  */
 export async function getProductBySkuController(req: Request, res: Response): Promise<void> {
   try {
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
     const sku = req.params.sku;
-    const result = await getProductBySku(sku);
+    const result = await getProductBySku(userPais, sku);
 
     if (result.success) {
       res.status(200).json(result);
@@ -228,7 +232,8 @@ export async function createProductController(req: Request, res: Response): Prom
     }
 
     // Llamar al servicio
-    const result = await createProduct(productData);
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
+    const result = await createProduct(userPais, productData);
 
     if (result.success) {
       res.status(201).json(result);
@@ -281,7 +286,8 @@ export async function updateProductController(req: Request, res: Response): Prom
       };
     }
 
-    const result = await updateProduct(id, updateData);
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
+    const result = await updateProduct(userPais, id, updateData);
 
     if (result.success) {
       res.status(200).json(result);
@@ -312,7 +318,8 @@ export async function deleteProductController(req: Request, res: Response): Prom
       return;
     }
 
-    const result = await deleteProduct(id);
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
+    const result = await deleteProduct(userPais, id);
 
     if (result.success) {
       res.status(200).json(result);
@@ -361,7 +368,8 @@ export async function importProductsController(req: Request, res: Response): Pro
  */
 export async function getAllCategoriesController(req: Request, res: Response): Promise<void> {
   try {
-    const result = await getAllCategories();
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
+    const result = await getAllCategories(userPais);
 
     if (result.success) {
       res.status(200).json(result);
@@ -399,7 +407,8 @@ export async function createCategoryController(req: Request, res: Response): Pro
       activa: activa !== undefined ? activa : true
     };
 
-    const result = await createCategory(categoryData);
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
+    const result = await createCategory(userPais, categoryData);
 
     if (result.success) {
       res.status(201).json(result);
@@ -424,7 +433,8 @@ export async function createCategoryController(req: Request, res: Response): Pro
  */
 export async function getAllSuppliersController(req: Request, res: Response): Promise<void> {
   try {
-    const result = await getAllSuppliers();
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
+    const result = await getAllSuppliers(userPais);
 
     if (result.success) {
       res.status(200).json(result);
@@ -464,7 +474,8 @@ export async function createSupplierController(req: Request, res: Response): Pro
       activo: activo !== undefined ? activo : true
     };
 
-    const result = await createSupplier(supplierData);
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
+    const result = await createSupplier(userPais, supplierData);
 
     if (result.success) {
       res.status(201).json(result);
@@ -489,7 +500,8 @@ export async function createSupplierController(req: Request, res: Response): Pro
  */
 export async function getAllChannelsController(req: Request, res: Response): Promise<void> {
   try {
-    const result = await getAllChannels();
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
+    const result = await getAllChannels(userPais);
 
     if (result.success) {
       res.status(200).json(result);
@@ -514,7 +526,8 @@ export async function getAllChannelsController(req: Request, res: Response): Pro
  */
 export async function getAllBrandsController(req: Request, res: Response): Promise<void> {
   try {
-    const result = await getAllBrands();
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
+    const result = await getAllBrands(userPais);
 
     if (result.success) {
       res.status(200).json(result);
@@ -550,7 +563,8 @@ export async function createBrandController(req: Request, res: Response): Promis
       descripcion: descripcion?.trim() || null
     };
 
-    const result = await createBrand(brandData);
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
+    const result = await createBrand(userPais, brandData);
 
     if (result.success) {
       res.status(201).json(result);
