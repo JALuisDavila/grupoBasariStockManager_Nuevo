@@ -10,8 +10,38 @@ import type {
   UpdateMovimientoData,
   CreateMovimientosLoteData,
   MovimientosFiltros,
-  MovimientosCreatedResponse
+  MovimientosCreatedResponse,
+  TipoMovimiento
 } from '../types/index.js';
+
+// ==========================================
+// MAPEO DE TIPOS DE MOVIMIENTO (COLOMBIA)
+// ==========================================
+/**
+ * Mapea los tipos de movimiento específicos de Colombia a los tipos base
+ * que tienen la lógica implementada. Esto permite usar nombres diferentes
+ * sin duplicar código.
+ * 
+ * ALIAS DE COLOMBIA:
+ * - ingreso_china       → ingreso_mercancia
+ * - ingreso_mexico_col  → ingreso_mercancia
+ * - compra_nacional     → ingreso_mercancia
+ * - salida_mexico       → ventas (no pide número de guía)
+ */
+function mapearTipoMovimiento(tipo: TipoMovimiento): TipoMovimiento {
+  // Tipos de Colombia que usan lógica de ingreso_mercancia
+  if (['ingreso_china', 'ingreso_mexico_col', 'compra_nacional'].includes(tipo)) {
+    return 'ingreso_mercancia';
+  }
+  
+  // Tipo de Colombia que usa lógica de ventas (no pide número de guía)
+  if (tipo === 'salida_mexico') {
+    return 'ventas';
+  }
+  
+  // El resto mantiene su tipo original
+  return tipo;
+}
 
 // ==========================================
 // OBTENER TODOS LOS MOVIMIENTOS
@@ -239,6 +269,9 @@ export async function createMovimientosLote(
     
     const { tipo_movimiento, tipo_ajuste, id_proveedor, id_canal, numero_envio_full, items, creado_por } = loteData;
 
+    // Mapear tipos de Colombia a tipos base (para validaciones y lógica)
+    const tipoMapeado = mapearTipoMovimiento(tipo_movimiento);
+
     // Mapear items a movimientos individuales
     const movimientos: CreateMovimientoData[] = items.map(item => ({
       id_producto: item.id_producto,
@@ -260,6 +293,11 @@ export async function createMovimientosLote(
       caja_destino_codigo: item.caja_destino_codigo || null
     }));
 
+    // Log para debug de vaciar_caja_abastecimiento
+    if (tipo_ajuste === 'vaciar_caja_abastecimiento') {
+      console.log('🔍 [VACIAR CAJA] Movimientos a insertar:', JSON.stringify(movimientos, null, 2));
+    }
+
     // Insertar todos los movimientos
     const { data, error } = await db
       .from('movimientos')
@@ -269,7 +307,7 @@ export async function createMovimientosLote(
     if (error) throw error;
 
     // Si es INGRESO DE MERCANCIA con caja destino, crear las cajas temporales
-    if (tipo_movimiento === 'ingreso_mercancia' && data && data.length > 0) {
+    if (tipoMapeado === 'ingreso_mercancia' && data && data.length > 0) {
       console.log(`📦 Creando cajas temporales para ${data?.length} ingresos...`);
       
       // Agrupar todos los items por caja destino para manejar cajas mixeadas
@@ -361,7 +399,7 @@ export async function createMovimientosLote(
     }
 
     // Si es un AJUSTE, aprobar y ejecutar inmediatamente
-    if (tipo_movimiento === 'ajuste' && data && data.length > 0) {
+    if (tipoMapeado === 'ajuste' && data && data.length > 0) {
       console.log(`🔧 Ajuste detectado, ejecutando inmediatamente...`);
       for (const movimiento of data) {
         await aprobarMovimiento(pais, movimiento.id_movimiento);
@@ -380,7 +418,7 @@ export async function createMovimientosLote(
     const movimientosDeSalida = ['ventas', 'salida_full', 'salida_consigna', 'salida_consigna_bw'];
     const movimientosConReserva = movimientosDeSalida; // REMOVIDO traslado_bodegas
     
-    if (movimientosConReserva.includes(tipo_movimiento)) {
+    if (movimientosConReserva.includes(tipoMapeado)) {
       console.log(`🔒 Creando reservas automáticas para ${data?.length} movimientos de tipo "${tipo_movimiento}"`);
       
       for (const movimiento of (data || [])) {
@@ -389,7 +427,7 @@ export async function createMovimientosLote(
     }
     
     // Si es TRASLADO, ejecutar inmediatamente (NO crear reserva)
-    if (tipo_movimiento === 'traslado_bodegas' && data && data.length > 0) {
+    if (tipoMapeado === 'traslado_bodegas' && data && data.length > 0) {
       console.log(`🔄 Traslado de bodegas detectado, ejecutando inmediatamente...`);
       
       try {
@@ -636,24 +674,28 @@ async function aprobarMovimiento(pais: string, movimiento: Movimiento): Promise<
       id_caja_origen
     } = movimiento;
 
+    // Mapear tipos de Colombia a tipos base (para reutilizar lógica)
+    const tipoMapeado = mapearTipoMovimiento(tipo_movimiento);
+
     console.log(`✅ Aprobando movimiento ${movimiento.id_movimiento} de tipo "${tipo_movimiento}"`);
-    console.log(`🔍 DEBUG: tipo_movimiento exacto = "${tipo_movimiento}" (length: ${tipo_movimiento?.length})`);
-    console.log(`🔍 DEBUG: ¿Es traslado? ${tipo_movimiento === 'traslado_bodegas'}`);
+    if (tipoMapeado !== tipo_movimiento) {
+      console.log(`🔄 Tipo mapeado: "${tipo_movimiento}" → "${tipoMapeado}"`);
+    }
 
     // LÓGICA ESPECÍFICA PARA INGRESO DE MERCANCÍA
-    if (tipo_movimiento === 'ingreso_mercancia') {
+    if (tipoMapeado === 'ingreso_mercancia') {
       await manejarIngresoMercancia(pais, movimiento);
       return;
     }
 
     // LÓGICA ESPECÍFICA PARA RETIRO DE FULL Y DEVOLUCIONES (siempre a Bodega Oficina)
-    if (tipo_movimiento === 'retiro_full' || tipo_movimiento === 'devolucion') {
+    if (tipoMapeado === 'retiro_full' || tipoMapeado === 'devolucion') {
       await manejarRetornoProductos(pais, movimiento);
       return;
     }
 
     // LÓGICA ESPECÍFICA PARA TRASLADO ENTRE BODEGAS
-    if (tipo_movimiento === 'traslado_bodegas') {
+    if (tipoMapeado === 'traslado_bodegas') {
       console.log('🔄 Detectado traslado_bodegas, llamando aprobarTraslado...');
       await aprobarTraslado(pais, movimiento);
       console.log('✅ aprobarTraslado completado');
@@ -661,14 +703,14 @@ async function aprobarMovimiento(pais: string, movimiento: Movimiento): Promise<
     }
 
     // LÓGICA ESPECÍFICA PARA AJUSTES
-    if (tipo_movimiento === 'ajuste') {
+    if (tipoMapeado === 'ajuste') {
       await manejarAjuste(pais, movimiento);
       return;
     }
 
     // LÓGICA PARA MOVIMIENTOS DE SALIDA
     const movimientosDeSalida = ['ventas', 'salida_full', 'salida_consigna', 'salida_consigna_bw'];
-    if (movimientosDeSalida.includes(tipo_movimiento)) {
+    if (movimientosDeSalida.includes(tipoMapeado)) {
       // PASO 1: Buscar y eliminar el stock reservado
       let queryAprobacion = db
         .from('stock')
@@ -894,10 +936,13 @@ async function rechazarMovimiento(pais: string, movimiento: Movimiento): Promise
       id_caja_origen
     } = movimiento;
 
+    // Mapear tipos de Colombia a tipos base
+    const tipoMapeado = mapearTipoMovimiento(tipo_movimiento);
+
     console.log(`❌ Rechazando movimiento ${movimiento.id_movimiento} de tipo "${tipo_movimiento}"`);
 
     // Si es INGRESO DE MERCANCIA, eliminar las cajas temporales creadas
-    if (tipo_movimiento === 'ingreso_mercancia') {
+    if (tipoMapeado === 'ingreso_mercancia') {
       // Buscar todas las cajas ligadas a este movimiento
       const { data: cajasMovimiento, error: errorBusquedaCajas } = await db
         .from('cajas')
@@ -938,12 +983,12 @@ async function rechazarMovimiento(pais: string, movimiento: Movimiento): Promise
     const movimientosDeSalida = ['ventas', 'salida_full', 'salida_consigna', 'salida_consigna_bw'];
     
     // Si es traslado, no hacer nada (porque ya se ejecutó y no tiene reserva)
-    if (tipo_movimiento === 'traslado_bodegas') {
+    if (tipoMapeado === 'traslado_bodegas') {
       console.log(`⚠️ Traslados no tienen reservas para devolver`);
       return;
     }
     
-    if (!movimientosDeSalida.includes(tipo_movimiento)) {
+    if (!movimientosDeSalida.includes(tipoMapeado)) {
       console.log(`⚠️ Tipo de movimiento "${tipo_movimiento}" no maneja reservas automáticas`);
       return;
     }
@@ -1062,6 +1107,9 @@ async function manejarAjuste(pais: string, movimiento: Movimiento): Promise<void
     case 'cambiar_tipo':
       await manejarCambioTipoStock(pais, movimiento);
       break;
+    case 'vaciar_caja_abastecimiento':
+      await manejarVaciarCajaAbastecimiento(pais, movimiento);
+      break;
     default:
       throw new Error(`Tipo de ajuste "${tipo_ajuste}" no implementado`);
   }
@@ -1162,6 +1210,87 @@ async function manejarLiberacionProductos(pais: string, movimiento: Movimiento):
     console.log(`✅ ${cantidad} productos liberados como sueltos en ubicación ${id_ubicacion_destino}`);
   } catch (error) {
     console.error('❌ Error al liberar productos:', error);
+    throw error;
+  }
+}
+
+// ==========================================
+// VACIAR CAJA POR ABASTECIMIENTO
+// Vacia completamente una caja y la marca como inactiva
+// NO requiere aprobación (se ejecuta automáticamente)
+// ==========================================
+async function manejarVaciarCajaAbastecimiento(pais: string, movimiento: Movimiento): Promise<void> {
+  try {
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
+    console.log(`🔍 [VACIAR CAJA] Movimiento completo recibido:`, JSON.stringify(movimiento, null, 2));
+    
+    const { id_caja_origen } = movimiento;
+
+    console.log(`🔍 [VACIAR CAJA] id_caja_origen extraído:`, id_caja_origen);
+
+    if (!id_caja_origen) {
+      console.error(`❌ [VACIAR CAJA] NO HAY id_caja_origen en el movimiento!`);
+      throw new Error('Se requiere una caja de origen para vaciarla');
+    }
+
+    console.log(`📦 Vaciando caja ID: ${id_caja_origen}`);
+
+    // PASO 1: Buscar todos los productos en esta caja
+    const { data: stockEnCaja, error: errorStock } = await db
+      .from('stock')
+      .select(`
+        id_stock,
+        id_producto,
+        cantidad,
+        tipo,
+        productos:id_producto (sku, descripcion)
+      `)
+      .eq('id_caja', id_caja_origen)
+      .gt('cantidad', 0);
+
+    if (errorStock) throw errorStock;
+
+    if (!stockEnCaja || stockEnCaja.length === 0) {
+      throw new Error('La caja ya está vacía o no existe');
+    }
+
+    console.log(`📋 Caja contiene ${stockEnCaja.length} producto(s) diferentes`);
+
+    // PASO 2: Eliminar TODO el stock de la caja (restar todo)
+    for (const item of stockEnCaja) {
+      const { id_stock, cantidad, id_producto, tipo } = item;
+      
+      console.log(`   - Producto ${item.productos?.sku}: ${cantidad} unidades (tipo: ${tipo})`);
+
+      // Eliminar el registro de stock (vaciar la caja)
+      const { error: errorDelete } = await db
+        .from('stock')
+        .delete()
+        .eq('id_stock', id_stock);
+
+      if (errorDelete) throw errorDelete;
+
+      console.log(`   ✅ Stock eliminado de la caja`);
+    }
+
+    // PASO 3: Marcar la caja como INACTIVA
+    const { error: errorUpdateCaja } = await db
+      .from('cajas')
+      .update({ 
+        estatus: 'inactiva',
+        updated_at: new Date().toISOString()
+      })
+      .eq('id_caja', id_caja_origen);
+
+    if (errorUpdateCaja) throw errorUpdateCaja;
+
+    console.log(`🔒 Caja marcada como INACTIVA`);
+    console.log(`✅ Caja vaciada completamente por abastecimiento`);
+
+  } catch (error) {
+    console.error('❌ Error al vaciar caja por abastecimiento:', error);
     throw error;
   }
 }

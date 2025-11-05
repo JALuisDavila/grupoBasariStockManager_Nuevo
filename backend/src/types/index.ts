@@ -590,9 +590,13 @@ export interface UpdateProveedorData {
 // Tipos de movimiento
 export type TipoMovimiento = 
   | 'ingreso_mercancia'
+  | 'ingreso_china'        // COLOMBIA - Alias de ingreso_mercancia
+  | 'ingreso_mexico_col'   // COLOMBIA - Alias de ingreso_mercancia
+  | 'compra_nacional'      // COLOMBIA - Alias de ingreso_mercancia
   | 'ventas'
   | 'devolucion'
   | 'salida_full'
+  | 'salida_mexico'        // COLOMBIA - Alias de ventas (no pide número de guía)
   | 'retiro_full'
   | 'salida_consigna'
   | 'salida_consigna_bw'
@@ -605,7 +609,8 @@ export type TipoAjuste =
   | 'reubicar_caja'
   | 'liberar_productos'
   | 'meter_productos'
-  | 'cambiar_tipo';
+  | 'cambiar_tipo'
+  | 'vaciar_caja_abastecimiento';  // NUEVO - Vaciar caja sin aprobación
 
 // Estados del movimiento
 export type EstadoMovimiento = 'pendiente' | 'aprobado' | 'rechazado';

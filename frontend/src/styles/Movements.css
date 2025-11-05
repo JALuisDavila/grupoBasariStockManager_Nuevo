@@ -826,6 +826,11 @@
     padding: 3px 8px;
     font-size: 0.65rem;
   }
+
+  /* Ajustar input de búsqueda en móvil */
+  .search-container .form-input {
+    min-width: 200px; /* Más pequeño en móvil */
+  }
 }
 
 /* ========================================
@@ -836,10 +841,12 @@
   gap: 8px;
   align-items: center;
   position: relative;
+  width: 100%; /* Asegurar que ocupe todo el ancho disponible */
 }
 
 .search-container .form-input {
   flex: 1;
+  min-width: 300px; /* Ancho mínimo para que el input sea visible */
   padding: 12px 16px;
   border: 2px solid #e2e8f0;
   border-radius: 8px;
