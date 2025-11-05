@@ -1,5 +1,5 @@
 import { Request, Response } from 'express';
-import { generateStockReport } from '../services/reports.service.js';
+import { generateStockReport, generateIndividualReport } from '../services/reports.service.js';
 
 // ==========================================
 // CONTROLADOR DE REPORTES
@@ -43,6 +43,70 @@ export async function downloadStockReportController(req: Request, res: Response)
     res.status(500).json({
       success: false,
       message: 'Error al generar reporte de stock',
+      error: error instanceof Error ? error.message : 'Error desconocido'
+    });
+  }
+}
+
+/**
+ * GET /api/reports/individual
+ * Generar y descargar reporte de inventario individual por ubicación en Excel
+ */
+export async function downloadIndividualReportController(req: Request, res: Response): Promise<void> {
+  try {
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
+    const ubicacion = req.query.ubicacion as string;
+    const tipo = (req.query.tipo as string) || 'todos';
+    const cantidadMin = req.query.cantidadMin ? Number(req.query.cantidadMin) : undefined;
+    const cantidadMax = req.query.cantidadMax ? Number(req.query.cantidadMax) : undefined;
+
+    console.log('📊 [CONTROLLER] Petición de reporte individual recibida');
+    console.log(`  - Ubicación: ${ubicacion}`);
+    console.log(`  - Tipo: ${tipo}`);
+    console.log(`  - Rango: ${cantidadMin || '-'} a ${cantidadMax || '-'}`);
+
+    if (!ubicacion) {
+      res.status(400).json({
+        success: false,
+        message: 'Se requiere el parámetro ubicacion'
+      });
+      return;
+    }
+
+    const result = await generateIndividualReport(
+      userPais,
+      Number(ubicacion),
+      tipo as 'todos' | 'sueltos' | 'cajas',
+      cantidadMin,
+      cantidadMax
+    );
+
+    if (!result.success || !result.data) {
+      res.status(400).json({
+        success: false,
+        message: result.message,
+        error: result.error
+      });
+      return;
+    }
+
+    // Configurar headers para descarga de Excel
+    const fileName = `inventario-individual-${ubicacion}-${new Date().toISOString().split('T')[0]}.xlsx`;
+    
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    res.setHeader('Content-Length', result.data.length);
+
+    // Enviar el archivo
+    res.send(Buffer.from(result.data));
+
+    console.log('✅ [CONTROLLER] Reporte individual enviado exitosamente');
+
+  } catch (error) {
+    console.error('❌ [CONTROLLER] Error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Error al generar reporte de inventario individual',
       error: error instanceof Error ? error.message : 'Error desconocido'
     });
   }

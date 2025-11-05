@@ -33,6 +33,8 @@ interface MovementItem {
 interface Movement {
   id_movimiento: number;
   tipo: 'ingreso' | 'salida' | 'transferencia' | 'ajuste';
+  tipo_movimiento: string; // Tipo específico (ventas, salida_full, etc.)
+  tipo_ajuste?: string; // Tipo de ajuste específico (si es ajuste)
   estatus: 'pendiente' | 'aprobado' | 'rechazado';
   proveedor_id?: number;
   proveedor_nombre?: string;
@@ -222,6 +224,8 @@ export function Movements() {
         const movimientosFormateados: Movement[] = response.data.map(mov => ({
           id_movimiento: mov.id_movimiento,
           tipo: mapTipoMovimiento(mov.tipo_movimiento),
+          tipo_movimiento: mov.tipo_movimiento, // Guardar el tipo específico
+          tipo_ajuste: mov.tipo_ajuste || undefined, // Guardar el tipo de ajuste si existe
           estatus: mov.estado,
           proveedor_id: mov.id_proveedor || undefined,
           proveedor_nombre: mov.proveedor_nombre,
@@ -271,6 +275,25 @@ export function Movements() {
       return 'transferencia';
     }
     return 'ajuste';
+  };
+
+  // Helper para obtener el label específico del tipo de movimiento
+  const obtenerLabelTipoMovimiento = (tipoMovimiento: string, tipoAjuste?: string): string => {
+    // Si es un ajuste, mostrar el tipo de ajuste específico
+    if (tipoMovimiento === 'ajuste' && tipoAjuste) {
+      const ajustesLabels: Record<string, string> = {
+        'cuadrar_stock': '⚙️ Cuadrar Stock',
+        'reubicar_caja': '⚙️ Reubicar Caja',
+        'liberar_productos': '⚙️ Liberar Productos',
+        'meter_productos': '⚙️ Meter Productos',
+        'cambiar_tipo': '⚙️ Cambiar Tipo (Merma)',
+        'vaciar_caja_abastecimiento': '⚙️ Vaciar Caja por Abastecimiento'
+      };
+      return ajustesLabels[tipoAjuste] || `⚙️ Ajuste - ${tipoAjuste}`;
+    }
+    
+    // Para otros tipos, usar la función del helper
+    return getMovementLabel(tipoMovimiento, paisSeleccionado);
   };
 
   const loadCatalogs = async () => {
@@ -2421,10 +2444,7 @@ export function Movements() {
                                   {mov.tipo === 'transferencia' && '🔄'}
                                   {mov.tipo === 'ajuste' && '⚙️'}
                                   <span className="hide-mobile">
-                                    {mov.tipo === 'ingreso' && ' Ingreso'}
-                                    {mov.tipo === 'salida' && ' Salida'}
-                                    {mov.tipo === 'transferencia' && ' Transferencia'}
-                                    {mov.tipo === 'ajuste' && ' Ajuste'}
+                                    {' '}{obtenerLabelTipoMovimiento(mov.tipo_movimiento, mov.tipo_ajuste)}
                                   </span>
                                 </span>
                               </td>
@@ -2616,10 +2636,7 @@ export function Movements() {
                           {mov.tipo === 'transferencia' && '🔄'}
                           {mov.tipo === 'ajuste' && '⚙️'}
                           <span className="hide-mobile">
-                            {mov.tipo === 'ingreso' && ' Ingreso'}
-                            {mov.tipo === 'salida' && ' Salida'}
-                            {mov.tipo === 'transferencia' && ' Transferencia'}
-                            {mov.tipo === 'ajuste' && ' Ajuste'}
+                            {' '}{obtenerLabelTipoMovimiento(mov.tipo_movimiento, mov.tipo_ajuste)}
                           </span>
                         </span>
                       </td>
