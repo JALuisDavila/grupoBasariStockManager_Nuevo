@@ -776,7 +776,7 @@ async function aprobarMovimiento(pais: string, movimiento: Movimiento): Promise<
             const { error: errorUpdateCaja } = await db
               .from('cajas')
               .update({ 
-                activa: false,
+                estatus: 'inactiva',
                 updated_at: new Date().toISOString()
               })
               .eq('id_caja', id_caja_origen);
