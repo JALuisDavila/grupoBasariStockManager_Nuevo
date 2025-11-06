@@ -91,7 +91,10 @@ export async function downloadIndividualReportController(req: Request, res: Resp
     }
 
     // Configurar headers para descarga de Excel
-    const fileName = `inventario-individual-${ubicacion}-${new Date().toISOString().split('T')[0]}.xlsx`;
+    const fechaReporte = new Date().toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric' }).replace(/\//g, '-');
+    const nombreUbicacion = (result as any).nombreUbicacion || 'ubicacion';
+    const paisNombre = (result as any).paisCapitalizado || 'Mexico';
+    const fileName = `Stock Inventario Individual por ${nombreUbicacion} Grupo Basari ${paisNombre}, ${fechaReporte}.xlsx`;
     
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);

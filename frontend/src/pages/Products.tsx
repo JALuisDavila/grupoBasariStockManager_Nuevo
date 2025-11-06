@@ -109,6 +109,7 @@ export const Products: React.FC = () => {
 
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [selectedChannels, setSelectedChannels] = useState<number[]>([]);
+  const [selectedProveedoresAdicionales, setSelectedProveedoresAdicionales] = useState<number[]>([]);
   const [imagePreview, setImagePreview] = useState<string[]>([]);
 
   // Cargar datos iniciales
@@ -279,6 +280,7 @@ export const Products: React.FC = () => {
     });
     setFormErrors({});
     setSelectedChannels([]);
+    setSelectedProveedoresAdicionales([]);
     setImagePreview([]);
     setEditingProduct(null);
     setShowForm(false);
@@ -310,6 +312,7 @@ export const Products: React.FC = () => {
         material: formData.material || undefined,
         id_categoria: formData.id_categoria ? Number(formData.id_categoria) : undefined,
         id_proveedor: formData.id_proveedor ? Number(formData.id_proveedor) : undefined,
+        proveedores_adicionales: selectedProveedoresAdicionales.length > 0 ? selectedProveedoresAdicionales : undefined,
         canales: selectedChannels.length > 0 ? selectedChannels : undefined,
         imagenes: formData.imagenes.length > 0 ? formData.imagenes : undefined
       } as CreateProductoData | UpdateProductoData;
@@ -341,6 +344,17 @@ export const Products: React.FC = () => {
         return prev.filter(id => id !== channelId);
       } else {
         return [...prev, channelId];
+      }
+    });
+  };
+
+  // Manejar selección de proveedores adicionales
+  const handleProveedorToggle = (proveedorId: number) => {
+    setSelectedProveedoresAdicionales(prev => {
+      if (prev.includes(proveedorId)) {
+        return prev.filter(id => id !== proveedorId);
+      } else {
+        return [...prev, proveedorId];
       }
     });
   };
@@ -417,6 +431,13 @@ export const Products: React.FC = () => {
       setSelectedChannels(product.canales.map((c: any) => c.id_canal));
     } else {
       setSelectedChannels([]);
+    }
+    
+    // Cargar proveedores adicionales del producto si existen (desde tabla intermedia)
+    if (product.proveedores_adicionales && product.proveedores_adicionales.length > 0) {
+      setSelectedProveedoresAdicionales(product.proveedores_adicionales.map(pa => pa.id_proveedor));
+    } else {
+      setSelectedProveedoresAdicionales([]);
     }
     
     setShowForm(true);
@@ -814,7 +835,22 @@ export const Products: React.FC = () => {
 
                             {/* Proveedor */}
                             <td>
-                              {product.proveedor ? product.proveedor.nombre : '-'}
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                                <span style={{ fontWeight: '600' }}>
+                                  {product.proveedor ? product.proveedor.nombre : '-'}
+                                </span>
+                                {product.proveedores_adicionales && product.proveedores_adicionales.length > 0 && (
+                                  <span style={{ 
+                                    fontSize: '0.75rem', 
+                                    color: '#64748b',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '0.25rem'
+                                  }}>
+                                    +{product.proveedores_adicionales.length} adicional{product.proveedores_adicionales.length > 1 ? 'es' : ''}
+                                  </span>
+                                )}
+                              </div>
                             </td>
 
                             {/* Canales */}
@@ -1051,14 +1087,14 @@ export const Products: React.FC = () => {
                   </div>
 
                   <div className="form-group">
-                    <label>Proveedor *</label>
+                    <label>Proveedor Principal *</label>
                     <select
                       value={formData.id_proveedor}
                       onChange={(e) => handleInputChange('id_proveedor', e.target.value)}
                       className="form-select"
                       required
                     >
-                      <option value="">Seleccionar proveedor</option>
+                      <option value="">Seleccionar proveedor principal</option>
                       {suppliers.map(supplier => (
                         <option key={supplier.id_proveedor} value={supplier.id_proveedor.toString()}>
                           {supplier.nombre}
@@ -1066,6 +1102,36 @@ export const Products: React.FC = () => {
                       ))}
                     </select>
                   </div>
+                </div>
+
+                {/* Selector de Proveedores Adicionales */}
+                <div className="form-group">
+                  <label>Proveedores Adicionales (opcional)</label>
+                  <div className="channels-grid">
+                    {suppliers
+                      .filter(supplier => supplier.id_proveedor.toString() !== formData.id_proveedor)
+                      .map(supplier => (
+                        <label key={supplier.id_proveedor} className="channel-checkbox">
+                          <input
+                            type="checkbox"
+                            checked={selectedProveedoresAdicionales.includes(supplier.id_proveedor)}
+                            onChange={() => handleProveedorToggle(supplier.id_proveedor)}
+                          />
+                          <span className="channel-name">{supplier.nombre}</span>
+                          <span className="channel-type channel-type-marketplace" style={{ fontSize: '0.75rem' }}>
+                            Adicional
+                          </span>
+                        </label>
+                      ))}
+                  </div>
+                  {selectedProveedoresAdicionales.length > 0 && (
+                    <p className="channels-selected">
+                      {selectedProveedoresAdicionales.length} proveedor(es) adicional(es) seleccionado(s)
+                    </p>
+                  )}
+                  <p style={{ fontSize: '0.85rem', color: '#64748b', marginTop: '0.5rem' }}>
+                    💡 Puedes seleccionar varios proveedores para este producto. El proveedor principal es obligatorio.
+                  </p>
                 </div>
 
                 {/* Selector de Canales */}

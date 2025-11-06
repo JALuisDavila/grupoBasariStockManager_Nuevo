@@ -69,6 +69,20 @@ export interface Proveedor {
   updated_at: string;
 }
 
+// Producto-Proveedor (tabla intermedia)
+export interface ProductoProveedorIntermedia {
+  id_producto_proveedor: number;
+  id_producto: number;
+  id_proveedor: number;
+  costo_unitario?: number;
+  tiempo_entrega_dias?: number;
+  codigo_proveedor?: string;
+  activo: boolean;
+  created_at: string;
+  updated_at: string;
+  proveedor?: Proveedor; // Info completa del proveedor
+}
+
 // Canal
 export interface Canal {
   id_canal: number;
@@ -110,6 +124,7 @@ export interface ProductoCanalIntermedia {
 export interface ProductoCompleto extends Producto {
   categoria?: Categoria;
   proveedor?: Proveedor;
+  proveedores_adicionales?: ProductoProveedorIntermedia[]; // Proveedores adicionales desde tabla intermedia
   marca_info?: Marca; // Información completa de la marca
   imagenes?: ImagenProducto[];
   canales?: ProductoCanalIntermedia[]; // Array desde tabla intermedia productos_canales
@@ -174,6 +189,7 @@ export interface CreateProductoData {
   material?: string;
   id_categoria?: number;
   id_proveedor?: number;
+  proveedores_adicionales?: number[]; // Array de IDs de proveedores adicionales
   canales?: number[]; // Array de IDs de canales
   imagenes?: string[]; // Array de URLs de imágenes
 }
@@ -194,6 +210,7 @@ export interface UpdateProductoData {
   estatus?: ProductStatus;
   id_categoria?: number;
   id_proveedor?: number;
+  proveedores_adicionales?: number[]; // Array de IDs de proveedores adicionales
   canales?: number[]; // Array de IDs de canales
   imagenes?: string[]; // Array de URLs de imágenes
 }

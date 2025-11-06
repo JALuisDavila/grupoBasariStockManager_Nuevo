@@ -37,6 +37,7 @@ export async function getAllProducts(pais: string): Promise<ApiResponse<Producto
         categoria:categorias(*),
         proveedor:proveedores(*),
         marca_info:marcas(id_marca, nombre, descripcion, logo_url),
+        proveedores_adicionales:productos_proveedores(*, proveedor:proveedores(*)),
         canales:productos_canales(id_canal, canales(id_canal, nombre, tipo, activo)),
         imagenes:imagenes_productos(*),
         stock_real:stock(*)
@@ -122,6 +123,7 @@ export async function getProductsPaginated(pais: string, filtros: ProductosFiltr
         categoria:categorias(*),
         proveedor:proveedores(*),
         marca_info:marcas(id_marca, nombre, descripcion, logo_url),
+        proveedores_adicionales:productos_proveedores(*, proveedor:proveedores(*)),
         canales:productos_canales(id_canal, canales(id_canal, nombre, tipo, activo)),
         imagenes:imagenes_productos(*),
         stock_real:stock(*)
@@ -322,8 +324,8 @@ export async function createProduct(pais: string, productData: CreateProductoDat
       }
     }
 
-    // Extraer canales e imágenes antes de insertar
-    const { canales, imagenes, ...productoBase } = productData;
+    // Extraer canales, imagenes y proveedores adicionales antes de insertar
+    const { canales, imagenes, proveedores_adicionales, ...productoBase } = productData;
 
     // Crear el producto
     const { data, error } = await db
@@ -337,6 +339,23 @@ export async function createProduct(pais: string, productData: CreateProductoDat
     }
 
     const productoCreado = data as Producto;
+
+    // Guardar proveedores adicionales en la tabla intermedia si se proporcionaron
+    if (proveedores_adicionales && proveedores_adicionales.length > 0) {
+      const proveedoresData = proveedores_adicionales.map(id_proveedor => ({
+        id_producto: productoCreado.id_producto,
+        id_proveedor: id_proveedor,
+        activo: true
+      }));
+
+      const { error: proveedoresError } = await db
+        .from('productos_proveedores')
+        .insert(proveedoresData);
+
+      if (proveedoresError) {
+        console.error('⚠️ Error al guardar proveedores adicionales:', proveedoresError.message);
+      }
+    }
 
     // Guardar canales en la tabla intermedia si se proporcionaron
     if (canales && canales.length > 0) {
@@ -460,8 +479,8 @@ export async function updateProduct(pais: string, id: number, updateData: Update
       }
     }
 
-    // Extraer canales e imágenes antes de actualizar
-    const { canales, imagenes, ...productoBase } = updateData;
+    // Extraer canales, imagenes y proveedores adicionales antes de actualizar
+    const { canales, imagenes, proveedores_adicionales, ...productoBase } = updateData;
 
     // Actualizar el producto
     const { data, error } = await db
@@ -476,6 +495,32 @@ export async function updateProduct(pais: string, id: number, updateData: Update
 
     if (error) {
       throw new Error(`Error en Supabase: ${error.message}`);
+    }
+
+    // Actualizar proveedores adicionales si se proporcionaron
+    if (proveedores_adicionales !== undefined) {
+      // Eliminar proveedores adicionales existentes
+      await db
+        .from('productos_proveedores')
+        .delete()
+        .eq('id_producto', id);
+
+      // Insertar nuevos proveedores adicionales si hay alguno
+      if (proveedores_adicionales.length > 0) {
+        const proveedoresData = proveedores_adicionales.map(id_proveedor => ({
+          id_producto: id,
+          id_proveedor: id_proveedor,
+          activo: true
+        }));
+
+        const { error: proveedoresError } = await db
+          .from('productos_proveedores')
+          .insert(proveedoresData);
+
+        if (proveedoresError) {
+          console.error('⚠️ Error al actualizar proveedores adicionales:', proveedoresError.message);
+        }
+      }
     }
 
     // Actualizar canales si se proporcionaron

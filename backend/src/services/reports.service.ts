@@ -138,21 +138,29 @@ export async function generateStockReport(pais: string): Promise<ApiResponse<Buf
       showGridLines: false
     }];
 
-    // Configurar anchos de columnas (A, B vacías, tabla desde C)
-    worksheet.getColumn('A').width = 3;
-    worksheet.getColumn('B').width = 3;
-    worksheet.getColumn('C').width = 15; // SKU
-    worksheet.getColumn('D').width = 15; // EAN
-    worksheet.getColumn('E').width = 35; // Descripción
-    worksheet.getColumn('F').width = 25; // Descripción Corta
-    worksheet.getColumn('G').width = 18; // Marca
-    worksheet.getColumn('H').width = 18; // Modelo
-    worksheet.getColumn('I').width = 20; // Categoría
-    worksheet.getColumn('J').width = 22; // Proveedor Principal
-    worksheet.getColumn('K').width = 30; // Proveedores
-    worksheet.getColumn('L').width = 15; // Stock Total
+    // Configurar anchos de columnas (C más ancha para desplazar tabla)
+    worksheet.getColumn('A').width = 2;
+    worksheet.getColumn('B').width = 2;
+    worksheet.getColumn('C').width = 15;  // Más ancha para desplazar contenido
+    worksheet.getColumn('D').width = 15; // SKU
+    worksheet.getColumn('E').width = 15; // EAN
+    worksheet.getColumn('F').width = 35; // Descripción
+    worksheet.getColumn('G').width = 25; // Descripción Corta
+    worksheet.getColumn('H').width = 18; // Marca
+    worksheet.getColumn('I').width = 18; // Modelo
+    worksheet.getColumn('J').width = 20; // Categoría
+    worksheet.getColumn('K').width = 22; // Proveedor Principal
+    worksheet.getColumn('L').width = 30; // Proveedores
+    worksheet.getColumn('M').width = 15; // Stock Total
 
-    // 1. LOGO - Insertar en A1:C4 (más espacio)
+    // Aumentar altura de las primeras filas para dar espacio al logo
+    worksheet.getRow(1).height = 22;
+    worksheet.getRow(2).height = 26;  // Ligeramente más alto para el título
+    worksheet.getRow(3).height = 26;  // Ligeramente más alto para el título
+
+    // 1. LOGO - Medidas exactas especificadas
+    // Alto: 1.65 cm × 37.8 px/cm = 62.37 px ≈ 62 px
+    // Ancho: 6.81 cm × 37.8 px/cm = 257.42 px ≈ 257 px
     try {
       const logoPath = join(__dirname, '..', '..', '..', 'frontend', 'src', 'assets', 'basari-logo.png');
       if (fs.existsSync(logoPath)) {
@@ -162,18 +170,19 @@ export async function generateStockReport(pais: string): Promise<ApiResponse<Buf
         });
         worksheet.addImage(imageId, {
           tl: { col: 0, row: 0 },  // A1
-          ext: { width: 120, height: 50 }  // Tamaño más compacto y proporcional
+          ext: { width: 257, height: 62 },  // 6.81 cm x 1.65 cm
+          editAs: 'oneCell'  // Mantener calidad de imagen
         });
       }
     } catch (error) {
       console.log('⚠️ No se pudo cargar el logo:', error);
     }
 
-    // 2. TÍTULO - Combinar D2:I3 (azul marino eléctrico)
-    worksheet.mergeCells('D2:I3');
+    // 2. TÍTULO - Combinar F2:L3 (más hacia la derecha para no chocar con logo)
+    worksheet.mergeCells('F2:L3');
     const fechaActual = new Date().toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric' });
-    const tituloCell = worksheet.getCell('D2');
-    tituloCell.value = `Reporte de Inventario General\n${fechaActual}\nGrupo Basari ${paisNormalizado === 'mexico' ? 'México' : 'Colombia'}`;
+    const tituloCell = worksheet.getCell('F2');
+    tituloCell.value = `Reporte de Inventario General\n${fechaActual}\nGrupo Basari ${paisNormalizado === 'MEXICO' ? 'México' : 'Colombia'}`;
     tituloCell.font = { 
       bold: true, 
       italic: true, 
@@ -192,21 +201,19 @@ export async function generateStockReport(pais: string): Promise<ApiResponse<Buf
       bottom: { style: 'medium', color: { argb: 'FF0047AB' } },
       right: { style: 'medium', color: { argb: 'FF0047AB' } }
     };
-    worksheet.getRow(2).height = 25;
-    worksheet.getRow(3).height = 25;
 
-    // 3. HEADERS DE LA TABLA - Fila 6 desde columna C (verde oscuro)
+    // 3. HEADERS DE LA TABLA - Fila 6 desde columna D (verde oscuro)
     const headers = [
-      { col: 'C', text: 'SKU' },
-      { col: 'D', text: 'EAN' },
-      { col: 'E', text: 'Descripción' },
-      { col: 'F', text: 'Descripción Corta' },
-      { col: 'G', text: 'Marca' },
-      { col: 'H', text: 'Modelo' },
-      { col: 'I', text: 'Categoría' },
-      { col: 'J', text: 'Proveedor Principal' },
-      { col: 'K', text: 'Proveedores' },
-      { col: 'L', text: 'Stock Total' }
+      { col: 'D', text: 'SKU' },
+      { col: 'E', text: 'EAN' },
+      { col: 'F', text: 'Descripción' },
+      { col: 'G', text: 'Descripción Corta' },
+      { col: 'H', text: 'Marca' },
+      { col: 'I', text: 'Modelo' },
+      { col: 'J', text: 'Categoría' },
+      { col: 'K', text: 'Proveedor Principal' },
+      { col: 'L', text: 'Proveedores' },
+      { col: 'M', text: 'Stock Total' }
     ];
 
     headers.forEach(({ col, text }) => {
@@ -220,18 +227,18 @@ export async function generateStockReport(pais: string): Promise<ApiResponse<Buf
       };
       cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
       cell.border = {
-        top: { style: 'medium', color: { argb: 'FF065F46' } },
-        left: { style: 'medium', color: { argb: 'FF065F46' } },
-        bottom: { style: 'medium', color: { argb: 'FF065F46' } },
-        right: { style: 'medium', color: { argb: 'FF065F46' } }
+        top: { style: 'medium', color: { argb: 'FF000000' } },  // NEGRO
+        left: { style: 'medium', color: { argb: 'FF000000' } },
+        bottom: { style: 'medium', color: { argb: 'FF000000' } },
+        right: { style: 'medium', color: { argb: 'FF000000' } }
       };
     });
     worksheet.getRow(6).height = 30;
 
     // ACTIVAR AUTOFILTROS en los headers
     worksheet.autoFilter = {
-      from: 'C6',
-      to: 'L6'
+      from: 'D6',
+      to: 'M6'
     };
 
     // 4. AGREGAR DATOS - Desde fila 7
@@ -239,32 +246,32 @@ export async function generateStockReport(pais: string): Promise<ApiResponse<Buf
     productosConStock.forEach((producto: any) => {
       const row = worksheet.getRow(currentRow);
       
-      // Llenar las celdas (ahora E es Descripción)
-      row.getCell('C').value = producto.sku || '-';
-      row.getCell('D').value = producto.ean || '-';
-      row.getCell('E').value = producto.descripcion || '-';
-      row.getCell('F').value = producto.descripcion_corta || '-';
-      row.getCell('G').value = producto.marca_nombre;
-      row.getCell('H').value = producto.modelo || '-';
-      row.getCell('I').value = producto.categoria_nombre;
-      row.getCell('J').value = producto.proveedor_principal_nombre;
-      row.getCell('K').value = producto.proveedores_adicionales;
-      row.getCell('L').value = producto.stockTotal;
+      // Llenar las celdas (ahora F es Descripción)
+      row.getCell('D').value = producto.sku || '-';
+      row.getCell('E').value = producto.ean || '-';
+      row.getCell('F').value = producto.descripcion || '-';
+      row.getCell('G').value = producto.descripcion_corta || '-';
+      row.getCell('H').value = producto.marca_nombre;
+      row.getCell('I').value = producto.modelo || '-';
+      row.getCell('J').value = producto.categoria_nombre;
+      row.getCell('K').value = producto.proveedor_principal_nombre;
+      row.getCell('L').value = producto.proveedores_adicionales;
+      row.getCell('M').value = producto.stockTotal;
 
-      // Aplicar estilos a todas las celdas
-      ['C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K'].forEach(col => {
+      // Aplicar estilos a todas las celdas con bordes NEGROS bien marcados
+      ['D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L'].forEach(col => {
         const cell = row.getCell(col);
         cell.alignment = { vertical: 'middle', horizontal: 'left' };
         cell.border = {
-          top: { style: 'thin', color: { argb: 'FFe5e7eb' } },
-          left: { style: 'thin', color: { argb: 'FFe5e7eb' } },
-          bottom: { style: 'thin', color: { argb: 'FFe5e7eb' } },
-          right: { style: 'thin', color: { argb: 'FFe5e7eb' } }
+          top: { style: 'medium', color: { argb: 'FF000000' } },    // NEGRO
+          left: { style: 'medium', color: { argb: 'FF000000' } },
+          bottom: { style: 'medium', color: { argb: 'FF000000' } },
+          right: { style: 'medium', color: { argb: 'FF000000' } }
         };
       });
 
-      // Aplicar color según stock en la celda L (Stock Total)
-      const stockCell = row.getCell('L');
+      // Aplicar color según stock en la celda M (Stock Total)
+      const stockCell = row.getCell('M');
       const colors = getColorByStock(producto.stockTotal);
       stockCell.fill = {
         type: 'pattern',
@@ -274,30 +281,57 @@ export async function generateStockReport(pais: string): Promise<ApiResponse<Buf
       stockCell.font = { bold: true, color: { argb: colors.fontColor }, size: 11 };
       stockCell.alignment = { vertical: 'middle', horizontal: 'center' };
       stockCell.border = {
-        top: { style: 'thin', color: { argb: 'FFe5e7eb' } },
-        left: { style: 'thin', color: { argb: 'FFe5e7eb' } },
-        bottom: { style: 'thin', color: { argb: 'FFe5e7eb' } },
-        right: { style: 'thin', color: { argb: 'FFe5e7eb' } }
+        top: { style: 'medium', color: { argb: 'FF000000' } },    // NEGRO
+        left: { style: 'medium', color: { argb: 'FF000000' } },
+        bottom: { style: 'medium', color: { argb: 'FF000000' } },
+        right: { style: 'medium', color: { argb: 'FF000000' } }
       };
 
       row.height = 22;
       currentRow++;
     });
 
-    // 5. HOJA DE RESUMEN PROFESIONAL
+    // 5. CONFIGURAR IMPRESIÓN - Hoja Stock General
+    worksheet.pageSetup = {
+      paperSize: 9,  // A4
+      orientation: 'landscape',  // Horizontal para tabla ancha
+      fitToPage: true,
+      fitToWidth: 1,  // Ajustar a 1 página de ancho
+      fitToHeight: 0,  // Sin límite de altura (múltiples páginas si es necesario)
+      margins: {
+        left: 0.25,
+        right: 0.25,
+        top: 0.75,
+        bottom: 0.75,
+        header: 0.3,
+        footer: 0.3
+      },
+      printArea: `A1:M${currentRow - 1}`,  // Área de impresión
+      printTitlesRow: '6:6'  // Repetir encabezados en cada página
+    };
+
+    // 6. HOJA DE RESUMEN PROFESIONAL
     const resumenSheet = workbook.addWorksheet('Resumen');
     
     // Desactivar líneas de cuadrícula
     resumenSheet.views = [{ showGridLines: false }];
 
-    // Configurar anchos
-    resumenSheet.getColumn('A').width = 3;
-    resumenSheet.getColumn('B').width = 3;
-    resumenSheet.getColumn('C').width = 30;
-    resumenSheet.getColumn('D').width = 20;
+    // Configurar anchos (C más ancha para desplazar contenido)
+    resumenSheet.getColumn('A').width = 2;
+    resumenSheet.getColumn('B').width = 2;
+    resumenSheet.getColumn('C').width = 15;  // Más ancha para desplazar contenido
+    resumenSheet.getColumn('D').width = 30;
     resumenSheet.getColumn('E').width = 20;
+    resumenSheet.getColumn('F').width = 20;
 
-    // Logo
+    // Aumentar altura de las primeras filas para dar espacio al logo
+    resumenSheet.getRow(1).height = 22;
+    resumenSheet.getRow(2).height = 26;  // Ligeramente más alto para el título
+    resumenSheet.getRow(3).height = 26;  // Ligeramente más alto para el título
+
+    // Logo - Medidas exactas especificadas
+    // Alto: 1.65 cm × 37.8 px/cm = 62.37 px ≈ 62 px
+    // Ancho: 6.81 cm × 37.8 px/cm = 257.42 px ≈ 257 px
     try {
       const logoPath = join(__dirname, '..', '..', '..', 'frontend', 'src', 'assets', 'basari-logo.png');
       if (fs.existsSync(logoPath)) {
@@ -307,17 +341,18 @@ export async function generateStockReport(pais: string): Promise<ApiResponse<Buf
         });
         resumenSheet.addImage(imageId, {
           tl: { col: 0, row: 0 },
-          ext: { width: 120, height: 50 }
+          ext: { width: 257, height: 62 },  // 6.81 cm x 1.65 cm
+          editAs: 'oneCell'  // Mantener calidad de imagen
         });
       }
     } catch (error) {
       console.log('⚠️ No se pudo cargar el logo en resumen');
     }
 
-    // Título (azul marino eléctrico)
-    resumenSheet.mergeCells('D2:E3');
-    const tituloResumen = resumenSheet.getCell('D2');
-    tituloResumen.value = `Resumen de Inventario General\n${fechaActual}\nGrupo Basari ${paisNormalizado === 'mexico' ? 'México' : 'Colombia'}`;
+    // Título (azul marino eléctrico) - Más hacia la derecha
+    resumenSheet.mergeCells('F2:H3');
+    const tituloResumen = resumenSheet.getCell('F2');
+    tituloResumen.value = `Resumen de Inventario General\n${fechaActual}\nGrupo Basari ${paisNormalizado === 'MEXICO' ? 'México' : 'Colombia'}`;
     tituloResumen.font = { 
       bold: true, 
       italic: true, 
@@ -336,8 +371,6 @@ export async function generateStockReport(pais: string): Promise<ApiResponse<Buf
       bottom: { style: 'medium', color: { argb: 'FF0047AB' } },
       right: { style: 'medium', color: { argb: 'FF0047AB' } }
     };
-    resumenSheet.getRow(2).height = 25;
-    resumenSheet.getRow(3).height = 25;
 
     // Calcular estadísticas
     const totalProductos = productosConStock.length;
@@ -359,12 +392,12 @@ export async function generateStockReport(pais: string): Promise<ApiResponse<Buf
           p.stockTotal < min.stockTotal ? p : min, productosConStockPositivo[0])
       : null;
 
-    // Sección de estadísticas
+    // Sección de estadísticas (desplazadas a columna D)
     let resRow = 6;
     
     // Título de sección
-    resumenSheet.getCell(`C${resRow}`).value = '📊 ESTADÍSTICAS GENERALES';
-    resumenSheet.getCell(`C${resRow}`).font = { bold: true, size: 13, color: { argb: 'FF1e40af' } };
+    resumenSheet.getCell(`D${resRow}`).value = '📊 ESTADÍSTICAS GENERALES';
+    resumenSheet.getCell(`D${resRow}`).font = { bold: true, size: 13, color: { argb: 'FF1e40af' } };
     resRow += 2;
 
     const estadisticas = [
@@ -378,56 +411,154 @@ export async function generateStockReport(pais: string): Promise<ApiResponse<Buf
     ];
 
     estadisticas.forEach(([label, value]) => {
-      resumenSheet.getCell(`C${resRow}`).value = label;
-      resumenSheet.getCell(`C${resRow}`).font = { bold: true };
-      resumenSheet.getCell(`D${resRow}`).value = value;
-      resumenSheet.getCell(`D${resRow}`).alignment = { horizontal: 'center' };
+      const labelCell = resumenSheet.getCell(`D${resRow}`);
+      labelCell.value = label;
+      labelCell.font = { bold: true };
+      labelCell.border = {
+        top: { style: 'medium', color: { argb: 'FF000000' } },    // NEGRO
+        left: { style: 'medium', color: { argb: 'FF000000' } },
+        bottom: { style: 'medium', color: { argb: 'FF000000' } },
+        right: { style: 'medium', color: { argb: 'FF000000' } }
+      };
+      
+      const valueCell = resumenSheet.getCell(`E${resRow}`);
+      valueCell.value = value;
+      valueCell.alignment = { horizontal: 'center' };
+      valueCell.border = {
+        top: { style: 'medium', color: { argb: 'FF000000' } },    // NEGRO
+        left: { style: 'medium', color: { argb: 'FF000000' } },
+        bottom: { style: 'medium', color: { argb: 'FF000000' } },
+        right: { style: 'medium', color: { argb: 'FF000000' } }
+      };
+      
       resRow++;
     });
 
     // SKU con más stock
     resRow += 2;
-    resumenSheet.getCell(`C${resRow}`).value = '🏆 PRODUCTO CON MÁS STOCK';
-    resumenSheet.getCell(`C${resRow}`).font = { bold: true, size: 13, color: { argb: 'FF059669' } };
+    resumenSheet.getCell(`D${resRow}`).value = '🏆 PRODUCTO CON MÁS STOCK';
+    resumenSheet.getCell(`D${resRow}`).font = { bold: true, size: 13, color: { argb: 'FF059669' } };
     resRow++;
-    resumenSheet.getCell(`C${resRow}`).value = `SKU: ${productoMasStock.sku}`;
+    
+    const skuMasCell = resumenSheet.getCell(`D${resRow}`);
+    skuMasCell.value = `SKU: ${productoMasStock.sku}`;
+    skuMasCell.border = {
+      top: { style: 'medium', color: { argb: 'FF000000' } },    // NEGRO
+      left: { style: 'medium', color: { argb: 'FF000000' } },
+      bottom: { style: 'medium', color: { argb: 'FF000000' } },
+      right: { style: 'medium', color: { argb: 'FF000000' } }
+    };
     resRow++;
-    resumenSheet.getCell(`C${resRow}`).value = `Descripción: ${productoMasStock.descripcion}`;
+    
+    const descMasCell = resumenSheet.getCell(`D${resRow}`);
+    descMasCell.value = `Descripción: ${productoMasStock.descripcion}`;
+    descMasCell.border = {
+      top: { style: 'medium', color: { argb: 'FF000000' } },    // NEGRO
+      left: { style: 'medium', color: { argb: 'FF000000' } },
+      bottom: { style: 'medium', color: { argb: 'FF000000' } },
+      right: { style: 'medium', color: { argb: 'FF000000' } }
+    };
     resRow++;
-    resumenSheet.getCell(`C${resRow}`).value = 'Stock:';
-    resumenSheet.getCell(`C${resRow}`).font = { bold: true };
-    resumenSheet.getCell(`D${resRow}`).value = productoMasStock.stockTotal;
+    
+    const stockLabelMas = resumenSheet.getCell(`D${resRow}`);
+    stockLabelMas.value = 'Stock:';
+    stockLabelMas.font = { bold: true };
+    stockLabelMas.border = {
+      top: { style: 'medium', color: { argb: 'FF000000' } },    // NEGRO
+      left: { style: 'medium', color: { argb: 'FF000000' } },
+      bottom: { style: 'medium', color: { argb: 'FF000000' } },
+      right: { style: 'medium', color: { argb: 'FF000000' } }
+    };
+    
+    const stockValueMas = resumenSheet.getCell(`E${resRow}`);
+    stockValueMas.value = productoMasStock.stockTotal;
     const colorMasStock = getColorByStock(productoMasStock.stockTotal);
-    resumenSheet.getCell(`D${resRow}`).fill = {
+    stockValueMas.fill = {
       type: 'pattern',
       pattern: 'solid',
       fgColor: { argb: colorMasStock.fill }
     };
-    resumenSheet.getCell(`D${resRow}`).font = { bold: true, color: { argb: colorMasStock.fontColor } };
-    resumenSheet.getCell(`D${resRow}`).alignment = { horizontal: 'center' };
+    stockValueMas.font = { bold: true, color: { argb: colorMasStock.fontColor } };
+    stockValueMas.alignment = { horizontal: 'center' };
+    stockValueMas.border = {
+      top: { style: 'medium', color: { argb: 'FF000000' } },    // NEGRO
+      left: { style: 'medium', color: { argb: 'FF000000' } },
+      bottom: { style: 'medium', color: { argb: 'FF000000' } },
+      right: { style: 'medium', color: { argb: 'FF000000' } }
+    };
 
     // SKU con menos stock
     if (productoMenosStock) {
       resRow += 2;
-      resumenSheet.getCell(`C${resRow}`).value = '⚠️ PRODUCTO CON MENOS STOCK';
-      resumenSheet.getCell(`C${resRow}`).font = { bold: true, size: 13, color: { argb: 'FFEF4444' } };
+      resumenSheet.getCell(`D${resRow}`).value = '⚠️ PRODUCTO CON MENOS STOCK';
+      resumenSheet.getCell(`D${resRow}`).font = { bold: true, size: 13, color: { argb: 'FFEF4444' } };
       resRow++;
-      resumenSheet.getCell(`C${resRow}`).value = `SKU: ${productoMenosStock.sku}`;
+      
+      const skuMenosCell = resumenSheet.getCell(`D${resRow}`);
+      skuMenosCell.value = `SKU: ${productoMenosStock.sku}`;
+      skuMenosCell.border = {
+        top: { style: 'medium', color: { argb: 'FF000000' } },    // NEGRO
+        left: { style: 'medium', color: { argb: 'FF000000' } },
+        bottom: { style: 'medium', color: { argb: 'FF000000' } },
+        right: { style: 'medium', color: { argb: 'FF000000' } }
+      };
       resRow++;
-      resumenSheet.getCell(`C${resRow}`).value = `Descripción: ${productoMenosStock.descripcion}`;
+      
+      const descMenosCell = resumenSheet.getCell(`D${resRow}`);
+      descMenosCell.value = `Descripción: ${productoMenosStock.descripcion}`;
+      descMenosCell.border = {
+        top: { style: 'medium', color: { argb: 'FF000000' } },    // NEGRO
+        left: { style: 'medium', color: { argb: 'FF000000' } },
+        bottom: { style: 'medium', color: { argb: 'FF000000' } },
+        right: { style: 'medium', color: { argb: 'FF000000' } }
+      };
       resRow++;
-      resumenSheet.getCell(`C${resRow}`).value = 'Stock:';
-      resumenSheet.getCell(`C${resRow}`).font = { bold: true };
-      resumenSheet.getCell(`D${resRow}`).value = productoMenosStock.stockTotal;
+      
+      const stockLabelMenos = resumenSheet.getCell(`D${resRow}`);
+      stockLabelMenos.value = 'Stock:';
+      stockLabelMenos.font = { bold: true };
+      stockLabelMenos.border = {
+        top: { style: 'medium', color: { argb: 'FF000000' } },    // NEGRO
+        left: { style: 'medium', color: { argb: 'FF000000' } },
+        bottom: { style: 'medium', color: { argb: 'FF000000' } },
+        right: { style: 'medium', color: { argb: 'FF000000' } }
+      };
+      
+      const stockValueMenos = resumenSheet.getCell(`E${resRow}`);
+      stockValueMenos.value = productoMenosStock.stockTotal;
       const colorMenosStock = getColorByStock(productoMenosStock.stockTotal);
-      resumenSheet.getCell(`D${resRow}`).fill = {
+      stockValueMenos.fill = {
         type: 'pattern',
         pattern: 'solid',
         fgColor: { argb: colorMenosStock.fill }
       };
-      resumenSheet.getCell(`D${resRow}`).font = { bold: true, color: { argb: colorMenosStock.fontColor } };
-      resumenSheet.getCell(`D${resRow}`).alignment = { horizontal: 'center' };
+      stockValueMenos.font = { bold: true, color: { argb: colorMenosStock.fontColor } };
+      stockValueMenos.alignment = { horizontal: 'center' };
+      stockValueMenos.border = {
+        top: { style: 'medium', color: { argb: 'FF000000' } },    // NEGRO
+        left: { style: 'medium', color: { argb: 'FF000000' } },
+        bottom: { style: 'medium', color: { argb: 'FF000000' } },
+        right: { style: 'medium', color: { argb: 'FF000000' } }
+      };
     }
+
+    // 8. CONFIGURAR IMPRESIÓN - Hoja Resumen
+    resumenSheet.pageSetup = {
+      paperSize: 9,  // A4
+      orientation: 'portrait',  // Vertical para resumen
+      fitToPage: true,
+      fitToWidth: 1,  // Ajustar a 1 página de ancho
+      fitToHeight: 1,  // Ajustar a 1 página de alto
+      margins: {
+        left: 0.5,
+        right: 0.5,
+        top: 0.75,
+        bottom: 0.75,
+        header: 0.3,
+        footer: 0.3
+      },
+      printArea: `A1:F${resRow}`  // Área de impresión
+    };
 
     // 9. Generar buffer del Excel
     const buffer = await workbook.xlsx.writeBuffer();
@@ -460,9 +591,10 @@ export async function generateIndividualReport(
   tipoStock: 'todos' | 'sueltos' | 'cajas',
   cantidadMin?: number,
   cantidadMax?: number
-): Promise<ApiResponse<Buffer>> {
+): Promise<ApiResponse<Buffer> & { nombreUbicacion?: string; paisCapitalizado?: string }> {
   try {
     const paisNormalizado = normalizarPais(pais);
+    const paisCapitalizado = paisNormalizado === 'MEXICO' ? 'México' : 'Colombia';
     const db = getSupabaseClient(paisNormalizado);
     
     console.log(`📊 [REPORTS] Generando reporte individual para ubicación ${ubicacionId}...`);
@@ -545,109 +677,497 @@ export async function generateIndividualReport(
     const proveedoresMap = new Map((proveedoresData.data || []).map((p: any) => [p.id_proveedor, p.nombre]));
     const marcasMap = new Map((marcasData.data || []).map((m: any) => [m.id_marca, m.nombre]));
 
-    // 7. Preparar datos para el Excel
-    const datosReporte = stockFiltrado.map((stock: any) => {
-      const producto = productosMap.get(stock.id_producto);
-      const codigoCaja = stock.id_caja ? cajasMap.get(stock.id_caja) : null;
-      
-      return {
-        sku: producto?.sku || 'N/A',
-        ean: producto?.ean || '-',
-        descripcion: producto?.descripcion || 'N/A',
-        marca: marcasMap.get(producto?.id_marca) || producto?.marca || '-',
-        modelo: producto?.modelo || '-',
-        categoria: categoriasMap.get(producto?.id_categoria) || '-',
-        proveedor: proveedoresMap.get(producto?.id_proveedor) || '-',
-        cantidad: stock.cantidad,
-        tipo: stock.id_caja ? 'Caja' : 'Suelto',
-        codigo_caja: codigoCaja || '-',
-        peso: producto?.peso || '-',
-        dimensiones: producto?.dimensiones || '-'
-      };
-    });
+    // 7. Preparar datos separados para cajas y sueltos
+    const datosCajas = stockFiltrado
+      .filter((stock: any) => stock.id_caja)
+      .map((stock: any) => {
+        const producto = productosMap.get(stock.id_producto);
+        const codigoCaja = cajasMap.get(stock.id_caja);
+        
+        return {
+          sku: producto?.sku || 'N/A',
+          ean: producto?.ean || '-',
+          descripcion: producto?.descripcion || 'N/A',
+          modelo: producto?.modelo || '-',
+          marca: marcasMap.get(producto?.id_marca) || producto?.marca || '-',
+          codigo_caja: codigoCaja || '-',
+          cantidad: stock.cantidad
+        };
+      });
 
-    // 8. Crear Excel
+    const datosSueltos = stockFiltrado
+      .filter((stock: any) => !stock.id_caja)
+      .map((stock: any) => {
+        const producto = productosMap.get(stock.id_producto);
+        
+        return {
+          sku: producto?.sku || 'N/A',
+          ean: producto?.ean || '-',
+          descripcion: producto?.descripcion || 'N/A',
+          modelo: producto?.modelo || '-',
+          marca: marcasMap.get(producto?.id_marca) || producto?.marca || '-',
+          cantidad: stock.cantidad
+        };
+      });
+
+    // 8. Crear Excel con diseño profesional
     const workbook = new ExcelJS.Workbook();
-    const worksheet = workbook.addWorksheet('Inventario Individual');
+    const nombreHoja = `Stock ${ubicacion.nombre}`;
+    const worksheet = workbook.addWorksheet(nombreHoja);
 
-    // Configurar columnas
-    worksheet.columns = [
-      { header: 'SKU', key: 'sku', width: 15 },
-      { header: 'EAN', key: 'ean', width: 15 },
-      { header: 'Descripción', key: 'descripcion', width: 40 },
-      { header: 'Marca', key: 'marca', width: 20 },
-      { header: 'Modelo', key: 'modelo', width: 20 },
-      { header: 'Categoría', key: 'categoria', width: 20 },
-      { header: 'Proveedor', key: 'proveedor', width: 20 },
-      { header: 'Cantidad', key: 'cantidad', width: 12 },
-      { header: 'Tipo', key: 'tipo', width: 12 },
-      { header: 'Código Caja', key: 'codigo_caja', width: 20 },
-      { header: 'Peso (kg)', key: 'peso', width: 12 },
-      { header: 'Dimensiones', key: 'dimensiones', width: 20 }
-    ];
+    // Desactivar líneas de cuadrícula
+    worksheet.views = [{
+      showGridLines: false
+    }];
 
-    // Estilo del header
-    worksheet.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
-    worksheet.getRow(1).fill = {
+    // Configurar anchos de columnas
+    worksheet.getColumn('A').width = 2;
+    worksheet.getColumn('B').width = 2;
+    worksheet.getColumn('C').width = 15;  // Espacio para logo
+    worksheet.getColumn('D').width = 15;  // SKU
+    worksheet.getColumn('E').width = 15;  // EAN
+    worksheet.getColumn('F').width = 35;  // Descripción
+    worksheet.getColumn('G').width = 18;  // Modelo
+    worksheet.getColumn('H').width = 18;  // Marca
+    worksheet.getColumn('I').width = 20;  // Num Caja o Cantidad
+    worksheet.getColumn('J').width = 15;  // Cantidad
+
+    // Aumentar altura de las primeras filas
+    worksheet.getRow(1).height = 22;
+    worksheet.getRow(2).height = 26;
+    worksheet.getRow(3).height = 26;
+
+    // 1. LOGO - Mismas medidas que Stock General
+    try {
+      const logoPath = join(__dirname, '..', '..', '..', 'frontend', 'src', 'assets', 'basari-logo.png');
+      if (fs.existsSync(logoPath)) {
+        const imageId = workbook.addImage({
+          filename: logoPath,
+          extension: 'png',
+        });
+        worksheet.addImage(imageId, {
+          tl: { col: 0, row: 0 },  // A1
+          ext: { width: 257, height: 62 },  // 6.81 cm x 1.65 cm
+          editAs: 'oneCell'
+        });
+      }
+    } catch (error) {
+      console.log('⚠️ No se pudo cargar el logo:', error);
+    }
+
+    // 2. TÍTULO - VERDE OSCURO
+    worksheet.mergeCells('F2:J3');
+    const fechaActual = new Date().toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    const tituloCell = worksheet.getCell('F2');
+    tituloCell.value = `Reporte de Stock de la ${ubicacion.nombre}\n${fechaActual}\nGrupo Basari ${paisCapitalizado}`;
+    tituloCell.font = { 
+      bold: true, 
+      italic: true, 
+      size: 14, 
+      color: { argb: 'FFFFFFFF' }  // Blanco
+    };
+    tituloCell.fill = {
       type: 'pattern',
       pattern: 'solid',
-      fgColor: { argb: 'FF059669' } // Verde
+      fgColor: { argb: 'FF065F46' }  // VERDE OSCURO
     };
-    worksheet.getRow(1).height = 20;
+    tituloCell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+    tituloCell.border = {
+      top: { style: 'medium', color: { argb: 'FF065F46' } },
+      left: { style: 'medium', color: { argb: 'FF065F46' } },
+      bottom: { style: 'medium', color: { argb: 'FF065F46' } },
+      right: { style: 'medium', color: { argb: 'FF065F46' } }
+    };
 
-    // Agregar datos
-    datosReporte.forEach((item: any) => {
-      worksheet.addRow(item);
-      
-      // Colorear fila según tipo
-      const lastRow = worksheet.lastRow;
-      if (item.tipo === 'Caja') {
-        lastRow!.fill = {
+    let currentRow = 6;
+
+    // 3. TABLA DE CAJAS (si hay)
+    if (datosCajas.length > 0 || tipoStock === 'todos' || tipoStock === 'cajas') {
+      // Subtítulo de sección
+      worksheet.mergeCells(`D${currentRow}:J${currentRow}`);
+      const seccionCajas = worksheet.getCell(`D${currentRow}`);
+      seccionCajas.value = '📦 CAJAS';
+      seccionCajas.font = { bold: true, size: 12, color: { argb: 'FF065F46' } };
+      seccionCajas.alignment = { vertical: 'middle', horizontal: 'left' };
+      currentRow += 2;
+
+      // Headers de CAJAS - AMARILLO con letras NEGRAS
+      const headersCajas = [
+        { col: 'D', text: 'SKU' },
+        { col: 'E', text: 'EAN' },
+        { col: 'F', text: 'Descripción' },
+        { col: 'G', text: 'Modelo' },
+        { col: 'H', text: 'Marca' },
+        { col: 'I', text: 'Num Caja' },
+        { col: 'J', text: 'Cantidad' }
+      ];
+
+      headersCajas.forEach(({ col, text }) => {
+        const cell = worksheet.getCell(`${col}${currentRow}`);
+        cell.value = text;
+        cell.font = { bold: true, color: { argb: 'FF000000' }, size: 11 };  // NEGRO
+        cell.fill = {
           type: 'pattern',
           pattern: 'solid',
-          fgColor: { argb: 'FFDBEAFE' } // Morado claro para cajas
+          fgColor: { argb: 'FFFDE047' }  // AMARILLO
         };
-      }
-    });
+        cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+        cell.border = {
+          top: { style: 'medium', color: { argb: 'FF000000' } },
+          left: { style: 'medium', color: { argb: 'FF000000' } },
+          bottom: { style: 'medium', color: { argb: 'FF000000' } },
+          right: { style: 'medium', color: { argb: 'FF000000' } }
+        };
+      });
+      worksheet.getRow(currentRow).height = 25;
+      currentRow++;
 
-    // 9. Agregar hoja de resumen
-    const resumenSheet = workbook.addWorksheet('Resumen');
+      // Datos de CAJAS
+      datosCajas.forEach((caja: any) => {
+        const row = worksheet.getRow(currentRow);
+        row.getCell('D').value = caja.sku;
+        row.getCell('E').value = caja.ean;
+        row.getCell('F').value = caja.descripcion;
+        row.getCell('G').value = caja.modelo;
+        row.getCell('H').value = caja.marca;
+        row.getCell('I').value = caja.codigo_caja;
+        row.getCell('J').value = caja.cantidad;
 
-    const totalPiezas = datosReporte.reduce((sum: number, item: any) => sum + item.cantidad, 0);
-    const totalSueltos = datosReporte.filter((item: any) => item.tipo === 'Suelto').reduce((sum: number, item: any) => sum + item.cantidad, 0);
-    const totalCajas = datosReporte.filter((item: any) => item.tipo === 'Caja').length;
-    const totalPiezasEnCajas = datosReporte.filter((item: any) => item.tipo === 'Caja').reduce((sum: number, item: any) => sum + item.cantidad, 0);
-    const totalProductosUnicos = new Set(datosReporte.map((item: any) => item.sku)).size;
+        // Aplicar bordes negros
+        ['D', 'E', 'F', 'G', 'H', 'I', 'J'].forEach(col => {
+          const cell = row.getCell(col);
+          cell.alignment = { vertical: 'middle', horizontal: 'left' };
+          cell.border = {
+            top: { style: 'medium', color: { argb: 'FF000000' } },
+            left: { style: 'medium', color: { argb: 'FF000000' } },
+            bottom: { style: 'medium', color: { argb: 'FF000000' } },
+            right: { style: 'medium', color: { argb: 'FF000000' } }
+          };
+        });
 
-    resumenSheet.addRow(['REPORTE DE INVENTARIO INDIVIDUAL POR UBICACIÓN']);
-    resumenSheet.addRow([]);
-    resumenSheet.addRow(['País:', paisNormalizado.toUpperCase()]);
-    resumenSheet.addRow(['Ubicación:', ubicacion.nombre]);
-    resumenSheet.addRow(['Tipo de filtro:', tipoStock === 'todos' ? 'Todos' : tipoStock === 'sueltos' ? 'Solo sueltos' : 'Solo cajas']);
-    if (cantidadMin !== undefined || cantidadMax !== undefined) {
-      resumenSheet.addRow(['Rango de cantidad:', `${cantidadMin || 'Sin mínimo'} - ${cantidadMax || 'Sin máximo'}`]);
+        row.height = 20;
+        currentRow++;
+      });
+
+      currentRow += 2;  // Espacio entre tablas
     }
-    resumenSheet.addRow(['Fecha de generación:', new Date().toLocaleString('es-MX')]);
-    resumenSheet.addRow([]);
-    resumenSheet.addRow(['📊 ESTADÍSTICAS']);
-    resumenSheet.addRow(['Total de piezas:', totalPiezas]);
-    resumenSheet.addRow(['Productos únicos:', totalProductosUnicos]);
-    resumenSheet.addRow(['Piezas sueltas:', totalSueltos]);
-    resumenSheet.addRow(['Total de cajas:', totalCajas]);
-    resumenSheet.addRow(['Piezas en cajas:', totalPiezasEnCajas]);
-    resumenSheet.addRow([]);
 
-    // Estilos del resumen
-    resumenSheet.getCell('A1').font = { bold: true, size: 16 };
-    resumenSheet.getCell('A1').fill = {
+    // 4. TABLA DE SUELTOS (si hay)
+    if (datosSueltos.length > 0 || tipoStock === 'todos' || tipoStock === 'sueltos') {
+      // Subtítulo de sección
+      worksheet.mergeCells(`D${currentRow}:J${currentRow}`);
+      const seccionSueltos = worksheet.getCell(`D${currentRow}`);
+      seccionSueltos.value = '📋 SUELTOS';
+      seccionSueltos.font = { bold: true, size: 12, color: { argb: 'FF065F46' } };
+      seccionSueltos.alignment = { vertical: 'middle', horizontal: 'left' };
+      currentRow += 2;
+
+      // Headers de SUELTOS - AMARILLO con letras NEGRAS
+      const headersSueltos = [
+        { col: 'D', text: 'SKU' },
+        { col: 'E', text: 'EAN' },
+        { col: 'F', text: 'Descripción' },
+        { col: 'G', text: 'Modelo' },
+        { col: 'H', text: 'Marca' },
+        { col: 'I', text: 'Cantidad' }
+      ];
+
+      headersSueltos.forEach(({ col, text }) => {
+        const cell = worksheet.getCell(`${col}${currentRow}`);
+        cell.value = text;
+        cell.font = { bold: true, color: { argb: 'FF000000' }, size: 11 };  // NEGRO
+        cell.fill = {
+          type: 'pattern',
+          pattern: 'solid',
+          fgColor: { argb: 'FFFDE047' }  // AMARILLO
+        };
+        cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+        cell.border = {
+          top: { style: 'medium', color: { argb: 'FF000000' } },
+          left: { style: 'medium', color: { argb: 'FF000000' } },
+          bottom: { style: 'medium', color: { argb: 'FF000000' } },
+          right: { style: 'medium', color: { argb: 'FF000000' } }
+        };
+      });
+      worksheet.getRow(currentRow).height = 25;
+      currentRow++;
+
+      // Datos de SUELTOS
+      datosSueltos.forEach((suelto: any) => {
+        const row = worksheet.getRow(currentRow);
+        row.getCell('D').value = suelto.sku;
+        row.getCell('E').value = suelto.ean;
+        row.getCell('F').value = suelto.descripcion;
+        row.getCell('G').value = suelto.modelo;
+        row.getCell('H').value = suelto.marca;
+        row.getCell('I').value = suelto.cantidad;
+
+        // Aplicar bordes negros
+        ['D', 'E', 'F', 'G', 'H', 'I'].forEach(col => {
+          const cell = row.getCell(col);
+          cell.alignment = { vertical: 'middle', horizontal: 'left' };
+          cell.border = {
+            top: { style: 'medium', color: { argb: 'FF000000' } },
+            left: { style: 'medium', color: { argb: 'FF000000' } },
+            bottom: { style: 'medium', color: { argb: 'FF000000' } },
+            right: { style: 'medium', color: { argb: 'FF000000' } }
+          };
+        });
+
+        row.height = 20;
+        currentRow++;
+      });
+    }
+
+    // 5. CONFIGURAR IMPRESIÓN
+    worksheet.pageSetup = {
+      paperSize: 9,  // A4
+      orientation: 'landscape',
+      fitToPage: true,
+      fitToWidth: 1,
+      fitToHeight: 0,
+      margins: {
+        left: 0.25,
+        right: 0.25,
+        top: 0.75,
+        bottom: 0.75,
+        header: 0.3,
+        footer: 0.3
+      }
+    };
+
+    // 7. HOJA DE RESUMEN PROFESIONAL
+    const resumenSheet = workbook.addWorksheet('Resumen');
+    resumenSheet.views = [{ showGridLines: false }];
+
+    // Configurar anchos
+    resumenSheet.getColumn('A').width = 2;
+    resumenSheet.getColumn('B').width = 2;
+    resumenSheet.getColumn('C').width = 15;
+    resumenSheet.getColumn('D').width = 30;
+    resumenSheet.getColumn('E').width = 20;
+
+    // Altura de filas
+    resumenSheet.getRow(1).height = 22;
+    resumenSheet.getRow(2).height = 26;
+    resumenSheet.getRow(3).height = 26;
+
+    // Logo
+    try {
+      const logoPath = join(__dirname, '..', '..', '..', 'frontend', 'src', 'assets', 'basari-logo.png');
+      if (fs.existsSync(logoPath)) {
+        const imageId = workbook.addImage({
+          filename: logoPath,
+          extension: 'png',
+        });
+        resumenSheet.addImage(imageId, {
+          tl: { col: 0, row: 0 },
+          ext: { width: 257, height: 62 },
+          editAs: 'oneCell'
+        });
+      }
+    } catch (error) {
+      console.log('⚠️ No se pudo cargar el logo en resumen');
+    }
+
+    // Título VERDE OSCURO
+    resumenSheet.mergeCells('F2:H3');
+    const tituloResumen = resumenSheet.getCell('F2');
+    tituloResumen.value = `Resumen de Stock\n${ubicacion.nombre}\n${fechaActual}`;
+    tituloResumen.font = { 
+      bold: true, 
+      italic: true, 
+      size: 14, 
+      color: { argb: 'FFFFFFFF' } 
+    };
+    tituloResumen.fill = {
       type: 'pattern',
       pattern: 'solid',
-      fgColor: { argb: 'FF059669' }
+      fgColor: { argb: 'FF065F46' }  // VERDE OSCURO
     };
-    resumenSheet.getCell('A1').font = { color: { argb: 'FFFFFFFF' }, bold: true, size: 16 };
-    resumenSheet.getCell('A9').font = { bold: true, size: 14, color: { argb: 'FF059669' } };
+    tituloResumen.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+    tituloResumen.border = {
+      top: { style: 'medium', color: { argb: 'FF065F46' } },
+      left: { style: 'medium', color: { argb: 'FF065F46' } },
+      bottom: { style: 'medium', color: { argb: 'FF065F46' } },
+      right: { style: 'medium', color: { argb: 'FF065F46' } }
+    };
 
-    // 10. Generar buffer
+    // Calcular estadísticas
+    const totalPiezasSueltas = datosSueltos.reduce((sum: number, item: any) => sum + item.cantidad, 0);
+    const totalPiezasEnCajas = datosCajas.reduce((sum: number, item: any) => sum + item.cantidad, 0);
+    const totalPiezas = totalPiezasSueltas + totalPiezasEnCajas;
+    const totalCajas = datosCajas.length;
+    const productosUnicosSueltos = new Set(datosSueltos.map((item: any) => item.sku)).size;
+    const productosUnicosCajas = new Set(datosCajas.map((item: any) => item.sku)).size;
+    const totalProductosUnicos = new Set([...datosSueltos.map((item: any) => item.sku), ...datosCajas.map((item: any) => item.sku)]).size;
+
+    // Top 5 productos
+    const todosProductos = [...datosCajas, ...datosSueltos];
+    const productosPorSKU = new Map<string, number>();
+    todosProductos.forEach((item: any) => {
+      const actual = productosPorSKU.get(item.sku) || 0;
+      productosPorSKU.set(item.sku, actual + item.cantidad);
+    });
+    const top5 = Array.from(productosPorSKU.entries())
+      .map(([sku, cantidad]) => ({ sku, cantidad }))
+      .sort((a, b) => b.cantidad - a.cantidad)
+      .slice(0, 5);
+
+    let resRow = 6;
+
+    // ESTADÍSTICAS GENERALES
+    resumenSheet.getCell(`D${resRow}`).value = '📊 ESTADÍSTICAS GENERALES';
+    resumenSheet.getCell(`D${resRow}`).font = { bold: true, size: 13, color: { argb: 'FF065F46' } };
+    resRow += 2;
+
+    const estadisticas = [
+      ['Total de piezas:', totalPiezas],
+      ['Productos únicos:', totalProductosUnicos]
+    ];
+
+    estadisticas.forEach(([label, value]) => {
+      const labelCell = resumenSheet.getCell(`D${resRow}`);
+      labelCell.value = label;
+      labelCell.font = { bold: true };
+      labelCell.border = {
+        top: { style: 'medium', color: { argb: 'FF000000' } },
+        left: { style: 'medium', color: { argb: 'FF000000' } },
+        bottom: { style: 'medium', color: { argb: 'FF000000' } },
+        right: { style: 'medium', color: { argb: 'FF000000' } }
+      };
+      
+      const valueCell = resumenSheet.getCell(`E${resRow}`);
+      valueCell.value = value;
+      valueCell.alignment = { horizontal: 'center' };
+      valueCell.border = {
+        top: { style: 'medium', color: { argb: 'FF000000' } },
+        left: { style: 'medium', color: { argb: 'FF000000' } },
+        bottom: { style: 'medium', color: { argb: 'FF000000' } },
+        right: { style: 'medium', color: { argb: 'FF000000' } }
+      };
+      resRow++;
+    });
+
+    // SECCIÓN DE CAJAS
+    resRow += 2;
+    resumenSheet.getCell(`D${resRow}`).value = '📦 CAJAS';
+    resumenSheet.getCell(`D${resRow}`).font = { bold: true, size: 13, color: { argb: 'FF065F46' } };
+    resRow += 2;
+
+    const estatCajas = [
+      ['Total de cajas:', totalCajas],
+      ['Piezas en cajas:', totalPiezasEnCajas],
+      ['Productos únicos en cajas:', productosUnicosCajas]
+    ];
+
+    estatCajas.forEach(([label, value]) => {
+      const labelCell = resumenSheet.getCell(`D${resRow}`);
+      labelCell.value = label;
+      labelCell.font = { bold: true };
+      labelCell.border = {
+        top: { style: 'medium', color: { argb: 'FF000000' } },
+        left: { style: 'medium', color: { argb: 'FF000000' } },
+        bottom: { style: 'medium', color: { argb: 'FF000000' } },
+        right: { style: 'medium', color: { argb: 'FF000000' } }
+      };
+      
+      const valueCell = resumenSheet.getCell(`E${resRow}`);
+      valueCell.value = value;
+      valueCell.alignment = { horizontal: 'center' };
+      valueCell.border = {
+        top: { style: 'medium', color: { argb: 'FF000000' } },
+        left: { style: 'medium', color: { argb: 'FF000000' } },
+        bottom: { style: 'medium', color: { argb: 'FF000000' } },
+        right: { style: 'medium', color: { argb: 'FF000000' } }
+      };
+      resRow++;
+    });
+
+    // SECCIÓN DE SUELTOS
+    resRow += 2;
+    resumenSheet.getCell(`D${resRow}`).value = '📋 SUELTOS';
+    resumenSheet.getCell(`D${resRow}`).font = { bold: true, size: 13, color: { argb: 'FF065F46' } };
+    resRow += 2;
+
+    const estatSueltos = [
+      ['Piezas sueltas:', totalPiezasSueltas],
+      ['Productos únicos sueltos:', productosUnicosSueltos]
+    ];
+
+    estatSueltos.forEach(([label, value]) => {
+      const labelCell = resumenSheet.getCell(`D${resRow}`);
+      labelCell.value = label;
+      labelCell.font = { bold: true };
+      labelCell.border = {
+        top: { style: 'medium', color: { argb: 'FF000000' } },
+        left: { style: 'medium', color: { argb: 'FF000000' } },
+        bottom: { style: 'medium', color: { argb: 'FF000000' } },
+        right: { style: 'medium', color: { argb: 'FF000000' } }
+      };
+      
+      const valueCell = resumenSheet.getCell(`E${resRow}`);
+      valueCell.value = value;
+      valueCell.alignment = { horizontal: 'center' };
+      valueCell.border = {
+        top: { style: 'medium', color: { argb: 'FF000000' } },
+        left: { style: 'medium', color: { argb: 'FF000000' } },
+        bottom: { style: 'medium', color: { argb: 'FF000000' } },
+        right: { style: 'medium', color: { argb: 'FF000000' } }
+      };
+      resRow++;
+    });
+
+    // TOP 5 PRODUCTOS
+    if (top5.length > 0) {
+      resRow += 2;
+      resumenSheet.getCell(`D${resRow}`).value = '🏆 TOP 5 PRODUCTOS CON MÁS STOCK';
+      resumenSheet.getCell(`D${resRow}`).font = { bold: true, size: 13, color: { argb: 'FFEF4444' } };
+      resRow += 2;
+
+      top5.forEach((producto, index) => {
+        const labelCell = resumenSheet.getCell(`D${resRow}`);
+        labelCell.value = `${index + 1}. ${producto.sku}`;
+        labelCell.font = { bold: true };
+        labelCell.border = {
+          top: { style: 'medium', color: { argb: 'FF000000' } },
+          left: { style: 'medium', color: { argb: 'FF000000' } },
+          bottom: { style: 'medium', color: { argb: 'FF000000' } },
+          right: { style: 'medium', color: { argb: 'FF000000' } }
+        };
+        
+        const valueCell = resumenSheet.getCell(`E${resRow}`);
+        valueCell.value = producto.cantidad;
+        valueCell.alignment = { horizontal: 'center' };
+        valueCell.font = { bold: true };
+        valueCell.border = {
+          top: { style: 'medium', color: { argb: 'FF000000' } },
+          left: { style: 'medium', color: { argb: 'FF000000' } },
+          bottom: { style: 'medium', color: { argb: 'FF000000' } },
+          right: { style: 'medium', color: { argb: 'FF000000' } }
+        };
+        resRow++;
+      });
+    }
+
+    // Configuración de impresión
+    resumenSheet.pageSetup = {
+      paperSize: 9,
+      orientation: 'portrait',
+      fitToPage: true,
+      fitToWidth: 1,
+      fitToHeight: 1,
+      margins: {
+        left: 0.5,
+        right: 0.5,
+        top: 0.75,
+        bottom: 0.75,
+        header: 0.3,
+        footer: 0.3
+      }
+    };
+
+    // 8. Generar buffer
     const buffer = await workbook.xlsx.writeBuffer();
 
     console.log('✅ [REPORTS] Reporte individual generado exitosamente');
@@ -655,7 +1175,9 @@ export async function generateIndividualReport(
     return {
       success: true,
       message: 'Reporte de inventario individual generado exitosamente',
-      data: buffer as Buffer
+      data: buffer as Buffer,
+      nombreUbicacion: ubicacion.nombre,
+      paisCapitalizado
     };
 
   } catch (error) {

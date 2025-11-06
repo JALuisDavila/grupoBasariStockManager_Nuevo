@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { Button } from '../components/Button';
 import { Input } from '../components/Input';
 import '../styles/Movements.css';
@@ -8,6 +8,7 @@ import { getAllSuppliers } from '../api/suppliers.api';
 import { apiClient } from '../api/client';
 import { useAuth } from '../hooks/useAuth';
 import { useCountry } from '../hooks/useCountry';
+import { useTheme } from '../contexts/themeContext';
 import { canApproveMovements, canCreateMovements } from '../utils/permissions';
 import { getMovementOptions, getMovementLabel } from '../utils/movementLabels';
 import type { ApiResponse } from '../types/auth';
@@ -117,14 +118,19 @@ interface ProductoEnCaja {
   tipo: string;
 }
 
+interface CajaBusqueda {
+  id_caja: number;
+  codigo_caja: string;
+  id_ubicacion: number;
+  ubicacion_nombre: string;
+  estatus: string;
+  productos?: ProductoEnCaja[];
+  es_mixta?: boolean;
+  total_productos?: number;
+}
+
 interface BusquedaCajaResponse {
-  caja: {
-    id_caja: number;
-    codigo_caja: string;
-    id_ubicacion: number;
-    ubicacion_nombre: string;
-    estatus: string;
-  };
+  caja: CajaBusqueda;
   productos: ProductoEnCaja[];
   total_productos: number;
   es_mixta: boolean;
@@ -148,6 +154,8 @@ export function Movements() {
   // Obtener usuario actual y país
   const { authenticatedUser } = useAuth();
   const { paisSeleccionado } = useCountry();
+  const { theme } = useTheme();
+  const isDarkMode = theme === 'dark';
   
   // Obtener opciones de movimiento según el país
   const movementOptions = getMovementOptions(paisSeleccionado);
@@ -189,7 +197,7 @@ export function Movements() {
   const [eanEscaneo, setEanEscaneo] = useState('');
   
   // Estados para búsqueda de cajas (Ventas + Caja)
-  const [cajaEncontrada, setCajaEncontrada] = useState<BusquedaCajaResponse['caja'] | null>(null);
+  const [cajaEncontrada, setCajaEncontrada] = useState<CajaBusqueda | null>(null);
   const [productosCaja, setProductosCaja] = useState<ProductoEnCaja[]>([]);
   const [showModalCajaMixta, setShowModalCajaMixta] = useState(false);
   const [productoSeleccionadoCaja, setProductoSeleccionadoCaja] = useState<ProductoEnCaja | null>(null);
@@ -202,6 +210,20 @@ export function Movements() {
   const [canales, setCanales] = useState<Canal[]>([]);
   const [ubicaciones, setUbicaciones] = useState<Ubicacion[]>([]);
   const [productos, setProductos] = useState<Producto[]>([]);
+
+  // ==========================================
+  // ESTADOS DE FILTROS (AUDITORÍA)
+  // ==========================================
+  const [showFilters, setShowFilters] = useState(false);
+  const [filtroTipoMovimiento, setFiltroTipoMovimiento] = useState('');
+  const [filtroFechaInicio, setFiltroFechaInicio] = useState('');
+  const [filtroFechaFin, setFiltroFechaFin] = useState('');
+  const [filtroUsuarioCreador, setFiltroUsuarioCreador] = useState('');
+  const [filtroUsuarioAprobador, setFiltroUsuarioAprobador] = useState('');
+  const [filtroNumeroEnvio, setFiltroNumeroEnvio] = useState('');
+  const [filtroEstatus, setFiltroEstatus] = useState('');
+  const [filtroCanal, setFiltroCanal] = useState('');
+  const [filtroProveedor, setFiltroProveedor] = useState('');
 
   // ==========================================
   // CARGAR DATOS INICIALES
@@ -276,6 +298,93 @@ export function Movements() {
     }
     return 'ajuste';
   };
+
+  // ==========================================
+  // LÓGICA DE FILTRADO COMBINADO
+  // ==========================================
+  
+  const movimientosFiltrados = useMemo(() => {
+    let resultado = [...movements];
+
+    // Filtro por tipo de movimiento
+    if (filtroTipoMovimiento) {
+      resultado = resultado.filter(mov => mov.tipo_movimiento === filtroTipoMovimiento);
+    }
+
+    // Filtro por estado
+    if (filtroEstatus) {
+      resultado = resultado.filter(mov => mov.estatus === filtroEstatus);
+    }
+
+    // Filtro por fecha inicio
+    if (filtroFechaInicio) {
+      resultado = resultado.filter(mov => {
+        const fechaMov = new Date(mov.created_at).toISOString().split('T')[0];
+        return fechaMov >= filtroFechaInicio;
+      });
+    }
+
+    // Filtro por fecha fin
+    if (filtroFechaFin) {
+      resultado = resultado.filter(mov => {
+        const fechaMov = new Date(mov.created_at).toISOString().split('T')[0];
+        return fechaMov <= filtroFechaFin;
+      });
+    }
+
+    // Filtro por usuario creador (busca en el nombre/email)
+    if (filtroUsuarioCreador) {
+      const searchTerm = filtroUsuarioCreador.toLowerCase();
+      resultado = resultado.filter(mov => 
+        mov.usuario_creador?.toLowerCase().includes(searchTerm)
+      );
+    }
+
+    // Filtro por usuario aprobador (busca en el nombre/email)
+    if (filtroUsuarioAprobador) {
+      const searchTerm = filtroUsuarioAprobador.toLowerCase();
+      resultado = resultado.filter(mov => 
+        mov.aprobado_por?.toLowerCase().includes(searchTerm)
+      );
+    }
+
+    // Filtro por número de envío
+    if (filtroNumeroEnvio) {
+      // Buscar en los movimientos que tengan número de envío (salidas Full)
+      const searchTerm = filtroNumeroEnvio.toLowerCase();
+      resultado = resultado.filter(mov => 
+        // Por ahora buscar en cualquier campo de texto del movimiento
+        JSON.stringify(mov).toLowerCase().includes(searchTerm)
+      );
+    }
+
+    // Filtro por canal
+    if (filtroCanal) {
+      resultado = resultado.filter(mov => mov.canal_nombre === filtroCanal);
+    }
+
+    // Filtro por proveedor
+    if (filtroProveedor) {
+      resultado = resultado.filter(mov => mov.proveedor_nombre === filtroProveedor);
+    }
+
+    return resultado;
+  }, [
+    movements,
+    filtroTipoMovimiento,
+    filtroEstatus,
+    filtroFechaInicio,
+    filtroFechaFin,
+    filtroUsuarioCreador,
+    filtroUsuarioAprobador,
+    filtroNumeroEnvio,
+    filtroCanal,
+    filtroProveedor
+  ]);
+
+  // ==========================================
+  // HELPERS
+  // ==========================================
 
   // Helper para obtener el label específico del tipo de movimiento
   const obtenerLabelTipoMovimiento = (tipoMovimiento: string, tipoAjuste?: string): string => {
@@ -633,7 +742,7 @@ export function Movements() {
             productos: response.data.productos,
             es_mixta: response.data.es_mixta,
             total_productos: response.data.total_productos
-          } as any);
+          });
         } else {
           setCajaEncontrada(response.data.caja);
         }
@@ -1037,7 +1146,7 @@ export function Movements() {
       // Llamar al endpoint de movimientos usando apiClient (para que pase por el interceptor)
       const result = await apiClient.post('/movements/batch', movimientoData);
 
-      if (result.success) {
+      if (result.data.success) {
         setSuccess('✅ Movimiento guardado como PENDIENTE');
         setTempItems([]);
         setShowForm(false);
@@ -1051,7 +1160,7 @@ export function Movements() {
         
         setTimeout(() => setSuccess(null), 3000);
       } else {
-        setError(result.message || 'Error al guardar el movimiento');
+        setError(result.data.message || 'Error al guardar el movimiento');
         setLoading(false);
       }
     } catch (error) {
@@ -1099,12 +1208,12 @@ export function Movements() {
         aprobado_por: authenticatedUser?.id || '' // ID del usuario actual
       });
 
-      if (result.success) {
+      if (result.data.success) {
         setSuccess(`✅ Movimiento #${movimiento.id_movimiento} APROBADO. Stock actualizado.`);
         loadMovements();
         setTimeout(() => setSuccess(null), 3000);
       } else {
-        setError(result.message || 'Error al aprobar el movimiento');
+        setError(result.data.message || 'Error al aprobar el movimiento');
       }
     } catch (error) {
       console.error('Error al aprobar movimiento:', error);
@@ -1137,12 +1246,12 @@ export function Movements() {
       // Llamar al endpoint para rechazar usando apiClient
       const result = await apiClient.patch(`/movements/${movimiento.id_movimiento}`, payload);
 
-      if (result.success) {
+      if (result.data.success) {
         setSuccess(`✅ Movimiento #${movimiento.id_movimiento} RECHAZADO. Reserva devuelta al stock.`);
         loadMovements();
         setTimeout(() => setSuccess(null), 3000);
       } else {
-        setError(result.message || 'Error al rechazar el movimiento');
+        setError(result.data.message || 'Error al rechazar el movimiento');
       }
     } catch (error) {
       console.error('Error al rechazar movimiento:', error);
@@ -1665,7 +1774,7 @@ export function Movements() {
                         <p style={{ margin: '0 0 8px 0', fontSize: '0.875rem', fontWeight: '600', color: '#78350f' }}>
                           Contenido de la caja:
                         </p>
-                        {cajaEncontrada.productos?.map((prod: any, idx: number) => (
+                        {cajaEncontrada.productos?.map((prod: ProductoEnCaja, idx: number) => (
                           <div key={idx} style={{
                             padding: '8px',
                             borderBottom: idx < (cajaEncontrada.productos?.length || 0) - 1 ? '1px solid #e5e7eb' : 'none',
@@ -1697,7 +1806,7 @@ export function Movements() {
                       <Button
                         onClick={() => {
                           // Agregar todos los productos de la caja a la lista temporal
-                          const nuevosItems = (cajaEncontrada.productos || []).map((prod: any) => ({
+                          const nuevosItems = (cajaEncontrada.productos || []).map((prod: ProductoEnCaja) => ({
                             id: Date.now() + Math.random(),
                             sku: prod.sku,
                             descripcion: prod.descripcion,
@@ -1706,7 +1815,7 @@ export function Movements() {
                             ubicacion_nombre: cajaEncontrada.ubicacion_nombre,
                             caja_codigo: cajaEncontrada.codigo_caja,
                             caja_id: cajaEncontrada.id_caja,
-                            tipo_stock: prod.tipo || 'general'
+                            tipo_stock: (prod.tipo === 'reserva' || prod.tipo === 'damaged' ? prod.tipo : 'general') as 'general' | 'reserva' | 'damaged'
                           }));
 
                           setTempItems(nuevosItems);
@@ -1716,7 +1825,6 @@ export function Movements() {
                           setCajaEncontrada(null);
                         }}
                         variant="primary"
-                        style={{ width: '100%' }}
                         disabled={!cajaEncontrada.productos || cajaEncontrada.productos.length === 0}
                       >
                         🗑️ Vaciar Caja Completa
@@ -2382,11 +2490,383 @@ export function Movements() {
           </div>
         )}
 
+        {/* Sección de Filtros */}
+        <div className="filters-container" style={{ marginBottom: '1.5rem' }}>
+          <div style={{ 
+            display: 'flex', 
+            justifyContent: 'space-between', 
+            alignItems: 'center', 
+            marginBottom: '1rem',
+            padding: '1rem',
+            backgroundColor: isDarkMode ? '#1e293b' : 'white',
+            borderRadius: '8px',
+            border: `1px solid ${isDarkMode ? '#334155' : '#e2e8f0'}`
+          }}>
+            <Button
+              variant="secondary"
+              onClick={() => setShowFilters(!showFilters)}
+            >
+              {showFilters ? '📊 Ocultar Filtros' : '🔍 Mostrar Filtros'}
+            </Button>
+            {(filtroTipoMovimiento || filtroFechaInicio || filtroFechaFin || filtroUsuarioCreador || 
+              filtroUsuarioAprobador || filtroNumeroEnvio || filtroEstatus || filtroCanal || filtroProveedor) && (
+              <Button
+                variant="danger"
+                onClick={() => {
+                  setFiltroTipoMovimiento('');
+                  setFiltroFechaInicio('');
+                  setFiltroFechaFin('');
+                  setFiltroUsuarioCreador('');
+                  setFiltroUsuarioAprobador('');
+                  setFiltroNumeroEnvio('');
+                  setFiltroEstatus('');
+                  setFiltroCanal('');
+                  setFiltroProveedor('');
+                }}
+              >
+                🗑️ Limpiar Filtros
+              </Button>
+            )}
+          </div>
+
+          {showFilters && (
+            <div className="filters-grid" style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))',
+              gap: '1rem',
+              padding: '1.5rem',
+              backgroundColor: isDarkMode ? '#0f172a' : 'white',
+              borderRadius: '8px',
+              border: `1px solid ${isDarkMode ? '#1e293b' : '#e2e8f0'}`,
+              boxShadow: isDarkMode ? '0 4px 6px -1px rgba(0, 0, 0, 0.3)' : '0 1px 3px 0 rgba(0, 0, 0, 0.1)'
+            }}>
+              {/* Filtro por Tipo de Movimiento */}
+              <div>
+                <label style={{ 
+                  display: 'block', 
+                  marginBottom: '0.5rem', 
+                  fontWeight: '600', 
+                  fontSize: '0.9rem',
+                  color: isDarkMode ? '#e2e8f0' : '#1e293b'
+                }}>
+                  Tipo de Movimiento
+                </label>
+                <select
+                  value={filtroTipoMovimiento}
+                  onChange={(e) => setFiltroTipoMovimiento(e.target.value)}
+                  style={{
+                    width: '100%',
+                    padding: '0.5rem 0.75rem',
+                    borderRadius: '6px',
+                    border: `1px solid ${isDarkMode ? '#334155' : '#cbd5e1'}`,
+                    backgroundColor: isDarkMode ? '#1e293b' : 'white',
+                    color: isDarkMode ? '#f1f5f9' : '#0f172a',
+                    fontSize: '0.9rem',
+                    cursor: 'pointer',
+                    outline: 'none',
+                    transition: 'all 0.2s'
+                  }}
+                  onFocus={(e) => e.target.style.borderColor = isDarkMode ? '#3b82f6' : '#3b82f6'}
+                  onBlur={(e) => e.target.style.borderColor = isDarkMode ? '#334155' : '#cbd5e1'}
+                >
+                  <option value="">Todos los tipos</option>
+                  {movementOptions.map(opt => (
+                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Filtro por Estatus */}
+              <div>
+                <label style={{ 
+                  display: 'block', 
+                  marginBottom: '0.5rem', 
+                  fontWeight: '600', 
+                  fontSize: '0.9rem',
+                  color: isDarkMode ? '#e2e8f0' : '#1e293b'
+                }}>
+                  Estado
+                </label>
+                <select
+                  value={filtroEstatus}
+                  onChange={(e) => setFiltroEstatus(e.target.value)}
+                  style={{
+                    width: '100%',
+                    padding: '0.5rem 0.75rem',
+                    borderRadius: '6px',
+                    border: `1px solid ${isDarkMode ? '#334155' : '#cbd5e1'}`,
+                    backgroundColor: isDarkMode ? '#1e293b' : 'white',
+                    color: isDarkMode ? '#f1f5f9' : '#0f172a',
+                    fontSize: '0.9rem',
+                    cursor: 'pointer',
+                    outline: 'none',
+                    transition: 'all 0.2s'
+                  }}
+                  onFocus={(e) => e.target.style.borderColor = isDarkMode ? '#3b82f6' : '#3b82f6'}
+                  onBlur={(e) => e.target.style.borderColor = isDarkMode ? '#334155' : '#cbd5e1'}
+                >
+                  <option value="">Todos los estados</option>
+                  <option value="pendiente">🟡 Pendiente</option>
+                  <option value="aprobado">✅ Aprobado</option>
+                  <option value="rechazado">❌ Rechazado</option>
+                </select>
+              </div>
+
+              {/* Filtro por Fecha Inicio */}
+              <div>
+                <label style={{ 
+                  display: 'block', 
+                  marginBottom: '0.5rem', 
+                  fontWeight: '600', 
+                  fontSize: '0.9rem',
+                  color: isDarkMode ? '#e2e8f0' : '#1e293b'
+                }}>
+                  Fecha Desde
+                </label>
+                <input
+                  type="date"
+                  value={filtroFechaInicio}
+                  onChange={(e) => setFiltroFechaInicio(e.target.value)}
+                  style={{
+                    width: '100%',
+                    padding: '0.5rem 0.75rem',
+                    borderRadius: '6px',
+                    border: `1px solid ${isDarkMode ? '#334155' : '#cbd5e1'}`,
+                    backgroundColor: isDarkMode ? '#1e293b' : 'white',
+                    color: isDarkMode ? '#f1f5f9' : '#0f172a',
+                    fontSize: '0.9rem',
+                    outline: 'none',
+                    transition: 'all 0.2s'
+                  }}
+                  onFocus={(e) => e.target.style.borderColor = isDarkMode ? '#3b82f6' : '#3b82f6'}
+                  onBlur={(e) => e.target.style.borderColor = isDarkMode ? '#334155' : '#cbd5e1'}
+                />
+              </div>
+
+              {/* Filtro por Fecha Fin */}
+              <div>
+                <label style={{ 
+                  display: 'block', 
+                  marginBottom: '0.5rem', 
+                  fontWeight: '600', 
+                  fontSize: '0.9rem',
+                  color: isDarkMode ? '#e2e8f0' : '#1e293b'
+                }}>
+                  Fecha Hasta
+                </label>
+                <input
+                  type="date"
+                  value={filtroFechaFin}
+                  onChange={(e) => setFiltroFechaFin(e.target.value)}
+                  style={{
+                    width: '100%',
+                    padding: '0.5rem 0.75rem',
+                    borderRadius: '6px',
+                    border: `1px solid ${isDarkMode ? '#334155' : '#cbd5e1'}`,
+                    backgroundColor: isDarkMode ? '#1e293b' : 'white',
+                    color: isDarkMode ? '#f1f5f9' : '#0f172a',
+                    fontSize: '0.9rem',
+                    outline: 'none',
+                    transition: 'all 0.2s'
+                  }}
+                  onFocus={(e) => e.target.style.borderColor = isDarkMode ? '#3b82f6' : '#3b82f6'}
+                  onBlur={(e) => e.target.style.borderColor = isDarkMode ? '#334155' : '#cbd5e1'}
+                />
+              </div>
+
+              {/* Filtro por Usuario Creador */}
+              <div>
+                <label style={{ 
+                  display: 'block', 
+                  marginBottom: '0.5rem', 
+                  fontWeight: '600', 
+                  fontSize: '0.9rem',
+                  color: isDarkMode ? '#e2e8f0' : '#1e293b'
+                }}>
+                  Usuario Creador
+                </label>
+                <input
+                  type="text"
+                  value={filtroUsuarioCreador}
+                  onChange={(e) => setFiltroUsuarioCreador(e.target.value)}
+                  placeholder="Nombre o email..."
+                  style={{
+                    width: '100%',
+                    padding: '0.5rem 0.75rem',
+                    borderRadius: '6px',
+                    border: `1px solid ${isDarkMode ? '#334155' : '#cbd5e1'}`,
+                    backgroundColor: isDarkMode ? '#1e293b' : 'white',
+                    color: isDarkMode ? '#f1f5f9' : '#0f172a',
+                    fontSize: '0.9rem',
+                    outline: 'none',
+                    transition: 'all 0.2s'
+                  }}
+                  onFocus={(e) => e.target.style.borderColor = isDarkMode ? '#3b82f6' : '#3b82f6'}
+                  onBlur={(e) => e.target.style.borderColor = isDarkMode ? '#334155' : '#cbd5e1'}
+                />
+              </div>
+
+              {/* Filtro por Usuario Aprobador */}
+              <div>
+                <label style={{ 
+                  display: 'block', 
+                  marginBottom: '0.5rem', 
+                  fontWeight: '600', 
+                  fontSize: '0.9rem',
+                  color: isDarkMode ? '#e2e8f0' : '#1e293b'
+                }}>
+                  Usuario Aprobador
+                </label>
+                <input
+                  type="text"
+                  value={filtroUsuarioAprobador}
+                  onChange={(e) => setFiltroUsuarioAprobador(e.target.value)}
+                  placeholder="Nombre o email..."
+                  style={{
+                    width: '100%',
+                    padding: '0.5rem 0.75rem',
+                    borderRadius: '6px',
+                    border: `1px solid ${isDarkMode ? '#334155' : '#cbd5e1'}`,
+                    backgroundColor: isDarkMode ? '#1e293b' : 'white',
+                    color: isDarkMode ? '#f1f5f9' : '#0f172a',
+                    fontSize: '0.9rem',
+                    outline: 'none',
+                    transition: 'all 0.2s'
+                  }}
+                  onFocus={(e) => e.target.style.borderColor = isDarkMode ? '#3b82f6' : '#3b82f6'}
+                  onBlur={(e) => e.target.style.borderColor = isDarkMode ? '#334155' : '#cbd5e1'}
+                />
+              </div>
+
+              {/* Filtro por Número de Envío */}
+              <div>
+                <label style={{ 
+                  display: 'block', 
+                  marginBottom: '0.5rem', 
+                  fontWeight: '600', 
+                  fontSize: '0.9rem',
+                  color: isDarkMode ? '#e2e8f0' : '#1e293b'
+                }}>
+                  Número de Envío Full
+                </label>
+                <input
+                  type="text"
+                  value={filtroNumeroEnvio}
+                  onChange={(e) => setFiltroNumeroEnvio(e.target.value)}
+                  placeholder="Ej: 123456..."
+                  style={{
+                    width: '100%',
+                    padding: '0.5rem 0.75rem',
+                    borderRadius: '6px',
+                    border: `1px solid ${isDarkMode ? '#334155' : '#cbd5e1'}`,
+                    backgroundColor: isDarkMode ? '#1e293b' : 'white',
+                    color: isDarkMode ? '#f1f5f9' : '#0f172a',
+                    fontSize: '0.9rem',
+                    outline: 'none',
+                    transition: 'all 0.2s'
+                  }}
+                  onFocus={(e) => e.target.style.borderColor = isDarkMode ? '#3b82f6' : '#3b82f6'}
+                  onBlur={(e) => e.target.style.borderColor = isDarkMode ? '#334155' : '#cbd5e1'}
+                />
+              </div>
+
+              {/* Filtro por Canal */}
+              <div>
+                <label style={{ 
+                  display: 'block', 
+                  marginBottom: '0.5rem', 
+                  fontWeight: '600', 
+                  fontSize: '0.9rem',
+                  color: isDarkMode ? '#e2e8f0' : '#1e293b'
+                }}>
+                  Canal
+                </label>
+                <select
+                  value={filtroCanal}
+                  onChange={(e) => setFiltroCanal(e.target.value)}
+                  style={{
+                    width: '100%',
+                    padding: '0.5rem 0.75rem',
+                    borderRadius: '6px',
+                    border: `1px solid ${isDarkMode ? '#334155' : '#cbd5e1'}`,
+                    backgroundColor: isDarkMode ? '#1e293b' : 'white',
+                    color: isDarkMode ? '#f1f5f9' : '#0f172a',
+                    fontSize: '0.9rem',
+                    cursor: 'pointer',
+                    outline: 'none',
+                    transition: 'all 0.2s'
+                  }}
+                  onFocus={(e) => e.target.style.borderColor = isDarkMode ? '#3b82f6' : '#3b82f6'}
+                  onBlur={(e) => e.target.style.borderColor = isDarkMode ? '#334155' : '#cbd5e1'}
+                >
+                  <option value="">Todos los canales</option>
+                  {canales.map(canal => (
+                    <option key={canal.id_canal} value={canal.nombre}>{canal.nombre}</option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Filtro por Proveedor */}
+              <div>
+                <label style={{ 
+                  display: 'block', 
+                  marginBottom: '0.5rem', 
+                  fontWeight: '600', 
+                  fontSize: '0.9rem',
+                  color: isDarkMode ? '#e2e8f0' : '#1e293b'
+                }}>
+                  Proveedor
+                </label>
+                <select
+                  value={filtroProveedor}
+                  onChange={(e) => setFiltroProveedor(e.target.value)}
+                  style={{
+                    width: '100%',
+                    padding: '0.5rem 0.75rem',
+                    borderRadius: '6px',
+                    border: `1px solid ${isDarkMode ? '#334155' : '#cbd5e1'}`,
+                    backgroundColor: isDarkMode ? '#1e293b' : 'white',
+                    color: isDarkMode ? '#f1f5f9' : '#0f172a',
+                    fontSize: '0.9rem',
+                    cursor: 'pointer',
+                    outline: 'none',
+                    transition: 'all 0.2s'
+                  }}
+                  onFocus={(e) => e.target.style.borderColor = isDarkMode ? '#3b82f6' : '#3b82f6'}
+                  onBlur={(e) => e.target.style.borderColor = isDarkMode ? '#334155' : '#cbd5e1'}
+                >
+                  <option value="">Todos los proveedores</option>
+                  {proveedores.map(prov => (
+                    <option key={prov.id_proveedor} value={prov.nombre}>{prov.nombre}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          )}
+
+          {/* Indicador de filtros activos */}
+          {(filtroTipoMovimiento || filtroFechaInicio || filtroFechaFin || filtroUsuarioCreador || 
+            filtroUsuarioAprobador || filtroNumeroEnvio || filtroEstatus || filtroCanal || filtroProveedor) && (
+            <div style={{ marginTop: '1rem', padding: '0.75rem', backgroundColor: isDarkMode ? '#1e40af20' : '#dbeafe', borderRadius: '6px', fontSize: '0.9rem' }}>
+              <strong>🔍 Filtros activos:</strong>
+              {filtroTipoMovimiento && <span style={{ marginLeft: '0.5rem', padding: '0.25rem 0.5rem', backgroundColor: isDarkMode ? '#3b82f6' : '#60a5fa', borderRadius: '4px', fontSize: '0.85rem' }}>Tipo: {getMovementLabel(filtroTipoMovimiento, paisSeleccionado)}</span>}
+              {filtroEstatus && <span style={{ marginLeft: '0.5rem', padding: '0.25rem 0.5rem', backgroundColor: isDarkMode ? '#3b82f6' : '#60a5fa', borderRadius: '4px', fontSize: '0.85rem' }}>Estado: {filtroEstatus}</span>}
+              {filtroFechaInicio && <span style={{ marginLeft: '0.5rem', padding: '0.25rem 0.5rem', backgroundColor: isDarkMode ? '#3b82f6' : '#60a5fa', borderRadius: '4px', fontSize: '0.85rem' }}>Desde: {filtroFechaInicio}</span>}
+              {filtroFechaFin && <span style={{ marginLeft: '0.5rem', padding: '0.25rem 0.5rem', backgroundColor: isDarkMode ? '#3b82f6' : '#60a5fa', borderRadius: '4px', fontSize: '0.85rem' }}>Hasta: {filtroFechaFin}</span>}
+              {filtroUsuarioCreador && <span style={{ marginLeft: '0.5rem', padding: '0.25rem 0.5rem', backgroundColor: isDarkMode ? '#3b82f6' : '#60a5fa', borderRadius: '4px', fontSize: '0.85rem' }}>Creador: {filtroUsuarioCreador}</span>}
+              {filtroUsuarioAprobador && <span style={{ marginLeft: '0.5rem', padding: '0.25rem 0.5rem', backgroundColor: isDarkMode ? '#3b82f6' : '#60a5fa', borderRadius: '4px', fontSize: '0.85rem' }}>Aprobador: {filtroUsuarioAprobador}</span>}
+              {filtroNumeroEnvio && <span style={{ marginLeft: '0.5rem', padding: '0.25rem 0.5rem', backgroundColor: isDarkMode ? '#3b82f6' : '#60a5fa', borderRadius: '4px', fontSize: '0.85rem' }}>Envío: {filtroNumeroEnvio}</span>}
+              {filtroCanal && <span style={{ marginLeft: '0.5rem', padding: '0.25rem 0.5rem', backgroundColor: isDarkMode ? '#3b82f6' : '#60a5fa', borderRadius: '4px', fontSize: '0.85rem' }}>Canal: {filtroCanal}</span>}
+              {filtroProveedor && <span style={{ marginLeft: '0.5rem', padding: '0.25rem 0.5rem', backgroundColor: isDarkMode ? '#3b82f6' : '#60a5fa', borderRadius: '4px', fontSize: '0.85rem' }}>Proveedor: {filtroProveedor}</span>}
+            </div>
+          )}
+        </div>
+
         {/* Tabla de Movimientos */}
         <div className="movements-list-container">
           <div className="list-header">
             <h2 className="list-title">Historial de Movimientos</h2>
-            <span className="list-count">{movements.length} movimientos</span>
+            <span className="list-count">{movimientosFiltrados.length} movimientos{(filtroTipoMovimiento || filtroFechaInicio || filtroFechaFin || filtroUsuarioCreador || filtroUsuarioAprobador || filtroNumeroEnvio || filtroEstatus || filtroCanal || filtroProveedor) ? ` (de ${movements.length} totales)` : ''}</span>
           </div>
 
           {loading && !showForm ? (
@@ -2394,16 +2874,16 @@ export function Movements() {
               <div className="loading-spinner"></div>
               <p>Cargando movimientos...</p>
             </div>
-          ) : movements.length === 0 ? (
+          ) : movimientosFiltrados.length === 0 ? (
             <div className="empty-state">
               <div className="empty-icon">📋</div>
-              <h3>No hay movimientos registrados</h3>
-              <p>Crea tu primer movimiento usando el botón de arriba</p>
+              <h3>No hay movimientos {(filtroTipoMovimiento || filtroFechaInicio || filtroFechaFin || filtroUsuarioCreador || filtroUsuarioAprobador || filtroNumeroEnvio || filtroEstatus || filtroCanal || filtroProveedor) ? 'que coincidan con los filtros' : 'registrados'}</h3>
+              <p>{(filtroTipoMovimiento || filtroFechaInicio || filtroFechaFin || filtroUsuarioCreador || filtroUsuarioAprobador || filtroNumeroEnvio || filtroEstatus || filtroCanal || filtroProveedor) ? 'Intenta ajustar los filtros' : 'Crea tu primer movimiento usando el botón de arriba'}</p>
             </div>
           ) : (() => {
             // Separar movimientos externos (entradas y salidas) de internos (traslados y ajustes)
-            const movimientosExternos = movements.filter(mov => mov.tipo === 'ingreso' || mov.tipo === 'salida');
-            const movimientosInternos = movements.filter(mov => mov.tipo === 'transferencia' || mov.tipo === 'ajuste');
+            const movimientosExternos = movimientosFiltrados.filter(mov => mov.tipo === 'ingreso' || mov.tipo === 'salida');
+            const movimientosInternos = movimientosFiltrados.filter(mov => mov.tipo === 'transferencia' || mov.tipo === 'ajuste');
 
             return (
               <>
