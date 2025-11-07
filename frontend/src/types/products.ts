@@ -109,7 +109,7 @@ export interface Producto {
   material?: string;
   estatus: ProductStatus;
   id_categoria?: number;
-  id_proveedor?: number;
+  id_proveedor_principal?: number;
   created_at: string;
   updated_at: string;
 }
@@ -123,7 +123,7 @@ export interface ProductoCanalIntermedia {
 // Producto con relaciones
 export interface ProductoCompleto extends Producto {
   categoria?: Categoria;
-  proveedor?: Proveedor;
+  proveedor_principal?: Proveedor; // Proveedor principal
   proveedores_adicionales?: ProductoProveedorIntermedia[]; // Proveedores adicionales desde tabla intermedia
   marca_info?: Marca; // Información completa de la marca
   imagenes?: ImagenProducto[];
@@ -174,6 +174,15 @@ export interface AtributoProducto {
 // REQUEST/RESPONSE TYPES PARA PRODUCTOS
 // ==========================================
 
+// Datos de proveedor adicional (con información completa)
+export interface ProductoProveedorData {
+  id_proveedor: number;
+  costo_unitario?: number;
+  tiempo_entrega_dias?: number;
+  codigo_proveedor?: string;
+  activo?: boolean;
+}
+
 // Crear producto
 export interface CreateProductoData {
   sku: string;
@@ -188,8 +197,8 @@ export interface CreateProductoData {
   color?: string;
   material?: string;
   id_categoria?: number;
-  id_proveedor?: number;
-  proveedores_adicionales?: number[]; // Array de IDs de proveedores adicionales
+  id_proveedor_principal?: number; // Proveedor principal
+  proveedores_adicionales?: ProductoProveedorData[]; // Array de proveedores con datos completos
   canales?: number[]; // Array de IDs de canales
   imagenes?: string[]; // Array de URLs de imágenes
 }
@@ -209,8 +218,8 @@ export interface UpdateProductoData {
   material?: string;
   estatus?: ProductStatus;
   id_categoria?: number;
-  id_proveedor?: number;
-  proveedores_adicionales?: number[]; // Array de IDs de proveedores adicionales
+  id_proveedor_principal?: number; // Proveedor principal
+  proveedores_adicionales?: ProductoProveedorData[]; // Array de proveedores con datos completos
   canales?: number[]; // Array de IDs de canales
   imagenes?: string[]; // Array de URLs de imágenes
 }
@@ -336,7 +345,10 @@ export interface ProductFormData {
   color: string;
   material: string;
   id_categoria: string;
-  id_proveedor: string;
+  id_proveedor_principal: string; // Proveedor principal
+  costo_proveedor_principal: string; // Costo del proveedor principal
+  tiempo_entrega_principal: string; // Tiempo de entrega del proveedor principal
+  codigo_proveedor_principal: string; // Código del proveedor principal
   canales: number[]; // Array de IDs de canales seleccionados
   imagenes: File[]; // Array de archivos de imagen
 }

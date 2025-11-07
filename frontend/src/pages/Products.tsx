@@ -25,8 +25,11 @@ import type {
   Marca,
   Canal,
   ProductFormData,
-  ProductosFiltros
+  ProductosFiltros,
+  ProductoProveedorData
 } from '../types/products';
+import { SupplierPriceTable } from '../components/products/SupplierPriceTable';
+import { SupplierManagementModal } from '../components/products/SupplierManagementModal';
 import '../styles/DashboardHome.css';
 import '../styles/Products.css';
 import '../styles/ProductsTable.css';
@@ -102,15 +105,24 @@ export const Products: React.FC = () => {
     color: '',
     material: '',
     id_categoria: '',
-    id_proveedor: '',
+    id_proveedor_principal: '',
+    costo_proveedor_principal: '',
+    tiempo_entrega_principal: '',
+    codigo_proveedor_principal: '',
     canales: [],
     imagenes: []
   });
 
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [selectedChannels, setSelectedChannels] = useState<number[]>([]);
-  const [selectedProveedoresAdicionales, setSelectedProveedoresAdicionales] = useState<number[]>([]);
+  const [selectedProveedoresAdicionales, setSelectedProveedoresAdicionales] = useState<ProductoProveedorData[]>([]);
   const [imagePreview, setImagePreview] = useState<string[]>([]);
+  
+  // Estados para gestión de proveedores
+  const [showSupplierModal, setShowSupplierModal] = useState(false);
+  const [showSupplierViewModal, setShowSupplierViewModal] = useState(false);
+  const [viewingProduct, setViewingProduct] = useState<ProductoCompleto | null>(null);
+  const [tempFormClosed, setTempFormClosed] = useState(false);
 
   // Cargar datos iniciales
   useEffect(() => {
@@ -274,7 +286,10 @@ export const Products: React.FC = () => {
       color: '',
       material: '',
       id_categoria: '',
-      id_proveedor: '',
+      id_proveedor_principal: '',
+      costo_proveedor_principal: '',
+      tiempo_entrega_principal: '',
+      codigo_proveedor_principal: '',
       canales: [],
       imagenes: []
     });
@@ -284,6 +299,8 @@ export const Products: React.FC = () => {
     setImagePreview([]);
     setEditingProduct(null);
     setShowForm(false);
+    setShowSupplierModal(false);
+    setTempFormClosed(false);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -294,6 +311,28 @@ export const Products: React.FC = () => {
     }
 
     try {
+
+      // Preparar lista de proveedores completa (principal + adicionales)
+      const todosLosProveedores: ProductoProveedorData[] = [];
+      
+      // Agregar proveedor principal a la lista con sus datos
+      if (formData.id_proveedor_principal) {
+        todosLosProveedores.push({
+          id_proveedor: Number(formData.id_proveedor_principal),
+          costo_unitario: formData.costo_proveedor_principal ? Number(formData.costo_proveedor_principal) : undefined,
+          tiempo_entrega_dias: formData.tiempo_entrega_principal ? Number(formData.tiempo_entrega_principal) : undefined,
+          codigo_proveedor: formData.codigo_proveedor_principal || undefined,
+          activo: true
+        });
+      }
+      
+      // Agregar proveedores adicionales (sin duplicar el principal)
+      selectedProveedoresAdicionales.forEach(prov => {
+        // Solo agregar si no es el proveedor principal
+        if (prov.id_proveedor !== Number(formData.id_proveedor_principal)) {
+          todosLosProveedores.push(prov);
+        }
+      });
 
       const productData = {
         sku: formData.sku,
@@ -311,8 +350,8 @@ export const Products: React.FC = () => {
         color: formData.color || undefined,
         material: formData.material || undefined,
         id_categoria: formData.id_categoria ? Number(formData.id_categoria) : undefined,
-        id_proveedor: formData.id_proveedor ? Number(formData.id_proveedor) : undefined,
-        proveedores_adicionales: selectedProveedoresAdicionales.length > 0 ? selectedProveedoresAdicionales : undefined,
+        id_proveedor_principal: formData.id_proveedor_principal ? Number(formData.id_proveedor_principal) : undefined,
+        proveedores_adicionales: todosLosProveedores.length > 0 ? todosLosProveedores : undefined,
         canales: selectedChannels.length > 0 ? selectedChannels : undefined,
         imagenes: formData.imagenes.length > 0 ? formData.imagenes : undefined
       } as CreateProductoData | UpdateProductoData;
@@ -344,17 +383,6 @@ export const Products: React.FC = () => {
         return prev.filter(id => id !== channelId);
       } else {
         return [...prev, channelId];
-      }
-    });
-  };
-
-  // Manejar selección de proveedores adicionales
-  const handleProveedorToggle = (proveedorId: number) => {
-    setSelectedProveedoresAdicionales(prev => {
-      if (prev.includes(proveedorId)) {
-        return prev.filter(id => id !== proveedorId);
-      } else {
-        return [...prev, proveedorId];
       }
     });
   };
@@ -421,7 +449,10 @@ export const Products: React.FC = () => {
       color: product.color || '',
       material: product.material || '',
       id_categoria: product.id_categoria?.toString() || '',
-      id_proveedor: product.id_proveedor?.toString() || '',
+      id_proveedor_principal: product.id_proveedor_principal?.toString() || '',
+      costo_proveedor_principal: '',
+      tiempo_entrega_principal: '',
+      codigo_proveedor_principal: '',
       canales: [],
       imagenes: []
     });
@@ -434,8 +465,34 @@ export const Products: React.FC = () => {
     }
     
     // Cargar proveedores adicionales del producto si existen (desde tabla intermedia)
+    // Separar el proveedor principal de los adicionales
     if (product.proveedores_adicionales && product.proveedores_adicionales.length > 0) {
-      setSelectedProveedoresAdicionales(product.proveedores_adicionales.map(pa => pa.id_proveedor));
+      const proveedoresData: ProductoProveedorData[] = [];
+      
+      product.proveedores_adicionales.forEach(pa => {
+        const provData: ProductoProveedorData = {
+          id_proveedor: pa.id_proveedor,
+          costo_unitario: pa.costo_unitario || undefined,
+          tiempo_entrega_dias: pa.tiempo_entrega_dias || undefined,
+          codigo_proveedor: pa.codigo_proveedor || undefined,
+          activo: pa.activo
+        };
+        
+        // Si es el proveedor principal, cargar sus datos en los campos del formulario
+        if (pa.id_proveedor === product.id_proveedor_principal) {
+          setFormData(prev => ({
+            ...prev,
+            costo_proveedor_principal: pa.costo_unitario?.toString() || '',
+            tiempo_entrega_principal: pa.tiempo_entrega_dias?.toString() || '',
+            codigo_proveedor_principal: pa.codigo_proveedor || ''
+          }));
+        } else {
+          // Solo agregar a la lista si NO es el principal (los adicionales)
+          proveedoresData.push(provData);
+        }
+      });
+      
+      setSelectedProveedoresAdicionales(proveedoresData);
     } else {
       setSelectedProveedoresAdicionales([]);
     }
@@ -460,6 +517,35 @@ export const Products: React.FC = () => {
       setError('Error al eliminar producto');
       console.error('Error:', error);
     }
+  };
+
+  // Manejar guardar proveedores adicionales desde el modal
+  const handleSaveProveedores = (proveedores: ProductoProveedorData[]) => {
+    // Separar el proveedor principal de los adicionales
+    const proveedorPrincipalId = Number(formData.id_proveedor_principal);
+    const proveedorPrincipalEnLista = proveedores.find(p => p.id_proveedor === proveedorPrincipalId);
+    const soloAdicionales = proveedores.filter(p => p.id_proveedor !== proveedorPrincipalId);
+    
+    // Si se editó el proveedor principal, actualizar los campos del formulario
+    if (proveedorPrincipalEnLista) {
+      setFormData(prev => ({
+        ...prev,
+        costo_proveedor_principal: proveedorPrincipalEnLista.costo_unitario?.toString() || '',
+        tiempo_entrega_principal: proveedorPrincipalEnLista.tiempo_entrega_dias?.toString() || '',
+        codigo_proveedor_principal: proveedorPrincipalEnLista.codigo_proveedor || ''
+      }));
+    }
+    
+    // Guardar solo los adicionales (sin el principal)
+    setSelectedProveedoresAdicionales(soloAdicionales);
+    setShowSupplierModal(false);
+    setTempFormClosed(false);
+  };
+
+  // Manejar ver proveedores de un producto (readonly)
+  const handleViewSuppliers = (product: ProductoCompleto) => {
+    setViewingProduct(product);
+    setShowSupplierViewModal(true);
   };
 
   if (loading) {
@@ -609,7 +695,30 @@ export const Products: React.FC = () => {
                     )}
                     {product.modelo && <p><strong>Modelo:</strong> {product.modelo}</p>}
                     {product.categoria && <p><strong>Categoría:</strong> {product.categoria.nombre}</p>}
-                    {product.proveedor && <p><strong>Proveedor:</strong> {product.proveedor.nombre}</p>}
+                    {product.proveedor_principal && (
+                      <div>
+                        <p><strong>Proveedor Principal:</strong> {product.proveedor_principal.nombre}</p>
+                        {product.proveedores_adicionales && product.proveedores_adicionales.length > 0 && (
+                          <button
+                            onClick={() => handleViewSuppliers(product)}
+                            className="view-suppliers-btn"
+                            style={{
+                              marginTop: '0.5rem',
+                              padding: '0.375rem 0.75rem',
+                              fontSize: '0.875rem',
+                              background: '#e0f2fe',
+                              border: '1px solid #0ea5e9',
+                              borderRadius: '6px',
+                              color: '#0369a1',
+                              cursor: 'pointer',
+                              fontWeight: '500'
+                            }}
+                          >
+                            📋 Ver {product.proveedores_adicionales.filter(p => p.id_proveedor !== product.id_proveedor_principal).length} proveedor(es) adicional(es)
+                          </button>
+                        )}
+                      </div>
+                    )}
                     {product.canales && product.canales.length > 0 && (
                       <p><strong>Canales:</strong> {product.canales.map((c: any) => c.canales?.nombre || c.nombre).join(', ')}</p>
                     )}
@@ -837,18 +946,27 @@ export const Products: React.FC = () => {
                             <td>
                               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
                                 <span style={{ fontWeight: '600' }}>
-                                  {product.proveedor ? product.proveedor.nombre : '-'}
+                                  {product.proveedor_principal ? product.proveedor_principal.nombre : '-'}
                                 </span>
-                                {product.proveedores_adicionales && product.proveedores_adicionales.length > 0 && (
-                                  <span style={{ 
-                                    fontSize: '0.75rem', 
-                                    color: '#64748b',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: '0.25rem'
-                                  }}>
-                                    +{product.proveedores_adicionales.length} adicional{product.proveedores_adicionales.length > 1 ? 'es' : ''}
-                                  </span>
+                                {product.proveedores_adicionales && product.proveedores_adicionales.filter(p => p.id_proveedor !== product.id_proveedor_principal).length > 0 && (
+                                  <button
+                                    onClick={() => handleViewSuppliers(product)}
+                                    style={{ 
+                                      fontSize: '0.75rem', 
+                                      color: '#0369a1',
+                                      background: '#e0f2fe',
+                                      border: '1px solid #0ea5e9',
+                                      padding: '0.25rem 0.5rem',
+                                      borderRadius: '4px',
+                                      cursor: 'pointer',
+                                      fontWeight: '500',
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '0.25rem'
+                                    }}
+                                  >
+                                    📋 Ver +{product.proveedores_adicionales.filter(p => p.id_proveedor !== product.id_proveedor_principal).length} proveedor{product.proveedores_adicionales.filter(p => p.id_proveedor !== product.id_proveedor_principal).length > 1 ? 'es' : ''}
+                                  </button>
                                 )}
                               </div>
                             </td>
@@ -922,7 +1040,7 @@ export const Products: React.FC = () => {
         )}
 
         {/* Formulario modal */}
-        {showForm && (
+        {showForm && !tempFormClosed && (
           <div className="products-modal">
             <div className="products-modal-content">
               <div className="products-modal-header">
@@ -1089,8 +1207,8 @@ export const Products: React.FC = () => {
                   <div className="form-group">
                     <label>Proveedor Principal *</label>
                     <select
-                      value={formData.id_proveedor}
-                      onChange={(e) => handleInputChange('id_proveedor', e.target.value)}
+                      value={formData.id_proveedor_principal}
+                      onChange={(e) => handleInputChange('id_proveedor_principal', e.target.value)}
                       className="form-select"
                       required
                     >
@@ -1104,33 +1222,82 @@ export const Products: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Selector de Proveedores Adicionales */}
-                <div className="form-group">
-                  <label>Proveedores Adicionales (opcional)</label>
-                  <div className="channels-grid">
-                    {suppliers
-                      .filter(supplier => supplier.id_proveedor.toString() !== formData.id_proveedor)
-                      .map(supplier => (
-                        <label key={supplier.id_proveedor} className="channel-checkbox">
-                          <input
-                            type="checkbox"
-                            checked={selectedProveedoresAdicionales.includes(supplier.id_proveedor)}
-                            onChange={() => handleProveedorToggle(supplier.id_proveedor)}
-                          />
-                          <span className="channel-name">{supplier.nombre}</span>
-                          <span className="channel-type channel-type-marketplace" style={{ fontSize: '0.75rem' }}>
-                            Adicional
-                          </span>
-                        </label>
-                      ))}
-                  </div>
-                  {selectedProveedoresAdicionales.length > 0 && (
-                    <p className="channels-selected">
-                      {selectedProveedoresAdicionales.length} proveedor(es) adicional(es) seleccionado(s)
+                {/* Datos del Proveedor Principal */}
+                {formData.id_proveedor_principal && (
+                  <div className="proveedor-principal-datos">
+                    <h4 className="proveedor-principal-title">📋 Datos del Proveedor Principal (opcional)</h4>
+                    <div className="form-row">
+                      <div className="form-group">
+                        <label>Costo Unitario</label>
+                        <Input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          value={formData.costo_proveedor_principal}
+                          onChange={(value: string) => handleInputChange('costo_proveedor_principal', value)}
+                          placeholder="Ej: 1200.00"
+                        />
+                      </div>
+
+                      <div className="form-group">
+                        <label>Tiempo de Entrega (días)</label>
+                        <Input
+                          type="number"
+                          min="0"
+                          step="1"
+                          value={formData.tiempo_entrega_principal}
+                          onChange={(value: string) => handleInputChange('tiempo_entrega_principal', value)}
+                          placeholder="Ej: 3"
+                        />
+                      </div>
+
+                      <div className="form-group">
+                        <label>Código del Proveedor</label>
+                        <Input
+                          type="text"
+                          value={formData.codigo_proveedor_principal}
+                          onChange={(value: string) => handleInputChange('codigo_proveedor_principal', value)}
+                          placeholder="Ej: ABC-12345"
+                        />
+                      </div>
+                    </div>
+                    <p style={{ fontSize: '0.85rem', color: 'var(--color-text-tertiary)', marginTop: '0.5rem' }}>
+                      💡 Estos datos ayudan a comparar precios entre proveedores.
                     </p>
-                  )}
-                  <p style={{ fontSize: '0.85rem', color: '#64748b', marginTop: '0.5rem' }}>
-                    💡 Puedes seleccionar varios proveedores para este producto. El proveedor principal es obligatorio.
+                  </div>
+                )}
+
+                {/* Gestión de Proveedores Adicionales */}
+                <div className="form-group supplier-management-section">
+                  <label>Proveedores Adicionales</label>
+                  <div className="supplier-summary">
+                    {!formData.id_proveedor_principal ? (
+                      <p className="no-suppliers">Primero selecciona un proveedor principal</p>
+                    ) : selectedProveedoresAdicionales.length === 0 ? (
+                      <p className="no-suppliers">No hay proveedores adicionales configurados</p>
+                    ) : (
+                      <p className="suppliers-count">
+                        ✓ {selectedProveedoresAdicionales.length} proveedor(es) adicional(es) configurado(s)
+                      </p>
+                    )}
+                    <Button 
+                      type="button"
+                      onClick={() => {
+                        if (!formData.id_proveedor_principal) {
+                          alert('Primero selecciona un proveedor principal');
+                          return;
+                        }
+                        setShowSupplierModal(true);
+                        setTempFormClosed(true);
+                      }}
+                      className="btn-secondary"
+                      disabled={!formData.id_proveedor_principal}
+                    >
+                      📋 Gestionar Proveedores Adicionales
+                    </Button>
+                  </div>
+                  <p style={{ fontSize: '0.85rem', color: 'var(--color-text-secondary)', marginTop: '0.5rem' }}>
+                    💡 Haz clic en "Gestionar" para agregar más proveedores y editar los datos del proveedor principal.
                   </p>
                 </div>
 
@@ -1205,6 +1372,62 @@ export const Products: React.FC = () => {
                   </Button>
                 </div>
               </form>
+            </div>
+          </div>
+        )}
+
+        {/* Modal de Gestión de Proveedores (para formulario) */}
+        {showForm && (
+          <SupplierManagementModal
+            isOpen={showSupplierModal}
+            onClose={() => {
+              setShowSupplierModal(false);
+              setTempFormClosed(false);
+            }}
+            producto={editingProduct || {
+              id_producto: 0,
+              sku: formData.sku || 'Nuevo Producto',
+              descripcion: formData.descripcion || '',
+              estatus: 'activo',
+              id_proveedor_principal: formData.id_proveedor_principal ? Number(formData.id_proveedor_principal) : undefined,
+              created_at: new Date().toISOString(),
+              updated_at: new Date().toISOString()
+            } as ProductoCompleto}
+            proveedores={suppliers}
+            proveedoresAdicionales={selectedProveedoresAdicionales}
+            onSave={handleSaveProveedores}
+          />
+        )}
+
+        {/* Modal de Solo Lectura de Proveedores (para cards/tabla) */}
+        {viewingProduct && showSupplierViewModal && (
+          <div 
+            className="supplier-view-modal-overlay" 
+            onClick={() => {
+              setShowSupplierViewModal(false);
+              setViewingProduct(null);
+            }}
+          >
+            <div 
+              className="supplier-view-modal-content" 
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="supplier-view-modal-header">
+                <h2>Proveedores - {viewingProduct.sku}</h2>
+                <button 
+                  onClick={() => {
+                    setShowSupplierViewModal(false);
+                    setViewingProduct(null);
+                  }}
+                  className="supplier-view-modal-close"
+                >
+                  ×
+                </button>
+              </div>
+              <SupplierPriceTable
+                proveedorPrincipal={viewingProduct.proveedor_principal}
+                proveedoresAdicionales={viewingProduct.proveedores_adicionales || []}
+              />
             </div>
           </div>
         )}

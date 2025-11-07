@@ -29,6 +29,9 @@ interface MovementItem {
   caja_codigo: string | null; // null = suelto
   caja_id: number | null; // ID numérico de la caja
   tipo_stock: 'general' | 'reserva' | 'damaged';
+  stock_actual?: number; // Stock general actual del producto
+  disponibilidad_futura?: number; // Stock después de aplicar este movimiento y los anteriores en la lista
+  id_producto?: number; // ID del producto para cálculos
 }
 
 interface Movement {
@@ -40,6 +43,7 @@ interface Movement {
   proveedor_id?: number;
   proveedor_nombre?: string;
   canal_nombre?: string;
+  numero_envio_full?: string; // Número de envío Full (Amazon/ML)
   producto_sku?: string;
   producto_descripcion?: string;
   cantidad?: number;
@@ -191,6 +195,7 @@ export function Movements() {
   // Estados para stock disponible (Ventas)
   const [stockDisponible, setStockDisponible] = useState<StockDisponible[] | null>(null);
   const [ubicacionRecomendada, setUbicacionRecomendada] = useState<StockDisponible | null>(null);
+  const [stockGeneral, setStockGeneral] = useState<number>(0); // Stock general total del producto
   
   // Estados para Sistema POS (escaneo 1 a 1)
   const [modoEscaneo, setModoEscaneo] = useState(false);
@@ -252,6 +257,7 @@ export function Movements() {
           proveedor_id: mov.id_proveedor || undefined,
           proveedor_nombre: mov.proveedor_nombre,
           canal_nombre: mov.canal_nombre,
+          numero_envio_full: mov.numero_envio_full || undefined, // ✅ Número de envío Full
           producto_sku: mov.producto_sku,
           producto_descripcion: mov.producto_descripcion,
           cantidad: mov.cantidad,
@@ -350,11 +356,9 @@ export function Movements() {
 
     // Filtro por número de envío
     if (filtroNumeroEnvio) {
-      // Buscar en los movimientos que tengan número de envío (salidas Full)
       const searchTerm = filtroNumeroEnvio.toLowerCase();
       resultado = resultado.filter(mov => 
-        // Por ahora buscar en cualquier campo de texto del movimiento
-        JSON.stringify(mov).toLowerCase().includes(searchTerm)
+        mov.numero_envio_full?.toLowerCase().includes(searchTerm)
       );
     }
 
@@ -595,6 +599,7 @@ export function Movements() {
     setProductoEncontrado(null);
     setStockDisponible(null);
     setUbicacionRecomendada(null);
+    setStockGeneral(0);
 
     try {
       // Si es movimiento de salida o traslado, buscar con información de stock
@@ -605,6 +610,7 @@ export function Movements() {
           setProductoEncontrado(response.data.producto);
           setStockDisponible(response.data.stock_disponible);
           setUbicacionRecomendada(response.data.ubicacion_recomendada || null);
+          setStockGeneral(response.data.stock_total || 0); // Guardar stock general
           
           // Auto-seleccionar ubicación recomendada
           if (response.data.ubicacion_recomendada) {
@@ -625,9 +631,24 @@ export function Movements() {
 
         if (producto) {
           setProductoEncontrado(producto);
-          setSuccess(`✅ Producto encontrado: ${producto.descripcion}`);
-          setTimeout(() => setSuccess(null), 3000);
-        } else {
+          // Para ingresos, necesitamos obtener el stock general también
+          // Hacer una llamada al endpoint de búsqueda para obtener stock_total
+          let stockTotal = 0;
+          try {
+            const stockResponse = await apiClient.get(`/inventory/search/${sku.trim()}`) as ApiResponse<BusquedaStockResponse>;
+            if (stockResponse && stockResponse.success && stockResponse.data) {
+              stockTotal = stockResponse.data.stock_total || 0;
+              setStockGeneral(stockTotal);
+            }
+          } catch (err) {
+            // Si falla, establecer stock en 0
+            stockTotal = 0;
+            setStockGeneral(0);
+          }
+          
+          setSuccess(`✅ Producto encontrado: ${producto.descripcion} - Stock actual: ${stockTotal} unidades`);
+          setTimeout(() => setSuccess(null), 4000);
+        } else{
           setErrorProducto('Producto no encontrado. Verifica el SKU o EAN');
         }
       }
@@ -656,12 +677,57 @@ export function Movements() {
     setCajaInput('');
     setStockDisponible(null);
     setUbicacionRecomendada(null);
+    setStockGeneral(0);
     setModoEscaneo(false);
     setEanEscaneo('');
     // Limpiar datos de caja
     setCajaEncontrada(null);
     setProductosCaja([]);
     setProductoSeleccionadoCaja(null);
+  };
+
+  // ==========================================
+  // CÁLCULO DE DISPONIBILIDAD FUTURA
+  // ==========================================
+  
+  /**
+   * Calcula la disponibilidad futura de un producto considerando:
+   * - Stock actual general
+   * - Movimientos pendientes en la lista temporal del mismo producto
+   * - Nuevo movimiento que se va a agregar
+   */
+  const calcularDisponibilidadFutura = (
+    sku: string, 
+    cantidadNueva: number,
+    tipoMov: string
+  ): number => {
+    const stockActual = stockGeneral;
+    
+    // Calcular el impacto acumulado de los items ya en la lista del mismo producto
+    const impactoAcumulado = tempItems
+      .filter(item => item.sku === sku) // Mismo producto
+      .reduce((acc, item) => {
+        // INGRESOS: suman al stock
+        if (!MOVIMIENTOS_SALIDA.includes(tipoMov) && tipoMov !== 'traslado_bodegas') {
+          return acc + item.cantidad;
+        }
+        // SALIDAS: restan del stock  
+        else {
+          return acc - item.cantidad;
+        }
+      }, 0);
+    
+    // Aplicar el movimiento nuevo
+    let disponibilidadFutura: number;
+    if (!MOVIMIENTOS_SALIDA.includes(tipoMov) && tipoMov !== 'traslado_bodegas') {
+      // INGRESO: stock + impacto acumulado + cantidad nueva
+      disponibilidadFutura = stockActual + impactoAcumulado + cantidadNueva;
+    } else {
+      // SALIDA: stock + impacto acumulado - cantidad nueva
+      disponibilidadFutura = stockActual + impactoAcumulado - cantidadNueva;
+    }
+    
+    return disponibilidadFutura;
   };
 
   // ==========================================
@@ -1039,6 +1105,13 @@ export function Movements() {
       console.log(`📦 Traslado de caja completa: ${cantidadFinal} unidades`);
     }
 
+    // Calcular disponibilidad futura
+    const disponibilidadFutura = calcularDisponibilidadFutura(
+      productoEncontrado.sku,
+      cantidadFinal,
+      tipoMovimiento
+    );
+
     // Crear item temporal
     const newItem: MovementItem = {
       id: Date.now(), // ID temporal
@@ -1057,7 +1130,11 @@ export function Movements() {
       caja_id: tipoIngreso === 'caja' && cajaEncontrada 
         ? cajaEncontrada.id_caja 
         : null,
-      tipo_stock: (MOVIMIENTOS_SALIDA.includes(tipoMovimiento) || tipoMovimiento === 'traslado_bodegas') ? 'general' : tipoStockInput
+      tipo_stock: (MOVIMIENTOS_SALIDA.includes(tipoMovimiento) || tipoMovimiento === 'traslado_bodegas') ? 'general' : tipoStockInput,
+      // ✅ Nuevos campos para disponibilidad futura
+      stock_actual: stockGeneral,
+      disponibilidad_futura: disponibilidadFutura,
+      id_producto: productoEncontrado.id_producto
     };
 
     setTempItems([...tempItems, newItem]);
@@ -2404,6 +2481,8 @@ export function Movements() {
                           {tipoMovimiento === 'traslado_bodegas' && <th>Ubicación Destino</th>}
                           <th>Caja</th>
                           <th>Tipo</th>
+                          <th>Stock Actual</th>
+                          <th>Disponibilidad Futura</th>
                           <th>Acción</th>
                         </tr>
                       </thead>
@@ -2444,6 +2523,21 @@ export function Movements() {
                             <td>
                               <span className={`type-badge type-${item.tipo_stock}`}>
                                 {item.tipo_stock}
+                              </span>
+                            </td>
+                            <td className="text-center">
+                              <span className="stock-badge stock-actual">
+                                {item.stock_actual !== undefined ? item.stock_actual : '-'}
+                              </span>
+                            </td>
+                            <td className="text-center">
+                              <span className={`stock-badge ${
+                                item.disponibilidad_futura !== undefined 
+                                  ? (item.disponibilidad_futura < 0 ? 'stock-negative' : 
+                                     item.disponibilidad_futura === 0 ? 'stock-zero' : 'stock-positive')
+                                  : ''
+                              }`}>
+                                {item.disponibilidad_futura !== undefined ? item.disponibilidad_futura : '-'}
                               </span>
                             </td>
                             <td className="text-center">
@@ -2909,6 +3003,7 @@ export function Movements() {
                             <th className="hide-mobile">Ubicación</th>
                             <th className="hide-mobile">Nº Caja</th>
                             <th className="hide-tablet">Proveedor/Canal</th>
+                            <th className="hide-tablet">Nº Envío</th>
                             <th className="hide-tablet">Creado por</th>
                             <th className="hide-mobile">Fecha</th>
                             <th>Acciones</th>
@@ -3022,6 +3117,24 @@ export function Movements() {
                                 )}
                               </td>
                               <td className="hide-tablet">{mov.proveedor_nombre || mov.canal_nombre || '-'}</td>
+                              <td className="hide-tablet">
+                                {mov.numero_envio_full ? (
+                                  <span style={{ 
+                                    padding: '4px 8px', 
+                                    background: 'var(--color-bg-secondary)', 
+                                    borderRadius: '4px',
+                                    fontSize: '0.85rem',
+                                    fontWeight: '600',
+                                    color: 'var(--color-accent)',
+                                    fontFamily: 'monospace',
+                                    border: '1px solid var(--color-accent)'
+                                  }}>
+                                    📦 {mov.numero_envio_full}
+                                  </span>
+                                ) : (
+                                  <span style={{ color: 'var(--color-text-tertiary)', fontSize: '0.85rem' }}>-</span>
+                                )}
+                              </td>
                               <td className="hide-tablet" style={{ fontSize: '0.85rem' }}>{mov.usuario_creador}</td>
                               <td className="date-cell hide-mobile">{formatDate(mov.created_at)}</td>
                               <td className="actions-cell">
@@ -3101,6 +3214,7 @@ export function Movements() {
                     <th className="hide-mobile">Ubicación</th>
                     <th className="hide-mobile">Nº Caja</th>
                     <th className="hide-tablet">Proveedor/Canal</th>
+                    <th className="hide-tablet">Nº Envío</th>
                     <th className="hide-tablet">Creado por</th>
                     <th className="hide-mobile">Fecha</th>
                     <th>Acciones</th>
@@ -3214,6 +3328,24 @@ export function Movements() {
                         )}
                       </td>
                       <td className="hide-tablet">{mov.proveedor_nombre || mov.canal_nombre || '-'}</td>
+                      <td className="hide-tablet">
+                        {mov.numero_envio_full ? (
+                          <span style={{ 
+                            padding: '4px 8px', 
+                            background: 'var(--color-bg-secondary)', 
+                            borderRadius: '4px',
+                            fontSize: '0.85rem',
+                            fontWeight: '600',
+                            color: 'var(--color-accent)',
+                            fontFamily: 'monospace',
+                            border: '1px solid var(--color-accent)'
+                          }}>
+                            📦 {mov.numero_envio_full}
+                          </span>
+                        ) : (
+                          <span style={{ color: 'var(--color-text-tertiary)', fontSize: '0.85rem' }}>-</span>
+                        )}
+                      </td>
                       <td className="hide-tablet" style={{ fontSize: '0.85rem' }}>{mov.usuario_creador}</td>
                       <td className="date-cell hide-mobile">{formatDate(mov.created_at)}</td>
                       <td className="actions-cell">

@@ -1,0 +1,201 @@
+/* ================================================
+   SUPPLIER FORM MODAL - Formulario agregar/editar
+   ================================================ */
+
+.supplier-form-modal-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: rgba(0, 0, 0, 0.6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1200;
+  animation: fadeIn 0.2s ease-out;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.supplier-form-modal-content {
+  background-color: var(--color-bg-primary);
+  border-radius: 12px;
+  box-shadow: var(--shadow-lg);
+  max-width: 500px;
+  width: 90%;
+  max-height: 90vh;
+  overflow-y: auto;
+  animation: slideIn 0.3s ease-out;
+}
+
+@keyframes slideIn {
+  from {
+    transform: translateY(-20px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.supplier-form-modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 1.5rem;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.supplier-form-modal-header h2 {
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: var(--color-text-primary);
+  margin: 0;
+}
+
+.supplier-form-modal-close {
+  background: none;
+  border: none;
+  font-size: 2rem;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  padding: 0;
+  width: 2rem;
+  height: 2rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  transition: background-color 0.2s, color 0.2s;
+}
+
+.supplier-form-modal-close:hover {
+  background-color: var(--color-bg-secondary);
+  color: var(--color-text-primary);
+}
+
+.supplier-form {
+  padding: 1.5rem;
+}
+
+.supplier-form .form-group {
+  margin-bottom: 1.25rem;
+}
+
+.supplier-form .form-group:last-of-type {
+  margin-bottom: 1.5rem;
+}
+
+.supplier-form label {
+  display: block;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--color-text-secondary);
+  margin-bottom: 0.5rem;
+}
+
+.supplier-form .form-select {
+  width: 100%;
+  padding: 0.625rem 0.875rem;
+  font-size: 0.9375rem;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background-color: var(--color-bg-primary);
+  color: var(--color-text-primary);
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.supplier-form .form-select:focus {
+  outline: none;
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px var(--color-accent-light);
+}
+
+.supplier-form .form-select.error {
+  border-color: #ef4444;
+}
+
+.supplier-form .form-select:disabled {
+  background-color: var(--color-bg-secondary);
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.supplier-form .error-message {
+  display: block;
+  margin-top: 0.375rem;
+  font-size: 0.8125rem;
+  color: #ef4444;
+}
+
+.supplier-form .checkbox-group {
+  display: flex;
+  align-items: center;
+}
+
+.supplier-form .checkbox-group label {
+  display: flex;
+  align-items: center;
+  margin-bottom: 0;
+  cursor: pointer;
+}
+
+.supplier-form .checkbox-group input[type="checkbox"] {
+  width: 1.125rem;
+  height: 1.125rem;
+  margin-right: 0.5rem;
+  cursor: pointer;
+}
+
+.supplier-form .checkbox-group span {
+  font-size: 0.9375rem;
+  color: var(--color-text-primary);
+}
+
+.supplier-form-actions {
+  display: flex;
+  gap: 0.75rem;
+  justify-content: flex-end;
+  padding-top: 1rem;
+  border-top: 1px solid var(--color-border);
+}
+
+.supplier-form-actions button {
+  min-width: 100px;
+}
+
+/* Ya no necesitamos media queries de dark mode porque usamos variables CSS */
+
+/* Responsive */
+@media (max-width: 640px) {
+  .supplier-form-modal-content {
+    width: 95%;
+    max-height: 95vh;
+  }
+
+  .supplier-form-modal-header {
+    padding: 1rem;
+  }
+
+  .supplier-form {
+    padding: 1rem;
+  }
+
+  .supplier-form-actions {
+    flex-direction: column;
+  }
+
+  .supplier-form-actions button {
+    width: 100%;
+  }
+}
+

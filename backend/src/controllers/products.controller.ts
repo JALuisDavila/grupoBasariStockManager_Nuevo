@@ -177,7 +177,7 @@ export async function createProductController(req: Request, res: Response): Prom
         dimensiones: req.body.dimensiones ? (typeof req.body.dimensiones === 'string' ? JSON.parse(req.body.dimensiones) : req.body.dimensiones) : undefined,
         peso: req.body.peso ? Number(req.body.peso) : undefined,
         id_categoria: req.body.id_categoria ? Number(req.body.id_categoria) : undefined,
-        id_proveedor: req.body.id_proveedor ? Number(req.body.id_proveedor) : undefined,
+        id_proveedor_principal: req.body.id_proveedor_principal ? Number(req.body.id_proveedor_principal) : undefined,
         id_marca: req.body.id_marca ? Number(req.body.id_marca) : undefined
       };
     } else {
@@ -276,7 +276,7 @@ export async function updateProductController(req: Request, res: Response): Prom
         dimensiones: req.body.dimensiones ? (typeof req.body.dimensiones === 'string' ? JSON.parse(req.body.dimensiones) : req.body.dimensiones) : undefined,
         peso: req.body.peso ? Number(req.body.peso) : undefined,
         id_categoria: req.body.id_categoria ? Number(req.body.id_categoria) : undefined,
-        id_proveedor: req.body.id_proveedor ? Number(req.body.id_proveedor) : undefined,
+        id_proveedor_principal: req.body.id_proveedor_principal ? Number(req.body.id_proveedor_principal) : undefined,
         id_marca: req.body.id_marca ? Number(req.body.id_marca) : undefined
       };
     } else {

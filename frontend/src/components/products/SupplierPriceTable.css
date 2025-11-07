@@ -1,0 +1,191 @@
+/* ================================================
+   SUPPLIER PRICE TABLE - Vista de solo lectura
+   ================================================ */
+
+.supplier-price-table-container {
+  width: 100%;
+  margin: 1rem 0;
+}
+
+.supplier-price-table-title {
+  font-size: 1.125rem;
+  font-weight: 600;
+  color: var(--color-text-primary);
+  margin-bottom: 0.75rem;
+}
+
+.supplier-price-table-wrapper {
+  overflow-x: auto;
+  border-radius: 8px;
+  border: 1px solid var(--color-border);
+}
+
+.supplier-price-table {
+  width: 100%;
+  border-collapse: collapse;
+  background-color: var(--color-bg-primary);
+}
+
+.supplier-price-table thead {
+  background-color: var(--color-bg-secondary);
+}
+
+.supplier-price-table th {
+  padding: 0.75rem 1rem;
+  text-align: left;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.025em;
+  border-bottom: 2px solid var(--color-border);
+}
+
+.supplier-price-table tbody tr {
+  border-bottom: 1px solid var(--color-border);
+  transition: background-color 0.2s;
+}
+
+.supplier-price-table tbody tr:hover {
+  background-color: var(--color-bg-secondary);
+}
+
+.supplier-price-table tbody tr.inactive {
+  opacity: 0.6;
+}
+
+.supplier-price-table tbody tr.supplier-principal-row {
+  background-color: #fef3c7;
+}
+
+.supplier-price-table tbody tr.supplier-principal-row:hover {
+  background-color: #fde68a;
+}
+
+.supplier-price-table td {
+  padding: 0.875rem 1rem;
+  font-size: 0.9375rem;
+  color: var(--color-text-primary);
+}
+
+/* Proveedor column */
+.supplier-name {
+  font-weight: 500;
+  display: inline-block;
+  margin-right: 0.5rem;
+}
+
+.supplier-badge {
+  display: inline-block;
+  padding: 0.125rem 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  border-radius: 9999px;
+  text-transform: uppercase;
+  letter-spacing: 0.025em;
+}
+
+.supplier-badge.principal {
+  background-color: #fbbf24;
+  color: #78350f;
+}
+
+.supplier-badge.inactive {
+  background-color: #e5e7eb;
+  color: #6b7280;
+}
+
+/* Precio column */
+.supplier-price {
+  font-weight: 600;
+}
+
+.price-value {
+  color: #059669;
+  font-size: 1rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.price-value.best-price {
+  color: #16a34a;
+  font-weight: 700;
+}
+
+.best-price-badge {
+  display: inline-block;
+  padding: 0.125rem 0.5rem;
+  font-size: 0.625rem;
+  font-weight: 600;
+  background-color: #dcfce7;
+  color: #166534;
+  border-radius: 9999px;
+  text-transform: uppercase;
+}
+
+.price-empty,
+.delivery-empty,
+.code-empty {
+  color: var(--color-text-tertiary);
+  font-style: italic;
+}
+
+/* Tiempo entrega column */
+.delivery-value {
+  color: var(--color-text-secondary);
+}
+
+/* Código column */
+.code-value {
+  font-family: 'Courier New', monospace;
+  font-size: 0.875rem;
+  color: var(--color-text-secondary);
+  background-color: var(--color-bg-secondary);
+  padding: 0.25rem 0.5rem;
+  border-radius: 4px;
+}
+
+/* No suppliers message */
+.no-suppliers {
+  text-align: center;
+  padding: 2rem 1rem !important;
+  color: var(--color-text-tertiary);
+  font-style: italic;
+}
+
+/* Best price summary */
+.supplier-best-price-summary {
+  margin-top: 0.75rem;
+  padding: 0.75rem 1rem;
+  background-color: #dcfce7;
+  border-left: 4px solid #16a34a;
+  border-radius: 4px;
+  color: #166534;
+  font-size: 0.9375rem;
+}
+
+.supplier-best-price-summary strong {
+  font-weight: 600;
+}
+
+/* Ya no necesitamos media queries de dark mode porque usamos variables CSS */
+
+/* Responsive */
+@media (max-width: 768px) {
+  .supplier-price-table th,
+  .supplier-price-table td {
+    padding: 0.625rem 0.75rem;
+    font-size: 0.875rem;
+  }
+
+  .supplier-name {
+    display: block;
+    margin-bottom: 0.25rem;
+  }
+
+  .supplier-badge {
+    display: inline-block;
+  }
+}
+

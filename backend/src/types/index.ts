@@ -436,7 +436,7 @@ export interface Producto {
   material?: string;
   estatus: ProductStatus;
   id_categoria?: number;
-  id_proveedor?: number;
+  id_proveedor_principal?: number;
   id_canal?: number[]; // Array de IDs de canales
   created_at: string;
   updated_at: string;
@@ -495,6 +495,15 @@ export interface AtributoProducto {
 // REQUEST/RESPONSE TYPES PARA PRODUCTOS
 // ==========================================
 
+// Datos de proveedor adicional (con información completa)
+export interface ProductoProveedorData {
+  id_proveedor: number;
+  costo_unitario?: number;
+  tiempo_entrega_dias?: number;
+  codigo_proveedor?: string;
+  activo?: boolean;
+}
+
 // Crear producto
 export interface CreateProductoData {
   sku: string;
@@ -509,7 +518,8 @@ export interface CreateProductoData {
   color?: string;
   material?: string;
   id_categoria?: number;
-  id_proveedor?: number;
+  id_proveedor_principal?: number;
+  proveedores_adicionales?: ProductoProveedorData[]; // Array de proveedores con datos completos
   canales?: number[]; // Array de IDs de canales
   imagenes?: MulterFile[]; // Array de archivos de imágenes
 }
@@ -529,7 +539,8 @@ export interface UpdateProductoData {
   material?: string;
   estatus?: ProductStatus;
   id_categoria?: number;
-  id_proveedor?: number;
+  id_proveedor_principal?: number;
+  proveedores_adicionales?: ProductoProveedorData[]; // Array de proveedores con datos completos
   canales?: number[]; // Array de IDs de canales
   imagenes?: MulterFile[]; // Array de archivos de imágenes
 }

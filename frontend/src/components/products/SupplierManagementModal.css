@@ -1,0 +1,391 @@
+/* ================================================
+   SUPPLIER MANAGEMENT MODAL - Modal principal
+   ================================================ */
+
+.supplier-management-modal-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: rgba(0, 0, 0, 0.6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1100;
+  animation: fadeIn 0.2s ease-out;
+}
+
+.supplier-management-modal-content {
+  background-color: var(--color-bg-primary);
+  border-radius: 12px;
+  box-shadow: var(--shadow-lg);
+  max-width: 900px;
+  width: 95%;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  animation: slideIn 0.3s ease-out;
+}
+
+/* Header */
+.supplier-management-modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  padding: 1.5rem;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.supplier-management-modal-header h2 {
+  font-size: 1.375rem;
+  font-weight: 600;
+  color: var(--color-text-primary);
+  margin: 0 0 0.5rem 0;
+}
+
+.producto-info {
+  font-size: 0.875rem;
+  color: var(--color-text-secondary);
+  margin: 0;
+}
+
+.producto-info strong {
+  color: var(--color-text-primary);
+  font-weight: 600;
+}
+
+.supplier-management-modal-close {
+  background: none;
+  border: none;
+  font-size: 2rem;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  padding: 0;
+  width: 2rem;
+  height: 2rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  transition: background-color 0.2s, color 0.2s;
+}
+
+.supplier-management-modal-close:hover {
+  background-color: var(--color-bg-secondary);
+  color: var(--color-text-primary);
+}
+
+/* Body */
+.supplier-management-modal-body {
+  padding: 1.5rem;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.supplier-management-actions {
+  margin-bottom: 1.25rem;
+}
+
+/* Tabla */
+.supplier-management-table-wrapper {
+  border-radius: 8px;
+  border: 1px solid var(--color-border);
+  overflow: hidden;
+}
+
+.supplier-management-table {
+  width: 100%;
+  border-collapse: collapse;
+  background-color: var(--color-bg-primary);
+}
+
+.supplier-management-table thead {
+  background-color: var(--color-bg-secondary);
+}
+
+.supplier-management-table th {
+  padding: 0.75rem 1rem;
+  text-align: left;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.025em;
+  border-bottom: 2px solid var(--color-border);
+}
+
+.supplier-management-table tbody tr {
+  border-bottom: 1px solid var(--color-border);
+  transition: background-color 0.2s;
+}
+
+.supplier-management-table tbody tr:hover {
+  background-color: var(--color-bg-secondary);
+}
+
+.supplier-management-table tbody tr.inactive-row {
+  opacity: 0.6;
+}
+
+.supplier-management-table tbody tr.principal-row {
+  background-color: #fef3c7;
+}
+
+.supplier-management-table tbody tr.principal-row:hover {
+  background-color: #fde68a;
+}
+
+[data-theme="dark"] .supplier-management-table tbody tr.principal-row {
+  background-color: #422006;
+}
+
+[data-theme="dark"] .supplier-management-table tbody tr.principal-row:hover {
+  background-color: #78350f;
+}
+
+.supplier-management-table tbody tr:last-child {
+  border-bottom: none;
+}
+
+.supplier-management-table td {
+  padding: 0.875rem 1rem;
+  font-size: 0.9375rem;
+  color: var(--color-text-primary);
+}
+
+/* Celdas específicas */
+.supplier-name-cell {
+  font-weight: 500;
+}
+
+.supplier-badge-inline {
+  display: inline-block;
+  margin-left: 0.5rem;
+  padding: 0.125rem 0.5rem;
+  font-size: 0.625rem;
+  font-weight: 600;
+  border-radius: 9999px;
+  text-transform: uppercase;
+  letter-spacing: 0.025em;
+}
+
+.supplier-badge-inline.principal {
+  background-color: #fbbf24;
+  color: #78350f;
+}
+
+.supplier-price-cell .price {
+  font-weight: 600;
+  color: #059669;
+}
+
+.supplier-price-cell .price.best-price {
+  color: #16a34a;
+}
+
+.supplier-price-cell .best-badge {
+  display: inline-block;
+  margin-left: 0.5rem;
+  padding: 0.125rem 0.5rem;
+  font-size: 0.625rem;
+  font-weight: 600;
+  background-color: #dcfce7;
+  color: #166534;
+  border-radius: 9999px;
+  text-transform: uppercase;
+}
+
+.supplier-code-cell code {
+  font-family: 'Courier New', monospace;
+  font-size: 0.875rem;
+  background-color: var(--color-bg-secondary);
+  padding: 0.25rem 0.5rem;
+  border-radius: 4px;
+  color: var(--color-text-secondary);
+}
+
+.empty-value {
+  color: var(--color-text-tertiary);
+  font-style: italic;
+}
+
+.status-badge {
+  display: inline-block;
+  padding: 0.25rem 0.75rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  border-radius: 9999px;
+  text-transform: uppercase;
+  letter-spacing: 0.025em;
+}
+
+.status-badge.active {
+  background-color: #dcfce7;
+  color: #166534;
+}
+
+.status-badge.inactive {
+  background-color: #fee2e2;
+  color: #991b1b;
+}
+
+.supplier-actions-cell {
+  width: 100px;
+}
+
+.action-btn {
+  background: none;
+  border: none;
+  font-size: 1.25rem;
+  cursor: pointer;
+  padding: 0.25rem 0.5rem;
+  border-radius: 4px;
+  transition: background-color 0.2s;
+}
+
+.action-btn:hover {
+  background-color: var(--color-bg-secondary);
+}
+
+.action-btn.edit:hover {
+  background-color: #dbeafe;
+}
+
+.action-btn.delete:hover {
+  background-color: #fee2e2;
+}
+
+.action-btn.delete.disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+
+.action-btn.delete.disabled:hover {
+  background-color: transparent;
+}
+
+/* No suppliers message */
+.no-suppliers-message {
+  text-align: center;
+  padding: 3rem 1.5rem;
+  color: var(--color-text-tertiary);
+}
+
+.no-suppliers-icon {
+  font-size: 3rem;
+  margin-bottom: 1rem;
+}
+
+.no-suppliers-message p {
+  margin: 0.5rem 0;
+}
+
+.no-suppliers-hint {
+  font-size: 0.875rem;
+  font-style: italic;
+}
+
+/* Info box */
+.supplier-info-box {
+  margin-top: 1.25rem;
+  padding: 0.875rem 1.25rem;
+  background-color: #dbeafe;
+  border-left: 4px solid #3b82f6;
+  border-radius: 6px;
+  color: #1e40af;
+  font-size: 0.875rem;
+}
+
+.supplier-info-box p {
+  margin: 0;
+}
+
+.supplier-info-box strong {
+  font-weight: 600;
+}
+
+[data-theme="dark"] .supplier-info-box {
+  background-color: #1e3a8a;
+  color: #bfdbfe;
+}
+
+/* Best price summary */
+.supplier-best-price-summary {
+  margin-top: 1.25rem;
+  padding: 0.875rem 1.25rem;
+  background-color: #dcfce7;
+  border-left: 4px solid #16a34a;
+  border-radius: 6px;
+  color: #166534;
+  font-size: 0.9375rem;
+}
+
+.supplier-best-price-summary strong {
+  font-weight: 600;
+}
+
+[data-theme="dark"] .supplier-best-price-summary {
+  background-color: #14532d;
+  color: #dcfce7;
+}
+
+/* Footer */
+.supplier-management-modal-footer {
+  display: flex;
+  gap: 0.75rem;
+  justify-content: flex-end;
+  padding: 1.5rem;
+  border-top: 1px solid var(--color-border);
+  background-color: var(--color-bg-secondary);
+}
+
+/* Ya no necesitamos media queries de dark mode porque usamos variables CSS */
+
+/* Responsive */
+@media (max-width: 768px) {
+  .supplier-management-modal-content {
+    width: 98%;
+    max-height: 95vh;
+  }
+
+  .supplier-management-modal-header {
+    padding: 1rem;
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .supplier-management-modal-close {
+    position: absolute;
+    top: 1rem;
+    right: 1rem;
+  }
+
+  .supplier-management-modal-body {
+    padding: 1rem;
+  }
+
+  .supplier-management-table-wrapper {
+    overflow-x: auto;
+  }
+
+  .supplier-management-table {
+    min-width: 600px;
+  }
+
+  .supplier-management-table th,
+  .supplier-management-table td {
+    padding: 0.625rem 0.75rem;
+    font-size: 0.875rem;
+  }
+
+  .supplier-management-modal-footer {
+    padding: 1rem;
+    flex-direction: column;
+  }
+
+  .supplier-management-modal-footer button {
+    width: 100%;
+  }
+}
+

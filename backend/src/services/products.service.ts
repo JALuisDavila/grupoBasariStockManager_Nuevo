@@ -35,7 +35,7 @@ export async function getAllProducts(pais: string): Promise<ApiResponse<Producto
       .select(`
         *,
         categoria:categorias(*),
-        proveedor:proveedores(*),
+        proveedor_principal:proveedores!id_proveedor_principal(*),
         marca_info:marcas(id_marca, nombre, descripcion, logo_url),
         proveedores_adicionales:productos_proveedores(*, proveedor:proveedores(*)),
         canales:productos_canales(id_canal, canales(id_canal, nombre, tipo, activo)),
@@ -121,7 +121,7 @@ export async function getProductsPaginated(pais: string, filtros: ProductosFiltr
       .select(`
         *,
         categoria:categorias(*),
-        proveedor:proveedores(*),
+        proveedor_principal:proveedores!id_proveedor_principal(*),
         marca_info:marcas(id_marca, nombre, descripcion, logo_url),
         proveedores_adicionales:productos_proveedores(*, proveedor:proveedores(*)),
         canales:productos_canales(id_canal, canales(id_canal, nombre, tipo, activo)),
@@ -143,7 +143,7 @@ export async function getProductsPaginated(pais: string, filtros: ProductosFiltr
     }
 
     if (proveedor_id) {
-      query = query.eq('proveedor_id', proveedor_id);
+      query = query.eq('id_proveedor_principal', proveedor_id);
     }
 
     if (canal_id) {
@@ -204,7 +204,7 @@ export async function getProductById(pais: string, id: number): Promise<ApiRespo
       .select(`
         *,
         categoria:categorias(*),
-        proveedor:proveedores(*),
+        proveedor_principal:proveedores!id_proveedor_principal(*),
         marca_info:marcas(id_marca, nombre, descripcion, logo_url),
         canales:productos_canales(id_canal, canales(id_canal, nombre, tipo, activo)),
         imagenes:imagenes_productos(*),
@@ -253,7 +253,7 @@ export async function getProductBySku(pais: string, sku: string): Promise<ApiRes
       .select(`
         *,
         categoria:categorias(*),
-        proveedor:proveedores(*),
+        proveedor_principal:proveedores!id_proveedor_principal(*),
         marca_info:marcas(id_marca, nombre, descripcion, logo_url),
         canales:productos_canales(id_canal, canales(id_canal, nombre, tipo, activo)),
         imagenes:imagenes_productos(*),
@@ -342,10 +342,13 @@ export async function createProduct(pais: string, productData: CreateProductoDat
 
     // Guardar proveedores adicionales en la tabla intermedia si se proporcionaron
     if (proveedores_adicionales && proveedores_adicionales.length > 0) {
-      const proveedoresData = proveedores_adicionales.map(id_proveedor => ({
+      const proveedoresData = proveedores_adicionales.map(p => ({
         id_producto: productoCreado.id_producto,
-        id_proveedor: id_proveedor,
-        activo: true
+        id_proveedor: p.id_proveedor,
+        costo_unitario: p.costo_unitario || null,
+        tiempo_entrega_dias: p.tiempo_entrega_dias || null,
+        codigo_proveedor: p.codigo_proveedor || null,
+        activo: p.activo !== undefined ? p.activo : true
       }));
 
       const { error: proveedoresError } = await db
@@ -507,10 +510,13 @@ export async function updateProduct(pais: string, id: number, updateData: Update
 
       // Insertar nuevos proveedores adicionales si hay alguno
       if (proveedores_adicionales.length > 0) {
-        const proveedoresData = proveedores_adicionales.map(id_proveedor => ({
+        const proveedoresData = proveedores_adicionales.map(p => ({
           id_producto: id,
-          id_proveedor: id_proveedor,
-          activo: true
+          id_proveedor: p.id_proveedor,
+          costo_unitario: p.costo_unitario || null,
+          tiempo_entrega_dias: p.tiempo_entrega_dias || null,
+          codigo_proveedor: p.codigo_proveedor || null,
+          activo: p.activo !== undefined ? p.activo : true
         }));
 
         const { error: proveedoresError } = await db
