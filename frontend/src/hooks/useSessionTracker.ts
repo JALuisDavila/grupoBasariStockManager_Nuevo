@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useAuth } from './useAuth';
+import { apiClient } from '../api/client';
 
 // ==========================================
 // HOOK: SEGUIMIENTO AUTOMÁTICO DE SESIÓN
@@ -26,22 +27,16 @@ export function useSessionTracker() {
       // Calcular tiempo de actividad
       const tiempoActivo = calcularTiempoActivo(lastActivityRef.current);
 
-      // Construir URL base (evitar duplicación de /api)
-      const baseUrl = import.meta.env.VITE_API_URL || 'http://localhost:5000';
-      const apiUrl = baseUrl.endsWith('/api') ? baseUrl : `${baseUrl}/api`;
-
-      await fetch(`${apiUrl}/user/update-session`, {
-        method: 'PUT',
-        headers: { 
-          'Content-Type': 'application/json',
+      // Usar apiClient para incluir automáticamente headers como x-user-pais
+      await apiClient.put('/user/update-session', {
+        estado_sesion: status,
+        ultima_conexion: new Date().toISOString(),
+        tiempo_activo: tiempoActivo,
+        userId: authenticatedUser.id
+      }, {
+        headers: {
           'x-user-id': authenticatedUser.id
-        },
-        body: JSON.stringify({
-          estado_sesion: status,
-          ultima_conexion: new Date().toISOString(),
-          tiempo_activo: tiempoActivo,
-          userId: authenticatedUser.id
-        })
+        }
       });
     } catch (error) {
       console.error('Error al actualizar estado de sesión:', error);
@@ -114,11 +109,11 @@ export function useSessionTracker() {
   // Detectar cuando el usuario va a cerrar
   const handleBeforeUnload = () => {
     if (authenticatedUser) {
-      // Construir URL base (evitar duplicación de /api)
+      // Usar sendBeacon para garantizar que la petición se envíe antes de cerrar
+      // (sendBeacon no puede usar apiClient, debe usar fetch/beacon directo)
       const baseUrl = import.meta.env.VITE_API_URL || 'http://localhost:5000';
       const apiUrl = baseUrl.endsWith('/api') ? baseUrl : `${baseUrl}/api`;
       
-      // Intentar sincronizar antes de cerrar (puede no ejecutarse siempre)
       navigator.sendBeacon(
         `${apiUrl}/user/update-session`,
         JSON.stringify({

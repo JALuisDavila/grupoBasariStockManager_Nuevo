@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../hooks/useAuth';
 import { getAllProducts } from '../api/products.api';
-import { getStockGeneral } from '../api/inventory.api';
+import { getStockGeneral, getTopProductosPorStock } from '../api/inventory.api';
 import { obtenerEstadisticasFinancieras } from '../api/finanzas.api';
 import type { EstadisticasFinancieras } from '../api/finanzas.api';
 import '../styles/DashboardHome.css';
@@ -16,6 +18,8 @@ interface StatCard {
 }
 
 export function DashboardHome() {
+  const navigate = useNavigate();
+  const { authenticatedUser } = useAuth();
   const [isLoading, setIsLoading] = useState(false);
   const [totalProductos, setTotalProductos] = useState(0);
   const [productosActivos, setProductosActivos] = useState(0);
@@ -31,11 +35,22 @@ export function DashboardHome() {
   // Estados para estadísticas financieras
   const [finanzasStats, setFinanzasStats] = useState<EstadisticasFinancieras | null>(null);
 
+  // Estados para top productos por stock
+  const [topStock, setTopStock] = useState<any>(null);
+
+  // Verificar si el usuario tiene acceso a finanzas
+  const tieneAccesoFinanzas = authenticatedUser?.acceso_finanzas || false;
+
   // Cargar estadísticas de productos y stock al montar el componente
   useEffect(() => {
     loadProductosStats();
     loadStockStats();
-    loadFinanzasStats();
+    loadTopStock();
+    
+    // Solo cargar finanzas si el usuario tiene acceso
+    if (tieneAccesoFinanzas) {
+      loadFinanzasStats();
+    }
   }, []);
 
   const loadProductosStats = async () => {
@@ -117,8 +132,20 @@ export function DashboardHome() {
     }
   };
 
-  // Actualizar el card de productos con datos reales
-  const updatedStatCards = [
+  const loadTopStock = async () => {
+    try {
+      const result = await getTopProductosPorStock();
+      
+      if (result.success && result.data) {
+        setTopStock(result.data);
+      }
+    } catch (error) {
+      // Error silencioso
+    }
+  };
+
+  // Definir todos los cards de estadísticas
+  const stats = [
     // Cards de estado de productos
   {
     id: 'total-productos',
@@ -250,6 +277,20 @@ export function DashboardHome() {
     }
   ];
 
+  // Filtrar cards financieros si el usuario no tiene acceso
+  const cardsFinancieros = [
+    'valor-total-inventario',
+    'productos-con-precio',
+    'productos-sin-precio',
+    'promedio-precio',
+    'productos-alto-valor',
+    'valor-promedio-pieza'
+  ];
+
+  const statsFiltrados = tieneAccesoFinanzas 
+    ? stats 
+    : stats.filter(card => !cardsFinancieros.includes(card.id));
+
   return (
     <div className="dashboard-home">
       {/* Header del dashboard */}
@@ -268,7 +309,10 @@ export function DashboardHome() {
             onClick={() => {
               loadProductosStats();
               loadStockStats();
-              loadFinanzasStats();
+              loadTopStock();
+              if (tieneAccesoFinanzas) {
+                loadFinanzasStats();
+              }
             }}
             disabled={isLoading}
           >
@@ -281,10 +325,45 @@ export function DashboardHome() {
         </div>
       </div>
 
+      {/* Acciones rápidas - MOVIDAS AQUÍ ARRIBA */}
+      <div className="dashboard-quick-actions" style={{ marginBottom: '2rem' }}>
+        <h3 className="dashboard-quick-title">⚡ Accesos Rápidos</h3>
+        <div className="dashboard-quick-grid">
+          <button 
+            className="dashboard-quick-btn dashboard-quick-btn-primary"
+            onClick={() => navigate('/dashboard/inventory')}
+          >
+            <span className="dashboard-quick-icon">📦</span>
+            <span className="dashboard-quick-label">Ver Stock</span>
+          </button>
+          <button 
+            className="dashboard-quick-btn dashboard-quick-btn-secondary"
+            onClick={() => navigate('/dashboard/movements')}
+          >
+            <span className="dashboard-quick-icon">📋</span>
+            <span className="dashboard-quick-label">Gestionar Movimientos</span>
+          </button>
+          <button 
+            className="dashboard-quick-btn dashboard-quick-btn-secondary"
+            onClick={() => navigate('/dashboard/reports')}
+          >
+            <span className="dashboard-quick-icon">📊</span>
+            <span className="dashboard-quick-label">Ver Reportes</span>
+          </button>
+          <button 
+            className="dashboard-quick-btn dashboard-quick-btn-secondary"
+            onClick={() => navigate('/dashboard/categories')}
+          >
+            <span className="dashboard-quick-icon">🏷️</span>
+            <span className="dashboard-quick-label">Gestionar Categorías</span>
+          </button>
+        </div>
+      </div>
+
       {/* Cards de estadísticas */}
       <div className="dashboard-stats">
         <div className="dashboard-stats-grid">
-          {updatedStatCards.map((card) => (
+          {statsFiltrados.map((card) => (
             <div key={card.id} className={`dashboard-stat-card dashboard-stat-card-${card.color}`}>
               <div className="dashboard-stat-header">
                 <div className="dashboard-stat-icon">
@@ -309,77 +388,156 @@ export function DashboardHome() {
           {/* Gráfico de ventas */}
           <div className="dashboard-chart-card">
             <div className="dashboard-chart-header">
-              <h3 className="dashboard-chart-title">Ventas de los Últimos 7 Días</h3>
+              <h3 className="dashboard-chart-title">📊 Gráfico de Ventas</h3>
               <div className="dashboard-chart-actions">
-                <button className="dashboard-chart-btn">Ver Detalles</button>
+                <span style={{ 
+                  fontSize: '0.75rem', 
+                  color: '#64748b',
+                  fontWeight: '600',
+                  padding: '0.25rem 0.75rem',
+                  background: 'rgba(100, 116, 139, 0.1)',
+                  borderRadius: '12px'
+                }}>
+                  🚀 Próximamente
+                </span>
               </div>
             </div>
             <div className="dashboard-chart-content">
               <div className="dashboard-chart-placeholder">
                 <div className="dashboard-chart-icon">📈</div>
-                <p className="dashboard-chart-text">Gráfico de ventas</p>
-                <p className="dashboard-chart-subtext">Los datos se mostrarán aquí</p>
+                <p className="dashboard-chart-text" style={{ fontSize: '1.125rem', fontWeight: '600', marginBottom: '0.5rem' }}>
+                  Funcionalidad en Desarrollo
+                </p>
+                <p className="dashboard-chart-subtext" style={{ maxWidth: '400px', margin: '0 auto', lineHeight: '1.6' }}>
+                  Esta funcionalidad estará disponible en una futura actualización. 
+                  Incluirá gráficos interactivos de ventas, tendencias y análisis de datos.
+                </p>
               </div>
             </div>
           </div>
 
-          {/* Productos recientes */}
-          <div className="dashboard-recent-card">
-            <div className="dashboard-recent-header">
-              <h3 className="dashboard-recent-title">Productos Recientes</h3>
-              <button className="dashboard-recent-btn">Ver Todos</button>
-            </div>
+          {/* Top Stock Bajo */}
+        <div className="dashboard-recent-card">
+          <div className="dashboard-recent-header">
+            <h3 className="dashboard-recent-title">📉 Stock Crítico (1-4 piezas)</h3>
+            <button 
+              className="dashboard-recent-btn"
+              onClick={() => navigate('/dashboard/inventory')}
+            >
+              Ver Todo
+            </button>
+          </div>
             <div className="dashboard-recent-content">
-              <div className="dashboard-recent-list">
-                {[
-                  { name: 'Laptop Dell XPS 13', category: 'Electrónicos', stock: 15 },
-                  { name: 'Mouse Inalámbrico', category: 'Accesorios', stock: 42 },
-                  { name: 'Teclado Mecánico', category: 'Accesorios', stock: 8 },
-                  { name: 'Monitor 24"', category: 'Electrónicos', stock: 23 },
-                  { name: 'Cable USB-C', category: 'Cables', stock: 67 }
-                ].map((product, index) => (
-                  <div key={index} className="dashboard-recent-item">
-                    <div className="dashboard-recent-item-info">
-                      <h4 className="dashboard-recent-item-name">{product.name}</h4>
-                      <p className="dashboard-recent-item-category">{product.category}</p>
+              {topStock && topStock.stock_bajo && topStock.stock_bajo.length > 0 ? (
+                <div className="dashboard-recent-list">
+                  {topStock.stock_bajo.map((producto: any, index: number) => (
+                    <div key={index} className="dashboard-recent-item">
+                      <div className="dashboard-recent-item-info">
+                        <h4 className="dashboard-recent-item-name">{producto.sku}</h4>
+                        <p className="dashboard-recent-item-category">{producto.descripcion}</p>
+                        <p style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '0.25rem' }}>
+                          📍 {producto.ubicacion_principal}
+                        </p>
+                      </div>
+                      <div className="dashboard-recent-item-stock">
+                        <span className="dashboard-recent-item-stock-badge dashboard-recent-item-stock-low">
+                          ⚠️ {producto.stock_total} unidades
+                        </span>
+                      </div>
                     </div>
-                    <div className="dashboard-recent-item-stock">
-                      <span className={`dashboard-recent-item-stock-badge ${
-                        product.stock < 20 ? 'dashboard-recent-item-stock-low' : 'dashboard-recent-item-stock-good'
-                      }`}>
-                        {product.stock} unidades
-                      </span>
+                  ))}
+                </div>
+              ) : (
+                <div className="dashboard-chart-placeholder">
+                  <p className="dashboard-chart-subtext">Cargando datos...</p>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Top Stock Alto */}
+        <div className="dashboard-recent-card">
+          <div className="dashboard-recent-header">
+            <h3 className="dashboard-recent-title">📈 Stock Alto (80-999 piezas)</h3>
+            <button 
+              className="dashboard-recent-btn"
+              onClick={() => navigate('/dashboard/inventory')}
+            >
+              Ver Todo
+            </button>
+          </div>
+            <div className="dashboard-recent-content">
+              {topStock && topStock.stock_alto && topStock.stock_alto.length > 0 ? (
+                <div className="dashboard-recent-list">
+                  {topStock.stock_alto.map((producto: any, index: number) => (
+                    <div key={index} className="dashboard-recent-item">
+                      <div className="dashboard-recent-item-info">
+                        <h4 className="dashboard-recent-item-name">{producto.sku}</h4>
+                        <p className="dashboard-recent-item-category">{producto.descripcion}</p>
+                        <p style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '0.25rem' }}>
+                          📍 {producto.ubicacion_principal}
+                        </p>
+                      </div>
+                      <div className="dashboard-recent-item-stock">
+                        <span className="dashboard-recent-item-stock-badge dashboard-recent-item-stock-good">
+                          ✅ {producto.stock_total} unidades
+                        </span>
+                      </div>
                     </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="dashboard-chart-placeholder">
+                  <p className="dashboard-chart-subtext">Cargando datos...</p>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Top Stock Abundante */}
+        <div className="dashboard-recent-card">
+          <div className="dashboard-recent-header">
+            <h3 className="dashboard-recent-title">📦 Stock Abundante (1000+ piezas)</h3>
+            <button 
+              className="dashboard-recent-btn"
+              onClick={() => navigate('/dashboard/inventory')}
+            >
+              Ver Todo
+            </button>
+          </div>
+            <div className="dashboard-recent-content">
+              {topStock && topStock.stock_abundante && topStock.stock_abundante.length > 0 ? (
+                <div className="dashboard-recent-list">
+                  {topStock.stock_abundante.map((producto: any, index: number) => (
+                    <div key={index} className="dashboard-recent-item">
+                      <div className="dashboard-recent-item-info">
+                        <h4 className="dashboard-recent-item-name">{producto.sku}</h4>
+                        <p className="dashboard-recent-item-category">{producto.descripcion}</p>
+                        <p style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '0.25rem' }}>
+                          📍 {producto.ubicacion_principal}
+                        </p>
+                      </div>
+                      <div className="dashboard-recent-item-stock">
+                        <span className="dashboard-recent-item-stock-badge" style={{ 
+                          backgroundColor: '#8b5cf6', 
+                          color: 'white' 
+                        }}>
+                          📦 {producto.stock_total} unidades
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="dashboard-chart-placeholder">
+                  <p className="dashboard-chart-subtext">No hay productos con stock abundante</p>
+                </div>
+              )}
             </div>
           </div>
         </div>
       </div>
 
-      {/* Acciones rápidas */}
-      <div className="dashboard-quick-actions">
-        <h3 className="dashboard-quick-title">Acciones Rápidas</h3>
-        <div className="dashboard-quick-grid">
-          <button className="dashboard-quick-btn dashboard-quick-btn-primary">
-            <span className="dashboard-quick-icon">➕</span>
-            <span className="dashboard-quick-label">Agregar Producto</span>
-          </button>
-          <button className="dashboard-quick-btn dashboard-quick-btn-secondary">
-            <span className="dashboard-quick-icon">📊</span>
-            <span className="dashboard-quick-label">Ver Reportes</span>
-          </button>
-          <button className="dashboard-quick-btn dashboard-quick-btn-secondary">
-            <span className="dashboard-quick-icon">🏷️</span>
-            <span className="dashboard-quick-label">Gestionar Categorías</span>
-          </button>
-          <button className="dashboard-quick-btn dashboard-quick-btn-secondary">
-            <span className="dashboard-quick-icon">👥</span>
-            <span className="dashboard-quick-label">Usuarios</span>
-          </button>
-        </div>
-      </div>
     </div>
   );
 }

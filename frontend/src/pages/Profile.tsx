@@ -33,10 +33,6 @@ export function Profile() {
       });
       // Usar imagen de perfil si existe y no está vacía, sino imagen por defecto
       const avatarUrl = authenticatedUser.avatar_url;
-      console.log('🔍 [DEBUG] Avatar URL desde contexto:', avatarUrl);
-      console.log('🔍 [DEBUG] Tipo:', typeof avatarUrl);
-      console.log('🔍 [DEBUG] Es null?', avatarUrl === null);
-      console.log('🔍 [DEBUG] Es undefined?', avatarUrl === undefined);
       
       if (avatarUrl && avatarUrl !== 'null' && avatarUrl.trim() !== '') {
         setProfileImage(avatarUrl);
@@ -83,35 +79,26 @@ export function Profile() {
       // Subir imagen al servidor
       const uploadResponse = await uploadAvatar(file, authenticatedUser.id);
       
-      console.log('🔍 [DEBUG] Respuesta de uploadAvatar:', uploadResponse);
-      
       if (uploadResponse.success && uploadResponse.data?.url) {
         const avatarUrl = uploadResponse.data.url;
-        console.log('✅ [DEBUG] Imagen subida correctamente. URL:', avatarUrl);
         
         // Actualizar la imagen localmente
         setProfileImage(avatarUrl);
         setNewAvatarUrl(avatarUrl);
         
         // Actualizar inmediatamente en la BD
-        console.log('🔍 [DEBUG] Actualizando perfil en BD con avatar_url:', avatarUrl);
         const updateResponse = await updateProfile({
           avatar_url: avatarUrl
         }, authenticatedUser.id);
         
-        console.log('🔍 [DEBUG] Respuesta de updateProfile:', updateResponse);
-        
         if (updateResponse.success && updateResponse.data) {
           // Actualizar el contexto con los nuevos datos
           setAuthenticatedUser(updateResponse.data);
-          console.log('✅ [DEBUG] Perfil actualizado en BD y contexto');
           setSuccess('Imagen actualizada correctamente');
         } else {
-          console.error('❌ [DEBUG] Error al actualizar perfil:', updateResponse.message);
           setError(updateResponse.message || 'Error al guardar la imagen en tu perfil');
         }
       } else {
-        console.error('❌ [DEBUG] Error al subir imagen:', uploadResponse.message);
         setError(uploadResponse.message || 'Error al subir la imagen');
       }
     } catch (err) {
@@ -130,10 +117,6 @@ export function Profile() {
     setSuccess('');
 
     try {
-      console.log('🔍 [DEBUG] Guardando perfil...');
-      console.log('🔍 [DEBUG] formData.nombre_completo:', formData.nombre_completo);
-      console.log('🔍 [DEBUG] newAvatarUrl (ya subido):', newAvatarUrl);
-
       // Si solo hay cambio de nombre, actualizar solo eso
       // Si hay cambio de nombre Y ya se subió una imagen, actualizar ambos
       const updateData: { nombre_completo: string; avatar_url?: string } = {
@@ -147,12 +130,8 @@ export function Profile() {
 
       // Actualizar perfil en el servidor
       const response = await updateProfile(updateData, authenticatedUser.id);
-      
-      console.log('🔍 [DEBUG] Respuesta del servidor:', response);
 
       if (response.success && response.data) {
-        console.log('✅ [DEBUG] Actualizando contexto con:', response.data);
-        
         // Actualizar el contexto de autenticación con los nuevos datos
         setAuthenticatedUser(response.data);
         
@@ -164,7 +143,6 @@ export function Profile() {
       }
     } catch (err) {
       const error = err as Error;
-      console.error('❌ [DEBUG] Error al guardar:', err);
       setError(error?.message || 'Error al actualizar el perfil');
     } finally {
       setIsLoading(false);

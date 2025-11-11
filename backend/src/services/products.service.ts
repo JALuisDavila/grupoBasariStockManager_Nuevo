@@ -101,15 +101,15 @@ export async function getProductsPaginated(pais: string, filtros: ProductosFiltr
     
     const {
       page = 1,
-      limit = 200,
+      limit = 50, // Reducido de 200 a 50 para mejor rendimiento con miles de productos
       search = '',
       marca_id,
       categoria_id,
       proveedor_id,
       canal_id,
       estado,
-      order_by = 'created_at',
-      order_direction = 'desc'
+      order_by = 'sku', // Cambiado a 'sku' por defecto para mostrar productos en orden
+      order_direction = 'asc' // Cambiado a 'asc' para ordenar de menor a mayor
     } = filtros;
 
     // Calcular offset para paginación
@@ -156,9 +156,15 @@ export async function getProductsPaginated(pais: string, filtros: ProductosFiltr
     }
 
     // Ordenar y paginar
-    query = query
-      .order(order_by, { ascending: order_direction === 'asc' })
-      .range(offset, offset + limit - 1);
+    // Para SKUs alfanuméricos (S-O_00001, S-O_00002, etc.), ordenar correctamente
+    if (order_by === 'sku') {
+      // Supabase ordenará alfabéticamente, pero funciona bien si los números tienen padding (00001, 00002)
+      query = query.order('sku', { ascending: order_direction === 'asc' });
+    } else {
+      query = query.order(order_by, { ascending: order_direction === 'asc' });
+    }
+    
+    query = query.range(offset, offset + limit - 1);
 
     const { data, error, count } = await query;
 

@@ -1191,3 +1191,1054 @@ export async function generateIndividualReport(
   }
 }
 
+// ==========================================
+// REPORTE DE MOVIMIENTOS
+// ==========================================
+
+/**
+ * Generar reporte completo de movimientos en Excel
+ * Incluye: Movimientos Externos, Internos/Ajustes y Resumen
+ */
+export async function generateMovementsReport(
+  pais: string,
+  fechaInicio?: string,
+  fechaFin?: string,
+  numeroEnvioFull?: string,
+  incluirExternos: boolean = true,
+  incluirInternos: boolean = true,
+  incluirAjustes: boolean = true
+): Promise<ApiResponse<{ buffer: Buffer; filename: string; paisCapitalizado: string }>> {
+  try {
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
+    console.log('📊 [REPORTS] Generando reporte de movimientos...');
+    console.log('📅 [REPORTS] Rango:', fechaInicio, '-', fechaFin);
+    console.log('🔍 [REPORTS] Número envío:', numeroEnvioFull || 'Todos');
+    console.log('📋 [REPORTS] Incluir externos:', incluirExternos);
+    console.log('📋 [REPORTS] Incluir internos:', incluirInternos);
+    console.log('📋 [REPORTS] Incluir ajustes:', incluirAjustes);
+
+    // 1. Obtener movimientos aprobados
+    let query = db
+      .from('movimientos')
+      .select('*')
+      .eq('estado', 'aprobado')
+      .order('fecha_creacion', { ascending: false });
+
+    if (fechaInicio) {
+      query = query.gte('fecha_creacion', fechaInicio);
+    }
+    if (fechaFin) {
+      query = query.lte('fecha_creacion', fechaFin);
+    }
+    if (numeroEnvioFull) {
+      query = query.eq('numero_envio_full', numeroEnvioFull);
+    }
+
+    const { data: movimientosBrutos, error } = await query;
+
+    if (error) {
+      throw new Error(`Error al obtener movimientos: ${error.message}`);
+    }
+
+    if (!movimientosBrutos || movimientosBrutos.length === 0) {
+      return {
+        success: false,
+        message: 'No hay movimientos aprobados con los filtros seleccionados',
+        error: 'NO_DATA'
+      };
+    }
+
+    // 2. Filtrar por tipo según configuración
+    let movimientos = movimientosBrutos;
+
+    if (!incluirExternos || !incluirInternos || !incluirAjustes) {
+      movimientos = movimientosBrutos.filter((mov: any) => {
+        const tiposExternos = ['ingreso_mercancia', 'ingreso_china', 'ingreso_mexico_col', 'compra_nacional', 
+                               'ventas', 'salida_mexico', 'devolucion', 'salida_full', 'retiro_full', 
+                               'salida_consigna', 'salida_consigna_bw'];
+        const esExterno = tiposExternos.includes(mov.tipo_movimiento);
+        const esInterno = mov.tipo_movimiento === 'traslado_bodegas';
+        const esAjuste = mov.tipo_movimiento === 'ajuste';
+
+        if (esExterno && !incluirExternos) return false;
+        if (esInterno && !incluirInternos) return false;
+        if (esAjuste && !incluirAjustes) return false;
+
+        return true;
+      });
+
+      if (movimientos.length === 0) {
+        return {
+          success: false,
+          message: 'No hay movimientos que coincidan con los filtros seleccionados',
+          error: 'NO_DATA'
+        };
+      }
+    }
+
+    console.log(`✅ [REPORTS] ${movimientos.length} movimientos filtrados obtenidos`);
+
+    // 3. Obtener IDs únicos
+    const productIds = new Set<number>();
+    const ubicacionIds = new Set<number>();
+    const cajaIds = new Set<number>();
+    const proveedorIds = new Set<number>();
+    const canalIds = new Set<number>();
+    const userIds = new Set<string>();
+
+    movimientos.forEach((mov: any) => {
+      if (mov.id_producto) productIds.add(mov.id_producto);
+      if (mov.id_ubicacion_origen) ubicacionIds.add(mov.id_ubicacion_origen);
+      if (mov.id_ubicacion_destino) ubicacionIds.add(mov.id_ubicacion_destino);
+      if (mov.id_caja_origen) cajaIds.add(mov.id_caja_origen);
+      if (mov.id_caja_destino) cajaIds.add(mov.id_caja_destino);
+      if (mov.id_proveedor) proveedorIds.add(mov.id_proveedor);
+      if (mov.id_canal) canalIds.add(mov.id_canal);
+      if (mov.creado_por) userIds.add(mov.creado_por);
+      if (mov.aprobado_por) userIds.add(mov.aprobado_por);
+    });
+
+    // 3. Obtener datos relacionados
+    const [productosData, marcasData, ubicacionesData, cajasData, proveedoresData, canalesData, usuariosData, stockData] = await Promise.all([
+      productIds.size > 0 ? db.from('productos').select('id_producto, sku, ean, descripcion, modelo, id_marca').in('id_producto', Array.from(productIds)) : Promise.resolve({ data: [] }),
+      db.from('marcas').select('id_marca, nombre'),
+      ubicacionIds.size > 0 ? db.from('ubicaciones').select('id_ubicacion, nombre').in('id_ubicacion', Array.from(ubicacionIds)) : Promise.resolve({ data: [] }),
+      cajaIds.size > 0 ? db.from('cajas').select('id_caja, codigo_caja').in('id_caja', Array.from(cajaIds)) : Promise.resolve({ data: [] }),
+      proveedorIds.size > 0 ? db.from('proveedores').select('id_proveedor, nombre').in('id_proveedor', Array.from(proveedorIds)) : Promise.resolve({ data: [] }),
+      canalIds.size > 0 ? db.from('canales').select('id_canal, nombre').in('id_canal', Array.from(canalIds)) : Promise.resolve({ data: [] }),
+      userIds.size > 0 ? db.from('usuarios_aceptados').select('id, email, nombre_completo').in('id', Array.from(userIds)) : Promise.resolve({ data: [] }),
+      productIds.size > 0 ? db.from('stock').select('id_producto, cantidad').eq('tipo', 'general').in('id_producto', Array.from(productIds)) : Promise.resolve({ data: [] })
+    ]);
+
+    // 4. Crear mapas
+    const productosMap = new Map((productosData.data || []).map((p: any) => [p.id_producto, p]));
+    const marcasMap = new Map((marcasData.data || []).map((m: any) => [m.id_marca, m.nombre]));
+    const ubicacionesMap = new Map((ubicacionesData.data || []).map((u: any) => [u.id_ubicacion, u]));
+    const cajasMap = new Map((cajasData.data || []).map((c: any) => [c.id_caja, c]));
+    const proveedoresMap = new Map((proveedoresData.data || []).map((p: any) => [p.id_proveedor, p]));
+    const canalesMap = new Map((canalesData.data || []).map((c: any) => [c.id_canal, c]));
+    const usuariosMap = new Map((usuariosData.data || []).map((u: any) => [u.id, u]));
+
+    const stockPorProducto = new Map<number, number>();
+    (stockData.data || []).forEach((s: any) => {
+      const current = stockPorProducto.get(s.id_producto) || 0;
+      stockPorProducto.set(s.id_producto, current + s.cantidad);
+    });
+
+    // 5. Crear Excel
+    const workbook = new ExcelJS.Workbook();
+    workbook.creator = 'Grupo Basari';
+    workbook.created = new Date();
+
+    // 6. HOJA 1: Movimientos Externos (si incluirExternos)
+    if (incluirExternos) {
+      await createMovimientosExternosSheet(workbook, movimientos, productosMap, marcasMap, ubicacionesMap, cajasMap, proveedoresMap, canalesMap, usuariosMap, stockPorProducto, pais);
+    }
+
+    // 7. HOJA 2: Movimientos Internos (si incluirInternos o incluirAjustes)
+    if (incluirInternos || incluirAjustes) {
+      await createMovimientosInternosSheet(workbook, movimientos, productosMap, marcasMap, ubicacionesMap, cajasMap, usuariosMap, pais, incluirInternos, incluirAjustes);
+    }
+
+    // 8. HOJA 3: Resumen (siempre)
+    await createResumenMovimientosSheet(workbook, movimientos, productosMap, marcasMap, canalesMap, proveedoresMap, usuariosMap, pais);
+
+    // 9. Generar buffer
+    const buffer = await workbook.xlsx.writeBuffer();
+    console.log('✅ [REPORTS] Reporte de movimientos generado exitosamente');
+
+    const paisCapitalizado = pais.charAt(0).toUpperCase() + pais.slice(1);
+    const fechaStr = new Date().toISOString().split('T')[0];
+    const filename = `Reporte_Movimientos_${paisCapitalizado}_${fechaStr}.xlsx`;
+
+    return {
+      success: true,
+      message: 'Reporte generado exitosamente',
+      data: {
+        buffer: buffer as Buffer,
+        filename,
+        paisCapitalizado
+      }
+    };
+
+  } catch (error) {
+    console.error('❌ [REPORTS] Error al generar reporte:', error);
+    return {
+      success: false,
+      message: 'Error al generar reporte de movimientos',
+      error: error instanceof Error ? error.message : 'Error desconocido'
+    };
+  }
+}
+
+// ==========================================
+// HELPER: HOJA 1 - MOVIMIENTOS EXTERNOS
+// ==========================================
+async function createMovimientosExternosSheet(
+  workbook: ExcelJS.Workbook,
+  movimientos: any[],
+  productosMap: Map<number, any>,
+  marcasMap: Map<number, string>,
+  ubicacionesMap: Map<number, any>,
+  cajasMap: Map<number, any>,
+  proveedoresMap: Map<number, any>,
+  canalesMap: Map<number, any>,
+  usuariosMap: Map<string, any>,
+  stockPorProducto: Map<number, number>,
+  pais: string
+) {
+  const sheet = workbook.addWorksheet('Movimientos Externos', {
+    pageSetup: { orientation: 'landscape', fitToPage: true }
+  });
+
+  let currentRow = 1;
+
+  // Logo
+  const logoPath = join(__dirname, '../../assets/grupo_basari_logo.png');
+  if (fs.existsSync(logoPath)) {
+    const imageId = workbook.addImage({
+      filename: logoPath,
+      extension: 'png',
+    });
+    sheet.addImage(imageId, {
+      tl: { col: 0, row: 0 },
+      ext: { width: 150, height: 80 }
+    });
+  }
+
+  currentRow = 6;
+
+  // Título principal
+  sheet.mergeCells(`A${currentRow}:N${currentRow}`);
+  const titleCell = sheet.getCell(`A${currentRow}`);
+  const fechaReporte = new Date().toLocaleDateString('es-MX');
+  const paisNombre = pais === 'mexico' ? 'México' : 'Colombia';
+  titleCell.value = `Reporte de Movimientos Externos - ${fechaReporte} - Grupo Basari ${paisNombre}`;
+  titleCell.fill = {
+    type: 'pattern',
+    pattern: 'solid',
+    fgColor: { argb: 'FFFDE047' }
+  };
+  titleCell.font = { name: 'Arial', size: 14, bold: true, italic: true, color: { argb: 'FF854D0E' } };
+  titleCell.alignment = { horizontal: 'center', vertical: 'middle' };
+  sheet.getRow(currentRow).height = 30;
+  currentRow += 2;
+
+  // Filtrar externos
+  const movimientosExternos = movimientos.filter((mov: any) => 
+    ['ingreso_mercancia', 'ingreso_china', 'ingreso_mexico_col', 'compra_nacional', 
+     'ventas', 'salida_mexico', 'devolucion', 'salida_full', 'retiro_full', 
+     'salida_consigna', 'salida_consigna_bw'].includes(mov.tipo_movimiento)
+  );
+
+  // VENTAS
+  const ventas = movimientosExternos.filter((m: any) => m.tipo_movimiento === 'ventas' || m.tipo_movimiento === 'salida_mexico');
+  if (ventas.length > 0) {
+    currentRow = addMovementTableToSheet(sheet, currentRow, 'VENTAS', ventas, productosMap, marcasMap, ubicacionesMap, cajasMap, proveedoresMap, canalesMap, usuariosMap, stockPorProducto, 'FFEF4444', 'ventas');
+  }
+
+  // INGRESOS
+  const ingresos = movimientosExternos.filter((m: any) => 
+    ['ingreso_mercancia', 'ingreso_china', 'ingreso_mexico_col', 'compra_nacional'].includes(m.tipo_movimiento)
+  );
+  if (ingresos.length > 0) {
+    currentRow = addMovementTableToSheet(sheet, currentRow, 'INGRESOS DE MERCANCÍA', ingresos, productosMap, marcasMap, ubicacionesMap, cajasMap, proveedoresMap, canalesMap, usuariosMap, stockPorProducto, 'FF10B981', 'ingreso');
+  }
+
+  // SALIDAS FULL
+  const salidasFull = movimientosExternos.filter((m: any) => m.tipo_movimiento === 'salida_full');
+  if (salidasFull.length > 0) {
+    currentRow = addMovementTableToSheet(sheet, currentRow, 'SALIDAS PARA FULL', salidasFull, productosMap, marcasMap, ubicacionesMap, cajasMap, proveedoresMap, canalesMap, usuariosMap, stockPorProducto, 'FFF97316', 'salida_full');
+  }
+
+  // RETIROS FULL
+  const retirosFull = movimientosExternos.filter((m: any) => m.tipo_movimiento === 'retiro_full');
+  if (retirosFull.length > 0) {
+    currentRow = addMovementTableToSheet(sheet, currentRow, 'RETIROS DE FULL', retirosFull, productosMap, marcasMap, ubicacionesMap, cajasMap, proveedoresMap, canalesMap, usuariosMap, stockPorProducto, 'FF8B5CF6', 'retiro');
+  }
+
+  // DEVOLUCIONES
+  const devoluciones = movimientosExternos.filter((m: any) => m.tipo_movimiento === 'devolucion');
+  if (devoluciones.length > 0) {
+    currentRow = addMovementTableToSheet(sheet, currentRow, 'DEVOLUCIONES', devoluciones, productosMap, marcasMap, ubicacionesMap, cajasMap, proveedoresMap, canalesMap, usuariosMap, stockPorProducto, 'FF3B82F6', 'devolucion');
+  }
+
+  // CONSIGNAS
+  const consignas = movimientosExternos.filter((m: any) => 
+    m.tipo_movimiento === 'salida_consigna' || m.tipo_movimiento === 'salida_consigna_bw'
+  );
+  if (consignas.length > 0) {
+    currentRow = addMovementTableToSheet(sheet, currentRow, 'SALIDAS EN CONSIGNA', consignas, productosMap, marcasMap, ubicacionesMap, cajasMap, proveedoresMap, canalesMap, usuariosMap, stockPorProducto, 'FFEC4899', 'consigna');
+  }
+
+  // Ajustar columnas
+  sheet.columns = [
+    { width: 18 }, // Canal/Proveedor
+    { width: 15 }, // SKU
+    { width: 15 }, // EAN
+    { width: 35 }, // Descripción
+    { width: 15 }, // Marca
+    { width: 15 }, // Modelo
+    { width: 20 }, // Bodega
+    { width: 12 }, // Piezas
+    { width: 15 }, // Caja
+    { width: 18 }, // Nº Envío
+    { width: 18 }, // Fecha
+    { width: 20 }, // Creado por
+    { width: 20 }, // Aprobado por
+    { width: 12 }  // Stock Actual
+  ];
+}
+
+// ==========================================
+// HELPER: Agregar tabla de movimientos
+// ==========================================
+function addMovementTableToSheet(
+  sheet: ExcelJS.Worksheet,
+  startRow: number,
+  titulo: string,
+  movimientos: any[],
+  productosMap: Map<number, any>,
+  marcasMap: Map<number, string>,
+  ubicacionesMap: Map<number, any>,
+  cajasMap: Map<number, any>,
+  proveedoresMap: Map<number, any>,
+  canalesMap: Map<number, any>,
+  usuariosMap: Map<string, any>,
+  stockPorProducto: Map<number, number>,
+  colorHeader: string,
+  tipo: 'ventas' | 'ingreso' | 'salida_full' | 'retiro' | 'devolucion' | 'consigna'
+): number {
+  let currentRow = startRow;
+
+  // Título de sección
+  sheet.mergeCells(`A${currentRow}:N${currentRow}`);
+  const sectionTitle = sheet.getCell(`A${currentRow}`);
+  sectionTitle.value = titulo;
+  sectionTitle.fill = {
+    type: 'pattern',
+    pattern: 'solid',
+    fgColor: { argb: colorHeader }
+  };
+  sectionTitle.font = { name: 'Arial', size: 12, bold: true, color: { argb: 'FFFFFFFF' } };
+  sectionTitle.alignment = { horizontal: 'center', vertical: 'middle' };
+  sheet.getRow(currentRow).height = 25;
+  currentRow++;
+
+  // Encabezados de columna
+  const headers = tipo === 'ingreso' 
+    ? ['PROVEEDOR', 'SKU', 'EAN', 'DESCRIPCIÓN', 'MARCA', 'MODELO', 'BODEGA DESTINO', 'PIEZAS', 'CAJA', 'FECHA', 'CREADO POR', 'APROBADO POR', 'FECHA APROB.', 'STOCK ACTUAL']
+    : ['CANAL', 'SKU', 'EAN', 'DESCRIPCIÓN', 'MARCA', 'MODELO', 'BODEGA ORIGEN', 'PIEZAS', 'CAJA', 'Nº ENVÍO', 'FECHA', 'CREADO POR', 'APROBADO POR', 'STOCK ACTUAL'];
+  
+  const headerRow = sheet.getRow(currentRow);
+  headers.forEach((header, index) => {
+    const cell = headerRow.getCell(index + 1);
+    cell.value = header;
+    cell.fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: 'FFE2E8F0' }
+    };
+    cell.font = { name: 'Arial', size: 10, bold: true };
+    cell.alignment = { horizontal: 'center', vertical: 'middle' };
+    cell.border = {
+      top: { style: 'thin' },
+      left: { style: 'thin' },
+      bottom: { style: 'thin' },
+      right: { style: 'thin' }
+    };
+  });
+  currentRow++;
+
+  // Datos
+  movimientos.forEach((mov: any) => {
+    const producto = productosMap.get(mov.id_producto);
+    const marca = producto?.id_marca ? marcasMap.get(producto.id_marca) : '-';
+    const ubicacionOrigen = ubicacionesMap.get(mov.id_ubicacion_origen);
+    const ubicacionDestino = ubicacionesMap.get(mov.id_ubicacion_destino);
+    const caja = cajasMap.get(mov.id_caja_origen || mov.id_caja_destino);
+    const proveedor = proveedoresMap.get(mov.id_proveedor);
+    const canal = canalesMap.get(mov.id_canal);
+    const usuarioCreador = usuariosMap.get(mov.creado_por);
+    const usuarioAprobador = usuariosMap.get(mov.aprobado_por);
+    const stockActual = stockPorProducto.get(mov.id_producto) || 0;
+
+    const row = sheet.getRow(currentRow);
+    const values = tipo === 'ingreso'
+      ? [
+          proveedor?.nombre || '-',
+          producto?.sku || '-',
+          producto?.ean || '-',
+          producto?.descripcion || '-',
+          marca || '-',
+          producto?.modelo || '-',
+          ubicacionDestino?.nombre || '-',
+          mov.cantidad,
+          caja?.codigo_caja || 'Suelto',
+          new Date(mov.fecha_creacion).toLocaleDateString('es-MX'),
+          usuarioCreador?.nombre_completo || usuarioCreador?.email || '-',
+          usuarioAprobador?.nombre_completo || usuarioAprobador?.email || '-',
+          mov.fecha_aprobacion ? new Date(mov.fecha_aprobacion).toLocaleDateString('es-MX') : '-',
+          stockActual
+        ]
+      : [
+          canal?.nombre || '-',
+          producto?.sku || '-',
+          producto?.ean || '-',
+          producto?.descripcion || '-',
+          marca || '-',
+          producto?.modelo || '-',
+          ubicacionOrigen?.nombre || '-',
+          mov.cantidad,
+          caja?.codigo_caja || 'Suelto',
+          mov.numero_envio_full || '-',
+          new Date(mov.fecha_creacion).toLocaleDateString('es-MX'),
+          usuarioCreador?.nombre_completo || usuarioCreador?.email || '-',
+          usuarioAprobador?.nombre_completo || usuarioAprobador?.email || '-',
+          stockActual
+        ];
+
+    values.forEach((value, index) => {
+      const cell = row.getCell(index + 1);
+      cell.value = value;
+      cell.alignment = { horizontal: index <= 6 ? 'left' : 'center', vertical: 'middle' };
+      cell.border = {
+        top: { style: 'thin' },
+        left: { style: 'thin' },
+        bottom: { style: 'thin' },
+        right: { style: 'thin' }
+      };
+      if (index === 7) { // Piezas
+        cell.font = { bold: true };
+      }
+      if (index === 13) { // Stock actual
+        const colors = getColorByStock(stockActual);
+        cell.fill = {
+          type: 'pattern',
+          pattern: 'solid',
+          fgColor: { argb: colors.fill }
+        };
+        cell.font = { bold: true, color: { argb: colors.fontColor } };
+      }
+    });
+    
+    currentRow++;
+  });
+
+  currentRow += 2;
+  return currentRow;
+}
+
+// ==========================================
+// HELPER: HOJA 2 - MOVIMIENTOS INTERNOS
+// ==========================================
+async function createMovimientosInternosSheet(
+  workbook: ExcelJS.Workbook,
+  movimientos: any[],
+  productosMap: Map<number, any>,
+  marcasMap: Map<number, string>,
+  ubicacionesMap: Map<number, any>,
+  cajasMap: Map<number, any>,
+  usuariosMap: Map<string, any>,
+  pais: string,
+  incluirInternos: boolean = true,
+  incluirAjustes: boolean = true
+) {
+  const sheet = workbook.addWorksheet('Movimientos Internos', {
+    pageSetup: { orientation: 'landscape', fitToPage: true }
+  });
+
+  let currentRow = 1;
+
+  // Logo
+  const logoPath = join(__dirname, '../../assets/grupo_basari_logo.png');
+  if (fs.existsSync(logoPath)) {
+    const imageId = workbook.addImage({
+      filename: logoPath,
+      extension: 'png',
+    });
+    sheet.addImage(imageId, {
+      tl: { col: 0, row: 0 },
+      ext: { width: 150, height: 80 }
+    });
+  }
+
+  currentRow = 6;
+
+  // Título
+  sheet.mergeCells(`A${currentRow}:L${currentRow}`);
+  const titleCell = sheet.getCell(`A${currentRow}`);
+  const fechaReporte = new Date().toLocaleDateString('es-MX');
+  const paisNombre = pais === 'mexico' ? 'México' : 'Colombia';
+  titleCell.value = `Reporte de Movimientos Internos y Ajustes - ${fechaReporte} - Grupo Basari ${paisNombre}`;
+  titleCell.fill = {
+    type: 'pattern',
+    pattern: 'solid',
+    fgColor: { argb: 'FFE0E7FF' }
+  };
+  titleCell.font = { name: 'Arial', size: 14, bold: true, italic: true, color: { argb: 'FF4F46E5' } };
+  titleCell.alignment = { horizontal: 'center', vertical: 'middle' };
+  sheet.getRow(currentRow).height = 30;
+  currentRow += 2;
+
+  // TRASLADOS (solo si incluirInternos)
+  if (incluirInternos) {
+    const traslados = movimientos.filter((m: any) => m.tipo_movimiento === 'traslado_bodegas');
+    
+    if (traslados.length > 0) {
+      const trasladosSueltos = traslados.filter((m: any) => !m.id_caja_origen);
+      const trasladosCajas = traslados.filter((m: any) => m.id_caja_origen);
+
+      if (trasladosSueltos.length > 0) {
+        currentRow = addTrasladosTableToSheet(sheet, currentRow, 'TRASLADOS (SUELTOS)', trasladosSueltos, productosMap, marcasMap, ubicacionesMap, usuariosMap, 'suelto');
+      }
+
+      if (trasladosCajas.length > 0) {
+        currentRow = addTrasladosTableToSheet(sheet, currentRow, 'TRASLADOS (CAJAS)', trasladosCajas, productosMap, marcasMap, ubicacionesMap, usuariosMap, cajasMap, 'caja');
+      }
+    }
+  }
+
+  // AJUSTES (solo si incluirAjustes)
+  if (incluirAjustes) {
+    const ajustes = movimientos.filter((m: any) => m.tipo_movimiento === 'ajuste');
+    if (ajustes.length > 0) {
+      currentRow = addAjustesTableToSheet(sheet, currentRow, ajustes, productosMap, marcasMap, ubicacionesMap, cajasMap, usuariosMap);
+    }
+  }
+
+  // Ajustar columnas
+  sheet.columns = [
+    { width: 15 }, { width: 15 }, { width: 35 }, { width: 15 }, { width: 15 },
+    { width: 20 }, { width: 12 }, { width: 20 }, { width: 12 }, 
+    { width: 20 }, { width: 20 }, { width: 18 }
+  ];
+}
+
+// ==========================================
+// HELPER: Tabla de traslados
+// ==========================================
+function addTrasladosTableToSheet(
+  sheet: ExcelJS.Worksheet,
+  startRow: number,
+  titulo: string,
+  traslados: any[],
+  productosMap: Map<number, any>,
+  marcasMap: Map<number, string>,
+  ubicacionesMap: Map<number, any>,
+  usuariosMap: Map<string, any>,
+  tipo: 'suelto' | 'caja',
+  cajasMap?: Map<number, any>
+): number {
+  let currentRow = startRow;
+
+  // Título
+  sheet.mergeCells(`A${currentRow}:L${currentRow}`);
+  const sectionTitle = sheet.getCell(`A${currentRow}`);
+  sectionTitle.value = titulo;
+  sectionTitle.fill = {
+    type: 'pattern',
+    pattern: 'solid',
+    fgColor: { argb: 'FF6366F1' }
+  };
+  sectionTitle.font = { name: 'Arial', size: 12, bold: true, color: { argb: 'FFFFFFFF' } };
+  sectionTitle.alignment = { horizontal: 'center', vertical: 'middle' };
+  sheet.getRow(currentRow).height = 25;
+  currentRow++;
+
+  // Headers
+  const headers = tipo === 'caja'
+    ? ['SKU', 'EAN', 'DESCRIPCIÓN', 'MARCA', 'MODELO', 'CAJA', 'PIEZAS CAJA', 'BODEGA ORIGEN', 'BODEGA DESTINO', 'CREADO POR', 'APROBADO POR', 'FECHA']
+    : ['SKU', 'EAN', 'DESCRIPCIÓN', 'MARCA', 'MODELO', 'BODEGA ORIGEN', 'PIEZAS ORIGEN', 'BODEGA DESTINO', 'PIEZAS MOVIDAS', 'CREADO POR', 'APROBADO POR', 'FECHA'];
+  
+  const headerRow = sheet.getRow(currentRow);
+  headers.forEach((header, index) => {
+    const cell = headerRow.getCell(index + 1);
+    cell.value = header;
+    cell.fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: 'FFE2E8F0' }
+    };
+    cell.font = { name: 'Arial', size: 10, bold: true };
+    cell.alignment = { horizontal: 'center', vertical: 'middle' };
+    cell.border = {
+      top: { style: 'thin' },
+      left: { style: 'thin' },
+      bottom: { style: 'thin' },
+      right: { style: 'thin' }
+    };
+  });
+  currentRow++;
+
+  // Datos
+  traslados.forEach((mov: any) => {
+    const producto = productosMap.get(mov.id_producto);
+    const marca = producto?.id_marca ? marcasMap.get(producto.id_marca) : '-';
+    const ubicacionOrigen = ubicacionesMap.get(mov.id_ubicacion_origen);
+    const ubicacionDestino = ubicacionesMap.get(mov.id_ubicacion_destino);
+    const caja = cajasMap?.get(mov.id_caja_origen);
+    const usuarioCreador = usuariosMap.get(mov.creado_por);
+    const usuarioAprobador = usuariosMap.get(mov.aprobado_por);
+
+    const row = sheet.getRow(currentRow);
+    const values = tipo === 'caja'
+      ? [
+          producto?.sku || '-',
+          producto?.ean || '-',
+          producto?.descripcion || '-',
+          marca || '-',
+          producto?.modelo || '-',
+          caja?.codigo_caja || '-',
+          mov.cantidad,
+          ubicacionOrigen?.nombre || '-',
+          ubicacionDestino?.nombre || '-',
+          usuarioCreador?.nombre_completo || usuarioCreador?.email || '-',
+          usuarioAprobador?.nombre_completo || usuarioAprobador?.email || '-',
+          new Date(mov.fecha_creacion).toLocaleDateString('es-MX')
+        ]
+      : [
+          producto?.sku || '-',
+          producto?.ean || '-',
+          producto?.descripcion || '-',
+          marca || '-',
+          producto?.modelo || '-',
+          ubicacionOrigen?.nombre || '-',
+          mov.cantidad,
+          ubicacionDestino?.nombre || '-',
+          mov.cantidad,
+          usuarioCreador?.nombre_completo || usuarioCreador?.email || '-',
+          usuarioAprobador?.nombre_completo || usuarioAprobador?.email || '-',
+          new Date(mov.fecha_creacion).toLocaleDateString('es-MX')
+        ];
+
+    values.forEach((value, index) => {
+      const cell = row.getCell(index + 1);
+      cell.value = value;
+      cell.alignment = { horizontal: 'center', vertical: 'middle' };
+      cell.border = {
+        top: { style: 'thin' },
+        left: { style: 'thin' },
+        bottom: { style: 'thin' },
+        right: { style: 'thin' }
+      };
+    });
+    
+    currentRow++;
+  });
+
+  currentRow += 2;
+  return currentRow;
+}
+
+// ==========================================
+// HELPER: Tabla de ajustes
+// ==========================================
+function addAjustesTableToSheet(
+  sheet: ExcelJS.Worksheet,
+  startRow: number,
+  ajustes: any[],
+  productosMap: Map<number, any>,
+  marcasMap: Map<number, string>,
+  ubicacionesMap: Map<number, any>,
+  cajasMap: Map<number, any>,
+  usuariosMap: Map<string, any>
+): number {
+  let currentRow = startRow;
+
+  // Agrupar por tipo
+  const ajustesPorTipo = {
+    cuadrar_stock: ajustes.filter((a: any) => a.tipo_ajuste === 'cuadrar_stock'),
+    reubicar_caja: ajustes.filter((a: any) => a.tipo_ajuste === 'reubicar_caja'),
+    liberar_productos: ajustes.filter((a: any) => a.tipo_ajuste === 'liberar_productos'),
+    meter_productos: ajustes.filter((a: any) => a.tipo_ajuste === 'meter_productos'),
+    cambiar_tipo: ajustes.filter((a: any) => a.tipo_ajuste === 'cambiar_tipo'),
+    vaciar_caja_abastecimiento: ajustes.filter((a: any) => a.tipo_ajuste === 'vaciar_caja_abastecimiento')
+  };
+
+  const tipoLabels = {
+    cuadrar_stock: 'CUADRAR STOCK',
+    reubicar_caja: 'REUBICAR CAJA',
+    liberar_productos: 'LIBERAR PRODUCTOS DE CAJA',
+    meter_productos: 'METER PRODUCTOS A CAJA',
+    cambiar_tipo: 'CAMBIAR TIPO DE STOCK',
+    vaciar_caja_abastecimiento: 'VACIAR CAJA POR ABASTECIMIENTO'
+  };
+
+  Object.entries(ajustesPorTipo).forEach(([tipo, movs]) => {
+    if (movs.length === 0) return;
+
+    // Título
+    sheet.mergeCells(`A${currentRow}:L${currentRow}`);
+    const ajusteTitle = sheet.getCell(`A${currentRow}`);
+    ajusteTitle.value = tipoLabels[tipo as keyof typeof tipoLabels];
+    ajusteTitle.fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: 'FFF59E0B' }
+    };
+    ajusteTitle.font = { name: 'Arial', size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
+    ajusteTitle.alignment = { horizontal: 'center', vertical: 'middle' };
+    currentRow++;
+
+    // Headers
+    const headers = ['SKU', 'EAN', 'DESCRIPCIÓN', 'MARCA', 'MODELO', 'TIPO AJUSTE', 'UBICACIÓN', 'CAJA', 'PIEZAS', 'MOTIVO', 'CREADO POR', 'FECHA'];
+    const headerRow = sheet.getRow(currentRow);
+    headers.forEach((header, index) => {
+      const cell = headerRow.getCell(index + 1);
+      cell.value = header;
+      cell.fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: 'FFE2E8F0' }
+      };
+      cell.font = { name: 'Arial', size: 10, bold: true };
+      cell.alignment = { horizontal: 'center', vertical: 'middle' };
+      cell.border = {
+        top: { style: 'thin' },
+        left: { style: 'thin' },
+        bottom: { style: 'thin' },
+        right: { style: 'thin' }
+      };
+    });
+    currentRow++;
+
+    // Datos
+    movs.forEach((mov: any) => {
+      const producto = productosMap.get(mov.id_producto);
+      const marca = producto?.id_marca ? marcasMap.get(producto.id_marca) : '-';
+      const ubicacion = ubicacionesMap.get(mov.id_ubicacion_origen || mov.id_ubicacion_destino);
+      const caja = cajasMap.get(mov.id_caja_origen || mov.id_caja_destino);
+      const usuarioCreador = usuariosMap.get(mov.creado_por);
+
+      const row = sheet.getRow(currentRow);
+      const values = [
+        producto?.sku || '-',
+        producto?.ean || '-',
+        producto?.descripcion || '-',
+        marca || '-',
+        producto?.modelo || '-',
+        mov.tipo_ajuste || '-',
+        ubicacion?.nombre || '-',
+        caja?.codigo_caja || 'Suelto',
+        mov.cantidad,
+        mov.motivo || '-',
+        usuarioCreador?.nombre_completo || usuarioCreador?.email || '-',
+        new Date(mov.fecha_creacion).toLocaleDateString('es-MX')
+      ];
+
+      values.forEach((value, index) => {
+        const cell = row.getCell(index + 1);
+        cell.value = value;
+        cell.alignment = { horizontal: 'center', vertical: 'middle' };
+        cell.border = {
+          top: { style: 'thin' },
+          left: { style: 'thin' },
+          bottom: { style: 'thin' },
+          right: { style: 'thin' }
+        };
+      });
+      
+      currentRow++;
+    });
+
+    currentRow += 1;
+  });
+
+  currentRow += 1;
+  return currentRow;
+}
+
+// ==========================================
+// HELPER: HOJA 3 - RESUMEN
+// ==========================================
+async function createResumenMovimientosSheet(
+  workbook: ExcelJS.Workbook,
+  movimientos: any[],
+  productosMap: Map<number, any>,
+  marcasMap: Map<number, string>,
+  canalesMap: Map<number, any>,
+  proveedoresMap: Map<number, any>,
+  usuariosMap: Map<string, any>,
+  pais: string
+) {
+  const sheet = workbook.addWorksheet('Resumen', {
+    pageSetup: { orientation: 'portrait', fitToPage: true }
+  });
+
+  let currentRow = 1;
+
+  // Logo
+  const logoPath = join(__dirname, '../../assets/grupo_basari_logo.png');
+  if (fs.existsSync(logoPath)) {
+    const imageId = workbook.addImage({
+      filename: logoPath,
+      extension: 'png',
+    });
+    sheet.addImage(imageId, {
+      tl: { col: 0, row: 0 },
+      ext: { width: 150, height: 80 }
+    });
+  }
+
+  currentRow = 6;
+
+  // Título
+  sheet.mergeCells(`A${currentRow}:B${currentRow}`);
+  const titleCell = sheet.getCell(`A${currentRow}`);
+  const fechaReporte = new Date().toLocaleDateString('es-MX');
+  const paisNombre = pais === 'mexico' ? 'México' : 'Colombia';
+  titleCell.value = `Resumen de Movimientos - ${fechaReporte} - Grupo Basari ${paisNombre}`;
+  titleCell.fill = {
+    type: 'pattern',
+    pattern: 'solid',
+    fgColor: { argb: 'FF3B82F6' }
+  };
+  titleCell.font = { name: 'Arial', size: 14, bold: true, italic: true, color: { argb: 'FFFFFFFF' } };
+  titleCell.alignment = { horizontal: 'center', vertical: 'middle' };
+  sheet.getRow(currentRow).height = 30;
+  currentRow += 2;
+
+  // Calcular estadísticas
+  const stats = calculateMovementStatsData(movimientos, productosMap, canalesMap, usuariosMap);
+
+  // Mostrar estadísticas
+  currentRow = addStatsToSheet(sheet, currentRow, stats);
+
+  sheet.columns = [
+    { width: 45 },
+    { width: 20 }
+  ];
+}
+
+// ==========================================
+// HELPER: Calcular estadísticas
+// ==========================================
+function calculateMovementStatsData(
+  movimientos: any[],
+  productosMap: Map<number, any>,
+  canalesMap: Map<number, any>,
+  usuariosMap: Map<string, any>
+) {
+  return {
+    totales: {
+      ventas: movimientos.filter(m => m.tipo_movimiento === 'ventas' || m.tipo_movimiento === 'salida_mexico').length,
+      salidas_full: movimientos.filter(m => m.tipo_movimiento === 'salida_full').length,
+      ingresos: movimientos.filter(m => ['ingreso_mercancia', 'ingreso_china', 'ingreso_mexico_col', 'compra_nacional'].includes(m.tipo_movimiento)).length,
+      devoluciones: movimientos.filter(m => m.tipo_movimiento === 'devolucion').length,
+      retiros_full: movimientos.filter(m => m.tipo_movimiento === 'retiro_full').length,
+      consignas: movimientos.filter(m => m.tipo_movimiento === 'salida_consigna' || m.tipo_movimiento === 'salida_consigna_bw').length,
+      traslados: movimientos.filter(m => m.tipo_movimiento === 'traslado_bodegas').length,
+      ajustes: movimientos.filter(m => m.tipo_movimiento === 'ajuste').length
+    },
+    usuarios: {
+      masCreador: getMostFrequentUserCreator(movimientos, usuariosMap),
+      masAprobador: getMostFrequentUserApprover(movimientos, usuariosMap)
+    },
+    productos: {
+      masVentas: getMostProductSold(movimientos, productosMap),
+      masSalidasFull: getMostProductFullShipped(movimientos, productosMap),
+      masIngresos: getMostProductReceived(movimientos, productosMap),
+      masDevoluciones: getMostProductReturned(movimientos, productosMap),
+      masTraslados: getMostProductTransferred(movimientos, productosMap)
+    },
+    envioFull: getLargestFullShipment(movimientos)
+  };
+}
+
+// ==========================================
+// HELPER: Agregar estadísticas a hoja
+// ==========================================
+function addStatsToSheet(
+  sheet: ExcelJS.Worksheet,
+  startRow: number,
+  stats: any
+): number {
+  let currentRow = startRow;
+
+  // TOTALES
+  addStatHeaderToSheet(sheet, currentRow, 'TOTALES POR TIPO DE MOVIMIENTO');
+  currentRow++;
+  
+  [
+    ['Total de Ventas', stats.totales.ventas],
+    ['Total de Salidas Full', stats.totales.salidas_full],
+    ['Total de Ingresos', stats.totales.ingresos],
+    ['Total de Devoluciones', stats.totales.devoluciones],
+    ['Total de Retiros Full', stats.totales.retiros_full],
+    ['Total de Consignas', stats.totales.consignas],
+    ['Total de Traslados', stats.totales.traslados],
+    ['Total de Ajustes', stats.totales.ajustes]
+  ].forEach(([label, value]) => {
+    const row = sheet.getRow(currentRow);
+    row.getCell(1).value = label;
+    row.getCell(2).value = value;
+    row.getCell(1).font = { bold: true };
+    row.getCell(2).alignment = { horizontal: 'center' };
+    row.getCell(2).font = { bold: true, size: 12, color: { argb: 'FF3B82F6' } };
+    currentRow++;
+  });
+
+  currentRow += 2;
+
+  // USUARIOS
+  addStatHeaderToSheet(sheet, currentRow, 'USUARIOS MÁS FRECUENTES');
+  currentRow++;
+  
+  [
+    ['Usuario que más crea movimientos', stats.usuarios.masCreador?.nombre || '-', stats.usuarios.masCreador?.total || 0],
+    ['Usuario que más aprueba movimientos', stats.usuarios.masAprobador?.nombre || '-', stats.usuarios.masAprobador?.total || 0]
+  ].forEach(([label, nombre, total]) => {
+    const row = sheet.getRow(currentRow);
+    row.getCell(1).value = label;
+    row.getCell(2).value = `${nombre} (${total})`;
+    row.getCell(1).font = { bold: true };
+    currentRow++;
+  });
+
+  currentRow += 2;
+
+  // PRODUCTOS
+  addStatHeaderToSheet(sheet, currentRow, 'PRODUCTOS MÁS MOVIDOS');
+  currentRow++;
+  
+  [
+    ['Producto con más Ventas', stats.productos.masVentas],
+    ['Producto con más Salidas Full', stats.productos.masSalidasFull],
+    ['Producto con más Ingresos', stats.productos.masIngresos],
+    ['Producto con más Devoluciones', stats.productos.masDevoluciones],
+    ['Producto con más Traslados', stats.productos.masTraslados]
+  ].forEach(([label, producto]) => {
+    const row = sheet.getRow(currentRow);
+    row.getCell(1).value = label;
+    row.getCell(2).value = producto ? `${producto.sku} (${producto.total} pzs)` : '-';
+    row.getCell(1).font = { bold: true };
+    currentRow++;
+  });
+
+  currentRow += 2;
+
+  // ENVÍO FULL
+  if (stats.envioFull) {
+    addStatHeaderToSheet(sheet, currentRow, 'ENVÍO FULL MÁS GRANDE');
+    currentRow++;
+    const row = sheet.getRow(currentRow);
+    row.getCell(1).value = 'Nº Envío con más piezas';
+    row.getCell(2).value = `${stats.envioFull.numero} (${stats.envioFull.total} pzs)`;
+    row.getCell(1).font = { bold: true };
+    row.getCell(2).font = { bold: true, size: 12, color: { argb: 'FFF97316' } };
+    currentRow++;
+  }
+
+  return currentRow;
+}
+
+// Headers de estadísticas
+function addStatHeaderToSheet(sheet: ExcelJS.Worksheet, row: number, title: string) {
+  sheet.mergeCells(`A${row}:B${row}`);
+  const cell = sheet.getCell(`A${row}`);
+  cell.value = title;
+  cell.fill = {
+    type: 'pattern',
+    pattern: 'solid',
+    fgColor: { argb: 'FF60A5FA' }
+  };
+  cell.font = { name: 'Arial', size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
+  cell.alignment = { horizontal: 'center', vertical: 'middle' };
+  sheet.getRow(row).height = 20;
+}
+
+// Funciones auxiliares de estadísticas
+function getMostFrequentUserCreator(movimientos: any[], usuariosMap: Map<string, any>) {
+  const counts = new Map<string, number>();
+  movimientos.forEach((m: any) => {
+    if (m.creado_por) {
+      counts.set(m.creado_por, (counts.get(m.creado_por) || 0) + 1);
+    }
+  });
+  const sorted = Array.from(counts.entries()).sort((a, b) => b[1] - a[1]);
+  if (sorted.length === 0) return null;
+  const usuario = usuariosMap.get(sorted[0][0]);
+  return {
+    nombre: usuario?.nombre_completo || usuario?.email || sorted[0][0],
+    total: sorted[0][1]
+  };
+}
+
+function getMostFrequentUserApprover(movimientos: any[], usuariosMap: Map<string, any>) {
+  const counts = new Map<string, number>();
+  movimientos.forEach((m: any) => {
+    if (m.aprobado_por) {
+      counts.set(m.aprobado_por, (counts.get(m.aprobado_por) || 0) + 1);
+    }
+  });
+  const sorted = Array.from(counts.entries()).sort((a, b) => b[1] - a[1]);
+  if (sorted.length === 0) return null;
+  const usuario = usuariosMap.get(sorted[0][0]);
+  return {
+    nombre: usuario?.nombre_completo || usuario?.email || sorted[0][0],
+    total: sorted[0][1]
+  };
+}
+
+function getMostProductSold(movimientos: any[], productosMap: Map<number, any>) {
+  const ventas = movimientos.filter(m => m.tipo_movimiento === 'ventas' || m.tipo_movimiento === 'salida_mexico');
+  return getMostFrequentProductInMovements(ventas, productosMap);
+}
+
+function getMostProductFullShipped(movimientos: any[], productosMap: Map<number, any>) {
+  const salidas = movimientos.filter(m => m.tipo_movimiento === 'salida_full');
+  return getMostFrequentProductInMovements(salidas, productosMap);
+}
+
+function getMostProductReceived(movimientos: any[], productosMap: Map<number, any>) {
+  const ingresos = movimientos.filter(m => 
+    ['ingreso_mercancia', 'ingreso_china', 'ingreso_mexico_col', 'compra_nacional'].includes(m.tipo_movimiento)
+  );
+  return getMostFrequentProductInMovements(ingresos, productosMap);
+}
+
+function getMostProductReturned(movimientos: any[], productosMap: Map<number, any>) {
+  const devoluciones = movimientos.filter(m => m.tipo_movimiento === 'devolucion');
+  return getMostFrequentProductInMovements(devoluciones, productosMap);
+}
+
+function getMostProductTransferred(movimientos: any[], productosMap: Map<number, any>) {
+  const traslados = movimientos.filter(m => m.tipo_movimiento === 'traslado_bodegas');
+  return getMostFrequentProductInMovements(traslados, productosMap);
+}
+
+function getMostFrequentProductInMovements(movimientos: any[], productosMap: Map<number, any>) {
+  const counts = new Map<number, number>();
+  movimientos.forEach((m: any) => {
+    if (m.id_producto) {
+      counts.set(m.id_producto, (counts.get(m.id_producto) || 0) + m.cantidad);
+    }
+  });
+  const sorted = Array.from(counts.entries()).sort((a, b) => b[1] - a[1]);
+  if (sorted.length === 0) return null;
+  const producto = productosMap.get(sorted[0][0]);
+  return {
+    descripcion: producto?.descripcion || '-',
+    sku: producto?.sku || '-',
+    total: sorted[0][1]
+  };
+}
+
+function getLargestFullShipment(movimientos: any[]) {
+  const salidas = movimientos.filter(m => m.tipo_movimiento === 'salida_full' && m.numero_envio_full);
+  const porEnvio = new Map<string, number>();
+  salidas.forEach((m: any) => {
+    const actual = porEnvio.get(m.numero_envio_full) || 0;
+    porEnvio.set(m.numero_envio_full, actual + m.cantidad);
+  });
+  const sorted = Array.from(porEnvio.entries()).sort((a, b) => b[1] - a[1]);
+  if (sorted.length === 0) return null;
+  return {
+    numero: sorted[0][0],
+    total: sorted[0][1]
+  };
+}
+

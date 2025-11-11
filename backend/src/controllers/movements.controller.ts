@@ -9,7 +9,14 @@ import {
   createMovimientosLote,
   updateMovimiento,
   deleteMovimiento,
-  getEstadisticasMovimientos
+  getEstadisticasMovimientos,
+  getResumenPendientes,
+  aprobarTodosPendientes,
+  rechazarTodosPendientes,
+  aprobarPendientesPorTipo,
+  rechazarPendientesPorTipo,
+  aprobarPendientesPorNumeroEnvioFull,
+  rechazarPendientesPorNumeroEnvioFull
 } from '../services/movements.service.js';
 import type {
   CreateMovimientoData,
@@ -304,6 +311,283 @@ export async function getEstadisticasMovimientosController(req: Request, res: Re
     res.status(500).json({
       success: false,
       message: 'Error al obtener estadísticas',
+      error: error instanceof Error ? error.message : 'Error desconocido'
+    });
+  }
+}
+
+// ==========================================
+// GET /api/movements/pending-summary - Obtener resumen de pendientes
+// ==========================================
+export async function getResumenPendientesController(req: Request, res: Response): Promise<void> {
+  try {
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
+    const resumen = await getResumenPendientes(userPais);
+
+    res.status(200).json({
+      success: true,
+      message: 'Resumen de pendientes obtenido exitosamente',
+      data: resumen
+    });
+  } catch (error) {
+    console.error('Error en getResumenPendientesController:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Error al obtener resumen de pendientes',
+      error: error instanceof Error ? error.message : 'Error desconocido'
+    });
+  }
+}
+
+// ==========================================
+// POST /api/movements/approve-all - Aprobar todos los pendientes
+// ==========================================
+export async function aprobarTodosPendientesController(req: Request, res: Response): Promise<void> {
+  try {
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
+    const { aprobado_por } = req.body;
+
+    if (!aprobado_por) {
+      res.status(400).json({
+        success: false,
+        message: 'Debe especificar quién aprueba los movimientos (aprobado_por)'
+      });
+      return;
+    }
+
+    const resultado = await aprobarTodosPendientes(userPais, aprobado_por);
+
+    res.status(200).json({
+      success: true,
+      message: resultado.message,
+      data: resultado
+    });
+  } catch (error) {
+    console.error('Error en aprobarTodosPendientesController:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Error al aprobar todos los movimientos pendientes',
+      error: error instanceof Error ? error.message : 'Error desconocido'
+    });
+  }
+}
+
+// ==========================================
+// POST /api/movements/reject-all - Rechazar todos los pendientes
+// ==========================================
+export async function rechazarTodosPendientesController(req: Request, res: Response): Promise<void> {
+  try {
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
+    const { aprobado_por, motivo } = req.body;
+
+    if (!aprobado_por) {
+      res.status(400).json({
+        success: false,
+        message: 'Debe especificar quién rechaza los movimientos (aprobado_por)'
+      });
+      return;
+    }
+
+    if (!motivo) {
+      res.status(400).json({
+        success: false,
+        message: 'Debe especificar el motivo del rechazo masivo'
+      });
+      return;
+    }
+
+    const resultado = await rechazarTodosPendientes(userPais, aprobado_por, motivo);
+
+    res.status(200).json({
+      success: true,
+      message: resultado.message,
+      data: resultado
+    });
+  } catch (error) {
+    console.error('Error en rechazarTodosPendientesController:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Error al rechazar todos los movimientos pendientes',
+      error: error instanceof Error ? error.message : 'Error desconocido'
+    });
+  }
+}
+
+// ==========================================
+// POST /api/movements/approve-by-type - Aprobar pendientes por tipo
+// ==========================================
+export async function aprobarPendientesPorTipoController(req: Request, res: Response): Promise<void> {
+  try {
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
+    const { tipo_movimiento, aprobado_por } = req.body;
+
+    if (!tipo_movimiento) {
+      res.status(400).json({
+        success: false,
+        message: 'Debe especificar el tipo de movimiento'
+      });
+      return;
+    }
+
+    if (!aprobado_por) {
+      res.status(400).json({
+        success: false,
+        message: 'Debe especificar quién aprueba los movimientos (aprobado_por)'
+      });
+      return;
+    }
+
+    const resultado = await aprobarPendientesPorTipo(userPais, tipo_movimiento, aprobado_por);
+
+    res.status(200).json({
+      success: true,
+      message: resultado.message,
+      data: resultado
+    });
+  } catch (error) {
+    console.error('Error en aprobarPendientesPorTipoController:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Error al aprobar movimientos pendientes por tipo',
+      error: error instanceof Error ? error.message : 'Error desconocido'
+    });
+  }
+}
+
+// ==========================================
+// POST /api/movements/reject-by-type - Rechazar pendientes por tipo
+// ==========================================
+export async function rechazarPendientesPorTipoController(req: Request, res: Response): Promise<void> {
+  try {
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
+    const { tipo_movimiento, aprobado_por, motivo } = req.body;
+
+    if (!tipo_movimiento) {
+      res.status(400).json({
+        success: false,
+        message: 'Debe especificar el tipo de movimiento'
+      });
+      return;
+    }
+
+    if (!aprobado_por) {
+      res.status(400).json({
+        success: false,
+        message: 'Debe especificar quién rechaza los movimientos (aprobado_por)'
+      });
+      return;
+    }
+
+    if (!motivo) {
+      res.status(400).json({
+        success: false,
+        message: 'Debe especificar el motivo del rechazo'
+      });
+      return;
+    }
+
+    const resultado = await rechazarPendientesPorTipo(userPais, tipo_movimiento, aprobado_por, motivo);
+
+    res.status(200).json({
+      success: true,
+      message: resultado.message,
+      data: resultado
+    });
+  } catch (error) {
+    console.error('Error en rechazarPendientesPorTipoController:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Error al rechazar movimientos pendientes por tipo',
+      error: error instanceof Error ? error.message : 'Error desconocido'
+    });
+  }
+}
+
+// ==========================================
+// POST /api/movements/approve-by-envio - Aprobar pendientes por número de envío full
+// ==========================================
+export async function aprobarPendientesPorEnvioController(req: Request, res: Response): Promise<void> {
+  try {
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
+    const { numero_envio_full, aprobado_por } = req.body;
+
+    if (!numero_envio_full) {
+      res.status(400).json({
+        success: false,
+        message: 'Debe especificar el número de envío full'
+      });
+      return;
+    }
+
+    if (!aprobado_por) {
+      res.status(400).json({
+        success: false,
+        message: 'Debe especificar quién aprueba los movimientos (aprobado_por)'
+      });
+      return;
+    }
+
+    const resultado = await aprobarPendientesPorNumeroEnvioFull(userPais, numero_envio_full, aprobado_por);
+
+    res.status(200).json({
+      success: true,
+      message: resultado.message,
+      data: resultado
+    });
+  } catch (error) {
+    console.error('Error en aprobarPendientesPorEnvioController:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Error al aprobar movimientos pendientes por número de envío',
+      error: error instanceof Error ? error.message : 'Error desconocido'
+    });
+  }
+}
+
+// ==========================================
+// POST /api/movements/reject-by-envio - Rechazar pendientes por número de envío full
+// ==========================================
+export async function rechazarPendientesPorEnvioController(req: Request, res: Response): Promise<void> {
+  try {
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
+    const { numero_envio_full, aprobado_por, motivo } = req.body;
+
+    if (!numero_envio_full) {
+      res.status(400).json({
+        success: false,
+        message: 'Debe especificar el número de envío full'
+      });
+      return;
+    }
+
+    if (!aprobado_por) {
+      res.status(400).json({
+        success: false,
+        message: 'Debe especificar quién rechaza los movimientos (aprobado_por)'
+      });
+      return;
+    }
+
+    if (!motivo) {
+      res.status(400).json({
+        success: false,
+        message: 'Debe especificar el motivo del rechazo'
+      });
+      return;
+    }
+
+    const resultado = await rechazarPendientesPorNumeroEnvioFull(userPais, numero_envio_full, aprobado_por, motivo);
+
+    res.status(200).json({
+      success: true,
+      message: resultado.message,
+      data: resultado
+    });
+  } catch (error) {
+    console.error('Error en rechazarPendientesPorEnvioController:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Error al rechazar movimientos pendientes por número de envío',
       error: error instanceof Error ? error.message : 'Error desconocido'
     });
   }

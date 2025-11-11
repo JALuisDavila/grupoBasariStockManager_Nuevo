@@ -265,3 +265,9 @@ export async function getAllCajas(): Promise<CajasResponse> {
   }
 }
 
+// ==========================================
+// TOP PRODUCTOS POR STOCK
+// ==========================================
+export async function getTopProductosPorStock(): Promise<any> {
+  return apiClient.get('/inventory/top-stock');
+}

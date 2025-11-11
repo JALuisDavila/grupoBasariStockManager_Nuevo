@@ -849,3 +849,8 @@ export interface HistorialPreciosFiltros {
   accion?: 'registro' | 'actualizacion' | 'eliminacion';
   id_usuario?: string;
 }
+
+// ==========================================
+// EXPORTAR TIPOS DE CONFIGURACIÓN
+// ==========================================
+export * from './config.js';

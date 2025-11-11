@@ -15,7 +15,7 @@ import { DashboardLayout } from './layouts/DashboardLayout';
 import { DashboardHome } from './pages/DashboardHome';
 import { Finanzas } from './pages/Finanzas';
 import { Reports } from './pages/Reports';
-import { Configurations } from './pages/Configurations';
+import { Configuration } from './pages/Configuration';
 
 export const router = createBrowserRouter([
   {
@@ -97,7 +97,7 @@ export const router = createBrowserRouter([
       ,
       {
         path: 'configurations',
-        element: <Configurations />
+        element: <Configuration />
       }
     ]
   }

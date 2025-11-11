@@ -1,0 +1,379 @@
+/* ==========================================
+   MODAL DE APROBACIÓN MASIVA
+   ========================================== */
+
+.bulk-approval-modal-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: rgba(0, 0, 0, 0.7);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  z-index: 10000;
+  animation: fadeIn 0.2s ease-out;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.bulk-approval-modal {
+  background: var(--card-bg);
+  border-radius: 12px;
+  padding: 2rem;
+  width: 90%;
+  max-width: 800px;
+  max-height: 90vh;
+  overflow-y: auto;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+  animation: slideUp 0.3s ease-out;
+  position: relative;
+}
+
+@keyframes slideUp {
+  from {
+    transform: translateY(30px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+/* Modo oscuro */
+[data-theme="dark"] .bulk-approval-modal {
+  background: var(--dark-card-bg);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+}
+
+/* Header del Modal */
+.bulk-approval-modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 1.5rem;
+  padding-bottom: 1rem;
+  border-bottom: 2px solid var(--border-color);
+}
+
+.bulk-approval-modal-title {
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin: 0;
+}
+
+.bulk-approval-close-btn {
+  background: none;
+  border: none;
+  font-size: 1.5rem;
+  cursor: pointer;
+  color: var(--text-secondary);
+  padding: 0.25rem 0.5rem;
+  transition: all 0.2s;
+  border-radius: 6px;
+}
+
+.bulk-approval-close-btn:hover {
+  background: var(--hover-bg);
+  color: var(--text-primary);
+}
+
+/* Sección de resumen */
+.bulk-approval-summary {
+  background: var(--info-bg);
+  border: 1px solid var(--info-border);
+  border-radius: 8px;
+  padding: 1.25rem;
+  margin-bottom: 1.5rem;
+}
+
+[data-theme="dark"] .bulk-approval-summary {
+  background: rgba(59, 130, 246, 0.1);
+  border-color: rgba(59, 130, 246, 0.3);
+}
+
+.bulk-approval-summary h3 {
+  margin: 0 0 0.75rem 0;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--info-text);
+}
+
+.bulk-approval-summary p {
+  margin: 0;
+  font-size: 1.75rem;
+  font-weight: 700;
+  color: var(--info-text);
+}
+
+/* Botones de acción global */
+.bulk-approval-global-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+  margin-bottom: 2rem;
+}
+
+.bulk-approval-global-btn {
+  padding: 1rem;
+  font-size: 1rem;
+  font-weight: 600;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.3s;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+.bulk-approval-global-btn.approve {
+  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  color: white;
+}
+
+.bulk-approval-global-btn.approve:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 20px rgba(16, 185, 129, 0.4);
+}
+
+.bulk-approval-global-btn.reject {
+  background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
+  color: white;
+}
+
+.bulk-approval-global-btn.reject:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 20px rgba(239, 68, 68, 0.4);
+}
+
+.bulk-approval-global-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none;
+}
+
+/* Secciones del modal */
+.bulk-approval-section {
+  margin-bottom: 2rem;
+}
+
+.bulk-approval-section-title {
+  font-size: 1.125rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 1rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--border-color);
+}
+
+/* Lista de tipos */
+.bulk-approval-type-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.bulk-approval-type-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--hover-bg);
+  padding: 1rem;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+}
+
+[data-theme="dark"] .bulk-approval-type-item {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+.bulk-approval-type-info {
+  flex: 1;
+}
+
+.bulk-approval-type-name {
+  font-weight: 600;
+  color: var(--text-primary);
+  font-size: 0.95rem;
+  margin-bottom: 0.25rem;
+}
+
+.bulk-approval-type-count {
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.bulk-approval-type-count .count {
+  font-weight: 700;
+  color: var(--primary-color);
+}
+
+.bulk-approval-type-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.bulk-approval-type-btn {
+  padding: 0.5rem 1rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.2s;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.bulk-approval-type-btn.approve {
+  background: #10b981;
+  color: white;
+}
+
+.bulk-approval-type-btn.approve:hover {
+  background: #059669;
+  transform: scale(1.05);
+}
+
+.bulk-approval-type-btn.reject {
+  background: #ef4444;
+  color: white;
+}
+
+.bulk-approval-type-btn.reject:hover {
+  background: #dc2626;
+  transform: scale(1.05);
+}
+
+/* Lista de envíos full */
+.bulk-approval-envio-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.bulk-approval-envio-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--hover-bg);
+  padding: 1rem;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+}
+
+[data-theme="dark"] .bulk-approval-envio-item {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+.bulk-approval-envio-info {
+  flex: 1;
+}
+
+.bulk-approval-envio-number {
+  font-weight: 700;
+  color: var(--primary-color);
+  font-size: 1rem;
+  margin-bottom: 0.25rem;
+}
+
+.bulk-approval-envio-count {
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.bulk-approval-envio-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+/* Estado de carga */
+.bulk-approval-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 3rem;
+  gap: 1rem;
+}
+
+.bulk-approval-spinner {
+  width: 48px;
+  height: 48px;
+  border: 4px solid var(--border-color);
+  border-top-color: var(--primary-color);
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.bulk-approval-loading-text {
+  color: var(--text-secondary);
+  font-size: 1rem;
+}
+
+/* Mensaje de sin pendientes */
+.bulk-approval-empty {
+  text-align: center;
+  padding: 3rem;
+  color: var(--text-secondary);
+}
+
+.bulk-approval-empty-icon {
+  font-size: 3rem;
+  margin-bottom: 1rem;
+}
+
+.bulk-approval-empty-text {
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+/* Responsive */
+@media (max-width: 768px) {
+  .bulk-approval-modal {
+    width: 95%;
+    padding: 1.5rem;
+    max-height: 95vh;
+  }
+
+  .bulk-approval-modal-title {
+    font-size: 1.25rem;
+  }
+
+  .bulk-approval-global-actions {
+    grid-template-columns: 1fr;
+  }
+
+  .bulk-approval-type-item,
+  .bulk-approval-envio-item {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1rem;
+  }
+
+  .bulk-approval-type-actions,
+  .bulk-approval-envio-actions {
+    width: 100%;
+    justify-content: stretch;
+  }
+
+  .bulk-approval-type-btn {
+    flex: 1;
+  }
+}
+

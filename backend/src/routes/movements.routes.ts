@@ -9,7 +9,14 @@ import {
   createMovimientosLoteController,
   updateMovimientoController,
   deleteMovimientoController,
-  getEstadisticasMovimientosController
+  getEstadisticasMovimientosController,
+  getResumenPendientesController,
+  aprobarTodosPendientesController,
+  rechazarTodosPendientesController,
+  aprobarPendientesPorTipoController,
+  rechazarPendientesPorTipoController,
+  aprobarPendientesPorEnvioController,
+  rechazarPendientesPorEnvioController
 } from '../controllers/movements.controller.js';
 import { validateWritePermission } from '../middlewares/permissions.middleware.js';
 import { verifyAuth } from '../middlewares/auth.middleware.js';
@@ -26,6 +33,9 @@ router.get('/', getAllMovimientosController);
 // GET /api/movements/stats - Obtener estadísticas
 router.get('/stats', getEstadisticasMovimientosController);
 
+// GET /api/movements/pending-summary - Obtener resumen de pendientes
+router.get('/pending-summary', getResumenPendientesController);
+
 // GET /api/movements/:id - Obtener movimiento por ID
 router.get('/:id', getMovimientoByIdController);
 
@@ -34,6 +44,32 @@ router.post('/', verifyAuth, validateWritePermission, createMovimientoController
 
 // POST /api/movements/batch - Crear múltiples movimientos (lote)
 router.post('/batch', verifyAuth, validateWritePermission, createMovimientosLoteController);
+
+// ==========================================
+// RUTAS DE APROBACIÓN MASIVA
+// ==========================================
+
+// POST /api/movements/approve-all - Aprobar todos los pendientes
+router.post('/approve-all', verifyAuth, validateWritePermission, aprobarTodosPendientesController);
+
+// POST /api/movements/reject-all - Rechazar todos los pendientes
+router.post('/reject-all', verifyAuth, validateWritePermission, rechazarTodosPendientesController);
+
+// POST /api/movements/approve-by-type - Aprobar pendientes por tipo
+router.post('/approve-by-type', verifyAuth, validateWritePermission, aprobarPendientesPorTipoController);
+
+// POST /api/movements/reject-by-type - Rechazar pendientes por tipo
+router.post('/reject-by-type', verifyAuth, validateWritePermission, rechazarPendientesPorTipoController);
+
+// POST /api/movements/approve-by-envio - Aprobar pendientes por número de envío full
+router.post('/approve-by-envio', verifyAuth, validateWritePermission, aprobarPendientesPorEnvioController);
+
+// POST /api/movements/reject-by-envio - Rechazar pendientes por número de envío full
+router.post('/reject-by-envio', verifyAuth, validateWritePermission, rechazarPendientesPorEnvioController);
+
+// ==========================================
+// RUTAS DE ACTUALIZACIÓN Y ELIMINACIÓN
+// ==========================================
 
 // PATCH /api/movements/:id - Actualizar movimiento (Aprobar/Rechazar)
 router.patch('/:id', verifyAuth, validateWritePermission, updateMovimientoController);

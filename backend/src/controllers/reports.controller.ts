@@ -1,5 +1,5 @@
 import { Request, Response } from 'express';
-import { generateStockReport, generateIndividualReport } from '../services/reports.service.js';
+import { generateStockReport, generateIndividualReport, generateMovementsReport } from '../services/reports.service.js';
 
 // ==========================================
 // CONTROLADOR DE REPORTES
@@ -110,6 +110,69 @@ export async function downloadIndividualReportController(req: Request, res: Resp
     res.status(500).json({
       success: false,
       message: 'Error al generar reporte de inventario individual',
+      error: error instanceof Error ? error.message : 'Error desconocido'
+    });
+  }
+}
+
+/**
+ * GET /api/reports/movements
+ * Generar y descargar reporte completo de movimientos en Excel
+ */
+export async function downloadMovementsReportController(req: Request, res: Response): Promise<void> {
+  try {
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
+    const fechaInicio = req.query.fechaInicio as string | undefined;
+    const fechaFin = req.query.fechaFin as string | undefined;
+    const numeroEnvioFull = req.query.numeroEnvioFull as string | undefined;
+    const excluirExternos = req.query.excluirExternos === 'true';
+    const excluirInternos = req.query.excluirInternos === 'true';
+    const excluirAjustes = req.query.excluirAjustes === 'true';
+
+    console.log('📊 [CONTROLLER] Petición de reporte de movimientos recibida');
+    console.log(`  - País: ${userPais}`);
+    console.log(`  - Rango: ${fechaInicio || 'Sin inicio'} a ${fechaFin || 'Sin fin'}`);
+    console.log(`  - Envío Full: ${numeroEnvioFull || 'Todos'}`);
+    console.log(`  - Excluir externos: ${excluirExternos}`);
+    console.log(`  - Excluir internos: ${excluirInternos}`);
+    console.log(`  - Excluir ajustes: ${excluirAjustes}`);
+
+    const result = await generateMovementsReport(
+      userPais, 
+      fechaInicio, 
+      fechaFin,
+      numeroEnvioFull,
+      !excluirExternos, // incluirExternos
+      !excluirInternos, // incluirInternos
+      !excluirAjustes    // incluirAjustes
+    );
+
+    if (!result.success || !result.data) {
+      res.status(400).json({
+        success: false,
+        message: result.message,
+        error: result.error
+      });
+      return;
+    }
+
+    // Configurar headers para descarga de Excel
+    const { buffer, filename } = result.data;
+    
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Content-Length', buffer.length);
+
+    // Enviar el archivo
+    res.send(Buffer.from(buffer));
+
+    console.log('✅ [CONTROLLER] Reporte de movimientos enviado exitosamente');
+
+  } catch (error) {
+    console.error('❌ [CONTROLLER] Error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Error al generar reporte de movimientos',
       error: error instanceof Error ? error.message : 'Error desconocido'
     });
   }

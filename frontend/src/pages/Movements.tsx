@@ -1,6 +1,8 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Button } from '../components/Button';
 import { Input } from '../components/Input';
+import { BulkApprovalModal } from '../components/BulkApprovalModal';
+import { BulkImportModal } from '../components/BulkImportModal';
 import '../styles/Movements.css';
 import '../styles/DashboardHome.css';
 import { getAllMovimientos } from '../api/movements.api';
@@ -197,6 +199,16 @@ export function Movements() {
   const [ubicacionRecomendada, setUbicacionRecomendada] = useState<StockDisponible | null>(null);
   const [stockGeneral, setStockGeneral] = useState<number>(0); // Stock general total del producto
   
+  // Estados para reporte
+  const [downloadingReport, setDownloadingReport] = useState(false);
+  const [showReportConfigModal, setShowReportConfigModal] = useState(false);
+  const [reportFechaInicio, setReportFechaInicio] = useState('');
+  const [reportFechaFin, setReportFechaFin] = useState('');
+  const [reportIncluirExternos, setReportIncluirExternos] = useState(true);
+  const [reportIncluirInternos, setReportIncluirInternos] = useState(true);
+  const [reportIncluirAjustes, setReportIncluirAjustes] = useState(true);
+  const [reportNumeroEnvioFull, setReportNumeroEnvioFull] = useState('');
+  
   // Estados para Sistema POS (escaneo 1 a 1)
   const [modoEscaneo, setModoEscaneo] = useState(false);
   const [eanEscaneo, setEanEscaneo] = useState('');
@@ -206,6 +218,12 @@ export function Movements() {
   const [productosCaja, setProductosCaja] = useState<ProductoEnCaja[]>([]);
   const [showModalCajaMixta, setShowModalCajaMixta] = useState(false);
   const [productoSeleccionadoCaja, setProductoSeleccionadoCaja] = useState<ProductoEnCaja | null>(null);
+
+  // Estado para modal de aprobación masiva
+  const [showBulkApprovalModal, setShowBulkApprovalModal] = useState(false);
+  
+  // Estado para modal de importación masiva
+  const [showBulkImportModal, setShowBulkImportModal] = useState(false);
 
   // Lista temporal de items
   const [tempItems, setTempItems] = useState<MovementItem[]>([]);
@@ -1335,6 +1353,94 @@ export function Movements() {
       setError('Error al conectar con el servidor');
     } finally {
       setLoading(false);
+    }
+  };
+
+  // ==========================================
+  // DESCARGAR REPORTE DE MOVIMIENTOS
+  // ==========================================
+
+  const handleOpenReportConfig = () => {
+    // Pre-llenar con filtros actuales si existen
+    if (filtroFechaInicio) setReportFechaInicio(filtroFechaInicio);
+    if (filtroFechaFin) setReportFechaFin(filtroFechaFin);
+    if (filtroNumeroEnvio) setReportNumeroEnvioFull(filtroNumeroEnvio);
+    
+    setShowReportConfigModal(true);
+  };
+
+  const handleCloseReportConfig = () => {
+    setShowReportConfigModal(false);
+  };
+
+  const handleGenerateReport = async () => {
+    // Validar que al menos un tipo esté seleccionado
+    if (!reportIncluirExternos && !reportIncluirInternos && !reportIncluirAjustes) {
+      setError('Debes seleccionar al menos un tipo de movimiento para generar el reporte');
+      return;
+    }
+
+    setDownloadingReport(true);
+    setError(null);
+    setShowReportConfigModal(false);
+    
+    try {
+      console.log('📥 Descargando reporte de movimientos...');
+      
+      // Construir URL con filtros
+      const params = new URLSearchParams();
+      if (reportFechaInicio) params.append('fechaInicio', reportFechaInicio);
+      if (reportFechaFin) params.append('fechaFin', reportFechaFin);
+      if (reportNumeroEnvioFull) params.append('numeroEnvioFull', reportNumeroEnvioFull);
+      
+      // Tipos a incluir
+      if (!reportIncluirExternos) params.append('excluirExternos', 'true');
+      if (!reportIncluirInternos) params.append('excluirInternos', 'true');
+      if (!reportIncluirAjustes) params.append('excluirAjustes', 'true');
+      
+      const url = `/reports/movements${params.toString() ? `?${params.toString()}` : ''}`;
+      
+      // Hacer petición
+      const response = await apiClient.get(url, {
+        responseType: 'blob'
+      });
+      
+      // Crear blob y descargar
+      const blob = new Blob([response.data], { 
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' 
+      });
+      const downloadUrl = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = downloadUrl;
+      
+      // Obtener filename del header si existe
+      const contentDisposition = response.headers['content-disposition'];
+      let filename = 'Reporte_Movimientos.xlsx';
+      if (contentDisposition) {
+        const filenameMatch = contentDisposition.match(/filename="?(.+)"?/);
+        if (filenameMatch && filenameMatch[1]) {
+          filename = filenameMatch[1];
+        }
+      }
+      
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(downloadUrl);
+      
+      setSuccess('✅ Reporte descargado exitosamente');
+      setTimeout(() => setSuccess(null), 3000);
+      
+    } catch (error: any) {
+      console.error('❌ Error al descargar reporte:', error);
+      if (error.response?.status === 400 && error.response?.data?.error === 'NO_DATA') {
+        setError('No hay movimientos aprobados con los filtros seleccionados');
+      } else {
+        setError('Error al descargar el reporte de movimientos');
+      }
+    } finally {
+      setDownloadingReport(false);
     }
   };
 
@@ -2959,8 +3065,109 @@ export function Movements() {
         {/* Tabla de Movimientos */}
         <div className="movements-list-container">
           <div className="list-header">
-            <h2 className="list-title">Historial de Movimientos</h2>
-            <span className="list-count">{movimientosFiltrados.length} movimientos{(filtroTipoMovimiento || filtroFechaInicio || filtroFechaFin || filtroUsuarioCreador || filtroUsuarioAprobador || filtroNumeroEnvio || filtroEstatus || filtroCanal || filtroProveedor) ? ` (de ${movements.length} totales)` : ''}</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+              <h2 className="list-title">Historial de Movimientos</h2>
+              <span className="list-count">{movimientosFiltrados.length} movimientos{(filtroTipoMovimiento || filtroFechaInicio || filtroFechaFin || filtroUsuarioCreador || filtroUsuarioAprobador || filtroNumeroEnvio || filtroEstatus || filtroCanal || filtroProveedor) ? ` (de ${movements.length} totales)` : ''}</span>
+            </div>
+            <div style={{ display: 'flex', gap: '0.75rem' }}>
+              {/* Botón de Aprobación Masiva */}
+              {canApproveMovements(authenticatedUser?.rol) && (
+                <button
+                  onClick={() => setShowBulkApprovalModal(true)}
+                  className="report-download-btn"
+                  style={{
+                    backgroundColor: isDarkMode ? '#3b82f6' : '#2563eb',
+                    color: '#fff',
+                    padding: '0.625rem 1rem',
+                    borderRadius: '8px',
+                    border: 'none',
+                    cursor: 'pointer',
+                    fontWeight: '600',
+                    fontSize: '0.875rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.5rem',
+                    transition: 'all 0.2s'
+                  }}
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.backgroundColor = isDarkMode ? '#2563eb' : '#1d4ed8';
+                    e.currentTarget.style.transform = 'translateY(-2px)';
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.backgroundColor = isDarkMode ? '#3b82f6' : '#2563eb';
+                    e.currentTarget.style.transform = 'translateY(0)';
+                  }}
+                  title="Gestionar aprobaciones masivas"
+                >
+                  ⚡ Aprobación Masiva
+                </button>
+              )}
+              
+              {/* Botón de Importación Masiva */}
+              {canCreateMovements(authenticatedUser?.rol) && (
+                <button
+                  onClick={() => setShowBulkImportModal(true)}
+                  className="report-download-btn"
+                  style={{
+                    backgroundColor: isDarkMode ? '#f59e0b' : '#d97706',
+                    color: '#fff',
+                    padding: '0.625rem 1rem',
+                    borderRadius: '8px',
+                    border: 'none',
+                    cursor: 'pointer',
+                    fontWeight: '600',
+                    fontSize: '0.875rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.5rem',
+                    transition: 'all 0.2s',
+                    position: 'relative'
+                  }}
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.backgroundColor = isDarkMode ? '#d97706' : '#b45309';
+                    e.currentTarget.style.transform = 'translateY(-2px)';
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.backgroundColor = isDarkMode ? '#f59e0b' : '#d97706';
+                    e.currentTarget.style.transform = 'translateY(0)';
+                  }}
+                  title="Importación masiva de ingresos de mercancía"
+                >
+                  📥 Importación Masiva
+                </button>
+              )}
+              <button
+                onClick={handleOpenReportConfig}
+                disabled={downloadingReport || movements.length === 0}
+                className="report-download-btn"
+                style={{
+                backgroundColor: downloadingReport ? (isDarkMode ? '#4b5563' : '#9ca3af') : (isDarkMode ? '#10b981' : '#059669'),
+                color: '#fff',
+                padding: '0.5rem 1rem',
+                fontSize: '0.875rem',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.5rem',
+                border: 'none',
+                borderRadius: '6px',
+                fontWeight: '500',
+                cursor: downloadingReport || movements.length === 0 ? 'not-allowed' : 'pointer',
+                opacity: downloadingReport || movements.length === 0 ? 0.6 : 1,
+                transition: 'all 0.2s ease'
+              }}
+              >
+                {downloadingReport ? (
+                  <>
+                    <span className="loading-spinner" style={{ width: '14px', height: '14px', borderWidth: '2px' }}></span>
+                    Generando...
+                  </>
+                ) : (
+                  <>
+                    📊 Descargar Reporte Excel
+                  </>
+                )}
+              </button>
+            </div>
           </div>
 
           {loading && !showForm ? (
@@ -3485,7 +3692,275 @@ export function Movements() {
             </div>
           </div>
         )}
+
+        {/* Modal de Configuración del Reporte */}
+        {showReportConfigModal && (
+          <div className="modal-overlay" onClick={handleCloseReportConfig}>
+            <div 
+              className="modal-content" 
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                maxWidth: '600px',
+                backgroundColor: isDarkMode ? 'var(--color-bg-secondary)' : 'var(--color-bg-primary)',
+                color: isDarkMode ? 'var(--color-text-primary)' : 'var(--color-text-primary)'
+              }}
+            >
+              <div className="modal-header">
+                <h2 style={{ color: isDarkMode ? 'var(--color-text-primary)' : 'var(--color-text-primary)' }}>
+                  ⚙️ Configurar Reporte de Movimientos
+                </h2>
+                <button 
+                  className="modal-close" 
+                  onClick={handleCloseReportConfig}
+                  style={{
+                    backgroundColor: isDarkMode ? '#374151' : '#f3f4f6',
+                    color: isDarkMode ? '#f3f4f6' : '#1f2937'
+                  }}
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div className="modal-body" style={{ padding: '1.5rem' }}>
+                {/* Tipos de Movimientos a Incluir */}
+                <div style={{ marginBottom: '1.5rem' }}>
+                  <h3 style={{ 
+                    fontSize: '1rem', 
+                    fontWeight: '600', 
+                    marginBottom: '1rem',
+                    color: isDarkMode ? 'var(--color-text-primary)' : 'var(--color-text-primary)'
+                  }}>
+                    Tipos de Movimientos a Incluir
+                  </h3>
+                  
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                    <label style={{ 
+                      display: 'flex', 
+                      alignItems: 'center', 
+                      gap: '0.5rem',
+                      cursor: 'pointer',
+                      padding: '0.5rem',
+                      backgroundColor: isDarkMode ? '#374151' : '#f9fafb',
+                      borderRadius: '6px'
+                    }}>
+                      <input
+                        type="checkbox"
+                        checked={reportIncluirExternos}
+                        onChange={(e) => setReportIncluirExternos(e.target.checked)}
+                        style={{ cursor: 'pointer', width: '18px', height: '18px' }}
+                      />
+                      <span style={{ fontWeight: '500' }}>Movimientos Externos</span>
+                      <span style={{ fontSize: '0.875rem', color: isDarkMode ? '#9ca3af' : '#6b7280' }}>
+                        (Ventas, Ingresos, Salidas Full, Devoluciones, Consignas)
+                      </span>
+                    </label>
+
+                    <label style={{ 
+                      display: 'flex', 
+                      alignItems: 'center', 
+                      gap: '0.5rem',
+                      cursor: 'pointer',
+                      padding: '0.5rem',
+                      backgroundColor: isDarkMode ? '#374151' : '#f9fafb',
+                      borderRadius: '6px'
+                    }}>
+                      <input
+                        type="checkbox"
+                        checked={reportIncluirInternos}
+                        onChange={(e) => setReportIncluirInternos(e.target.checked)}
+                        style={{ cursor: 'pointer', width: '18px', height: '18px' }}
+                      />
+                      <span style={{ fontWeight: '500' }}>Movimientos Internos</span>
+                      <span style={{ fontSize: '0.875rem', color: isDarkMode ? '#9ca3af' : '#6b7280' }}>
+                        (Traslados entre bodegas)
+                      </span>
+                    </label>
+
+                    <label style={{ 
+                      display: 'flex', 
+                      alignItems: 'center', 
+                      gap: '0.5rem',
+                      cursor: 'pointer',
+                      padding: '0.5rem',
+                      backgroundColor: isDarkMode ? '#374151' : '#f9fafb',
+                      borderRadius: '6px'
+                    }}>
+                      <input
+                        type="checkbox"
+                        checked={reportIncluirAjustes}
+                        onChange={(e) => setReportIncluirAjustes(e.target.checked)}
+                        style={{ cursor: 'pointer', width: '18px', height: '18px' }}
+                      />
+                      <span style={{ fontWeight: '500' }}>Ajustes</span>
+                      <span style={{ fontSize: '0.875rem', color: isDarkMode ? '#9ca3af' : '#6b7280' }}>
+                        (Cuadrar stock, reubicar cajas, etc.)
+                      </span>
+                    </label>
+                  </div>
+                </div>
+
+                {/* Filtros por Fecha */}
+                <div style={{ marginBottom: '1.5rem' }}>
+                  <h3 style={{ 
+                    fontSize: '1rem', 
+                    fontWeight: '600', 
+                    marginBottom: '1rem',
+                    color: isDarkMode ? 'var(--color-text-primary)' : 'var(--color-text-primary)'
+                  }}>
+                    Rango de Fechas (Opcional)
+                  </h3>
+                  
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+                    <div>
+                      <label style={{ 
+                        display: 'block', 
+                        marginBottom: '0.5rem',
+                        fontSize: '0.875rem',
+                        fontWeight: '500',
+                        color: isDarkMode ? '#d1d5db' : '#4b5563'
+                      }}>
+                        Desde
+                      </label>
+                      <input
+                        type="date"
+                        value={reportFechaInicio}
+                        onChange={(e) => setReportFechaInicio(e.target.value)}
+                        style={{
+                          width: '100%',
+                          padding: '0.5rem',
+                          borderRadius: '6px',
+                          border: isDarkMode ? '1px solid #4b5563' : '1px solid #d1d5db',
+                          backgroundColor: isDarkMode ? '#1f2937' : '#ffffff',
+                          color: isDarkMode ? '#f3f4f6' : '#1f2937'
+                        }}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={{ 
+                        display: 'block', 
+                        marginBottom: '0.5rem',
+                        fontSize: '0.875rem',
+                        fontWeight: '500',
+                        color: isDarkMode ? '#d1d5db' : '#4b5563'
+                      }}>
+                        Hasta
+                      </label>
+                      <input
+                        type="date"
+                        value={reportFechaFin}
+                        onChange={(e) => setReportFechaFin(e.target.value)}
+                        style={{
+                          width: '100%',
+                          padding: '0.5rem',
+                          borderRadius: '6px',
+                          border: isDarkMode ? '1px solid #4b5563' : '1px solid #d1d5db',
+                          backgroundColor: isDarkMode ? '#1f2937' : '#ffffff',
+                          color: isDarkMode ? '#f3f4f6' : '#1f2937'
+                        }}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Filtro por Número de Envío Full */}
+                <div style={{ marginBottom: '1.5rem' }}>
+                  <h3 style={{ 
+                    fontSize: '1rem', 
+                    fontWeight: '600', 
+                    marginBottom: '1rem',
+                    color: isDarkMode ? 'var(--color-text-primary)' : 'var(--color-text-primary)'
+                  }}>
+                    Filtro por Envío Full (Opcional)
+                  </h3>
+                  
+                  <input
+                    type="text"
+                    placeholder="Ej: FBA12345678"
+                    value={reportNumeroEnvioFull}
+                    onChange={(e) => setReportNumeroEnvioFull(e.target.value)}
+                    style={{
+                      width: '100%',
+                      padding: '0.5rem',
+                      borderRadius: '6px',
+                      border: isDarkMode ? '1px solid #4b5563' : '1px solid #d1d5db',
+                      backgroundColor: isDarkMode ? '#1f2937' : '#ffffff',
+                      color: isDarkMode ? '#f3f4f6' : '#1f2937'
+                    }}
+                  />
+                  <p style={{ 
+                    fontSize: '0.75rem', 
+                    color: isDarkMode ? '#9ca3af' : '#6b7280',
+                    marginTop: '0.25rem'
+                  }}>
+                    Filtra solo movimientos de salida Full con este número de envío
+                  </p>
+                </div>
+
+                {/* Botones de Acción */}
+                <div style={{ 
+                  display: 'flex', 
+                  gap: '1rem', 
+                  justifyContent: 'flex-end',
+                  paddingTop: '1rem',
+                  borderTop: isDarkMode ? '1px solid #374151' : '1px solid #e5e7eb'
+                }}>
+                  <button
+                    onClick={handleCloseReportConfig}
+                    style={{
+                      padding: '0.5rem 1rem',
+                      borderRadius: '6px',
+                      border: 'none',
+                      backgroundColor: isDarkMode ? '#374151' : '#f3f4f6',
+                      color: isDarkMode ? '#f3f4f6' : '#1f2937',
+                      fontWeight: '500',
+                      cursor: 'pointer',
+                      transition: 'all 0.2s ease'
+                    }}
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    onClick={handleGenerateReport}
+                    disabled={!reportIncluirExternos && !reportIncluirInternos && !reportIncluirAjustes}
+                    style={{
+                      padding: '0.5rem 1.5rem',
+                      borderRadius: '6px',
+                      border: 'none',
+                      backgroundColor: (!reportIncluirExternos && !reportIncluirInternos && !reportIncluirAjustes) 
+                        ? (isDarkMode ? '#4b5563' : '#d1d5db')
+                        : (isDarkMode ? '#10b981' : '#059669'),
+                      color: '#fff',
+                      fontWeight: '500',
+                      cursor: (!reportIncluirExternos && !reportIncluirInternos && !reportIncluirAjustes) ? 'not-allowed' : 'pointer',
+                      opacity: (!reportIncluirExternos && !reportIncluirInternos && !reportIncluirAjustes) ? 0.6 : 1,
+                      transition: 'all 0.2s ease'
+                    }}
+                  >
+                    📊 Generar Reporte
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
+
+      {/* Modal de Aprobación Masiva */}
+      <BulkApprovalModal
+        isOpen={showBulkApprovalModal}
+        onClose={() => setShowBulkApprovalModal(false)}
+        onSuccess={loadMovements}
+        userId={authenticatedUser?.id || ''}
+      />
+
+      {/* Modal de Importación Masiva */}
+      <BulkImportModal
+        isOpen={showBulkImportModal}
+        onClose={() => setShowBulkImportModal(false)}
+        onSuccess={loadMovements}
+        tipoMovimiento={tipoMovimiento}
+      />
     </div>
   );
 }

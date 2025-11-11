@@ -954,3 +954,103 @@ export async function buscarCaja(pais: string, codigoCaja: string): Promise<ApiR
   }
 }
 
+// ==========================================
+// TOP PRODUCTOS POR STOCK (Dashboard)
+// ==========================================
+export async function getTopProductosPorStock(pais: string) {
+  try {
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
+    // Obtener todo el stock general agrupado por producto
+    const { data: stockData, error } = await db
+      .from('stock')
+      .select(`
+        id_producto,
+        cantidad,
+        id_ubicacion,
+        productos:id_producto (
+          sku,
+          descripcion
+        ),
+        ubicaciones:id_ubicacion (
+          nombre
+        )
+      `)
+      .eq('tipo', 'general')
+      .gt('cantidad', 0);
+
+    if (error) throw error;
+
+    // Agrupar por producto y sumar cantidades
+    const productosMap = new Map<number, any>();
+
+    stockData?.forEach((item: any) => {
+      const idProducto = item.id_producto;
+      
+      if (!productosMap.has(idProducto)) {
+        productosMap.set(idProducto, {
+          id_producto: idProducto,
+          sku: item.productos?.sku || '',
+          descripcion: item.productos?.descripcion || '',
+          stock_total: 0,
+          ubicaciones: [] as string[]
+        });
+      }
+
+      const producto = productosMap.get(idProducto);
+      producto.stock_total += item.cantidad;
+      
+      // Agregar ubicación si no existe
+      const ubicacionNombre = item.ubicaciones?.nombre;
+      if (ubicacionNombre && !producto.ubicaciones.includes(ubicacionNombre)) {
+        producto.ubicaciones.push(ubicacionNombre);
+      }
+    });
+
+    // Convertir a array
+    const productosArray = Array.from(productosMap.values());
+
+    // Top 10 stock más BAJO: Solo productos con 1-4 piezas (STOCK CRÍTICO)
+    const stockBajo = productosArray
+      .filter(p => p.stock_total >= 1 && p.stock_total <= 4) // Solo entre 1 y 4 piezas
+      .sort((a, b) => a.stock_total - b.stock_total)
+      .slice(0, 10) // Top 10
+      .map(p => ({
+        ...p,
+        ubicacion_principal: p.ubicaciones[0] || 'N/A',
+        total_ubicaciones: p.ubicaciones.length
+      }));
+
+    // Top 10 stock más ALTO: Solo productos con 80-999 piezas
+    const stockAlto = productosArray
+      .filter(p => p.stock_total >= 80 && p.stock_total < 1000) // Entre 80 y 999 piezas
+      .sort((a, b) => b.stock_total - a.stock_total)
+      .slice(0, 10) // Top 10
+      .map(p => ({
+        ...p,
+        ubicacion_principal: p.ubicaciones[0] || 'N/A',
+        total_ubicaciones: p.ubicaciones.length
+      }));
+
+    // Top 10 stock ABUNDANTE: Solo productos con 1000+ piezas
+    const stockAbundante = productosArray
+      .filter(p => p.stock_total >= 1000) // 1000 piezas o más
+      .sort((a, b) => b.stock_total - a.stock_total)
+      .slice(0, 10) // Top 10
+      .map(p => ({
+        ...p,
+        ubicacion_principal: p.ubicaciones[0] || 'N/A',
+        total_ubicaciones: p.ubicaciones.length
+      }));
+
+    return {
+      stock_bajo: stockBajo,
+      stock_alto: stockAlto,
+      stock_abundante: stockAbundante
+    };
+  } catch (error) {
+    console.error('Error al obtener top productos por stock:', error);
+    throw error;
+  }
+}

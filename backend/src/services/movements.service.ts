@@ -1543,3 +1543,430 @@ export async function getEstadisticasMovimientos(pais: string) {
   }
 }
 
+// ==========================================
+// OBTENER RESUMEN DE MOVIMIENTOS PENDIENTES
+// ==========================================
+export async function getResumenPendientes(pais: string) {
+  try {
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
+    const { data, error } = await db
+      .from('movimientos')
+      .select('id_movimiento, tipo_movimiento, numero_envio_full')
+      .eq('estado', 'pendiente');
+
+    if (error) throw error;
+
+    // Contar por tipo de movimiento
+    const porTipo: Record<string, number> = {};
+    data?.forEach(m => {
+      porTipo[m.tipo_movimiento] = (porTipo[m.tipo_movimiento] || 0) + 1;
+    });
+
+    // Obtener números de envío full únicos (solo para salida_full)
+    const numerosEnvioFull = new Set<string>();
+    const pendientesPorEnvio: Record<string, number> = {};
+    
+    data?.forEach(m => {
+      if (m.tipo_movimiento === 'salida_full' && m.numero_envio_full) {
+        numerosEnvioFull.add(m.numero_envio_full);
+        pendientesPorEnvio[m.numero_envio_full] = (pendientesPorEnvio[m.numero_envio_full] || 0) + 1;
+      }
+    });
+
+    return {
+      total_pendientes: data?.length || 0,
+      por_tipo: porTipo,
+      envios_full: {
+        numeros_envio: Array.from(numerosEnvioFull),
+        pendientes_por_envio: pendientesPorEnvio
+      }
+    };
+  } catch (error) {
+    console.error('Error al obtener resumen de pendientes:', error);
+    throw error;
+  }
+}
+
+// ==========================================
+// APROBAR TODOS LOS MOVIMIENTOS PENDIENTES
+// ==========================================
+export async function aprobarTodosPendientes(pais: string, aprobadoPor: string) {
+  try {
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
+    // Obtener todos los movimientos pendientes
+    const { data: pendientes, error: errorGet } = await db
+      .from('movimientos')
+      .select('*')
+      .eq('estado', 'pendiente');
+
+    if (errorGet) throw errorGet;
+
+    if (!pendientes || pendientes.length === 0) {
+      return {
+        success: true,
+        message: 'No hay movimientos pendientes para aprobar',
+        aprobados: 0,
+        errores: []
+      };
+    }
+
+    console.log(`📋 Aprobando ${pendientes.length} movimientos pendientes...`);
+
+    const resultados = {
+      aprobados: 0,
+      errores: [] as { id_movimiento: number; error: string }[]
+    };
+
+    // Aprobar cada movimiento individualmente
+    for (const movimiento of pendientes) {
+      try {
+        await updateMovimiento(pais, movimiento.id_movimiento, {
+          estado: 'aprobado',
+          aprobado_por: aprobadoPor
+        });
+        resultados.aprobados++;
+        console.log(`✅ Movimiento ${movimiento.id_movimiento} aprobado`);
+      } catch (error) {
+        console.error(`❌ Error al aprobar movimiento ${movimiento.id_movimiento}:`, error);
+        resultados.errores.push({
+          id_movimiento: movimiento.id_movimiento,
+          error: error instanceof Error ? error.message : 'Error desconocido'
+        });
+      }
+    }
+
+    return {
+      success: true,
+      message: `${resultados.aprobados} movimientos aprobados`,
+      aprobados: resultados.aprobados,
+      errores: resultados.errores
+    };
+  } catch (error) {
+    console.error('Error al aprobar todos los pendientes:', error);
+    throw error;
+  }
+}
+
+// ==========================================
+// RECHAZAR TODOS LOS MOVIMIENTOS PENDIENTES
+// ==========================================
+export async function rechazarTodosPendientes(pais: string, aprobadoPor: string, motivo: string) {
+  try {
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
+    // Obtener todos los movimientos pendientes
+    const { data: pendientes, error: errorGet } = await db
+      .from('movimientos')
+      .select('*')
+      .eq('estado', 'pendiente');
+
+    if (errorGet) throw errorGet;
+
+    if (!pendientes || pendientes.length === 0) {
+      return {
+        success: true,
+        message: 'No hay movimientos pendientes para rechazar',
+        rechazados: 0,
+        errores: []
+      };
+    }
+
+    console.log(`📋 Rechazando ${pendientes.length} movimientos pendientes...`);
+
+    const resultados = {
+      rechazados: 0,
+      errores: [] as { id_movimiento: number; error: string }[]
+    };
+
+    // Rechazar cada movimiento individualmente
+    for (const movimiento of pendientes) {
+      try {
+        await updateMovimiento(pais, movimiento.id_movimiento, {
+          estado: 'rechazado',
+          aprobado_por: aprobadoPor,
+          motivo
+        });
+        resultados.rechazados++;
+        console.log(`✅ Movimiento ${movimiento.id_movimiento} rechazado`);
+      } catch (error) {
+        console.error(`❌ Error al rechazar movimiento ${movimiento.id_movimiento}:`, error);
+        resultados.errores.push({
+          id_movimiento: movimiento.id_movimiento,
+          error: error instanceof Error ? error.message : 'Error desconocido'
+        });
+      }
+    }
+
+    return {
+      success: true,
+      message: `${resultados.rechazados} movimientos rechazados`,
+      rechazados: resultados.rechazados,
+      errores: resultados.errores
+    };
+  } catch (error) {
+    console.error('Error al rechazar todos los pendientes:', error);
+    throw error;
+  }
+}
+
+// ==========================================
+// APROBAR MOVIMIENTOS PENDIENTES POR TIPO
+// ==========================================
+export async function aprobarPendientesPorTipo(pais: string, tipoMovimiento: string, aprobadoPor: string) {
+  try {
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
+    // Obtener movimientos pendientes del tipo especificado
+    const { data: pendientes, error: errorGet } = await db
+      .from('movimientos')
+      .select('*')
+      .eq('estado', 'pendiente')
+      .eq('tipo_movimiento', tipoMovimiento);
+
+    if (errorGet) throw errorGet;
+
+    if (!pendientes || pendientes.length === 0) {
+      return {
+        success: true,
+        message: `No hay movimientos pendientes de tipo "${tipoMovimiento}" para aprobar`,
+        aprobados: 0,
+        errores: []
+      };
+    }
+
+    console.log(`📋 Aprobando ${pendientes.length} movimientos de tipo "${tipoMovimiento}"...`);
+
+    const resultados = {
+      aprobados: 0,
+      errores: [] as { id_movimiento: number; error: string }[]
+    };
+
+    // Aprobar cada movimiento individualmente
+    for (const movimiento of pendientes) {
+      try {
+        await updateMovimiento(pais, movimiento.id_movimiento, {
+          estado: 'aprobado',
+          aprobado_por: aprobadoPor
+        });
+        resultados.aprobados++;
+        console.log(`✅ Movimiento ${movimiento.id_movimiento} aprobado`);
+      } catch (error) {
+        console.error(`❌ Error al aprobar movimiento ${movimiento.id_movimiento}:`, error);
+        resultados.errores.push({
+          id_movimiento: movimiento.id_movimiento,
+          error: error instanceof Error ? error.message : 'Error desconocido'
+        });
+      }
+    }
+
+    return {
+      success: true,
+      message: `${resultados.aprobados} movimientos de tipo "${tipoMovimiento}" aprobados`,
+      aprobados: resultados.aprobados,
+      errores: resultados.errores
+    };
+  } catch (error) {
+    console.error(`Error al aprobar pendientes de tipo "${tipoMovimiento}":`, error);
+    throw error;
+  }
+}
+
+// ==========================================
+// RECHAZAR MOVIMIENTOS PENDIENTES POR TIPO
+// ==========================================
+export async function rechazarPendientesPorTipo(pais: string, tipoMovimiento: string, aprobadoPor: string, motivo: string) {
+  try {
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
+    // Obtener movimientos pendientes del tipo especificado
+    const { data: pendientes, error: errorGet } = await db
+      .from('movimientos')
+      .select('*')
+      .eq('estado', 'pendiente')
+      .eq('tipo_movimiento', tipoMovimiento);
+
+    if (errorGet) throw errorGet;
+
+    if (!pendientes || pendientes.length === 0) {
+      return {
+        success: true,
+        message: `No hay movimientos pendientes de tipo "${tipoMovimiento}" para rechazar`,
+        rechazados: 0,
+        errores: []
+      };
+    }
+
+    console.log(`📋 Rechazando ${pendientes.length} movimientos de tipo "${tipoMovimiento}"...`);
+
+    const resultados = {
+      rechazados: 0,
+      errores: [] as { id_movimiento: number; error: string }[]
+    };
+
+    // Rechazar cada movimiento individualmente
+    for (const movimiento of pendientes) {
+      try {
+        await updateMovimiento(pais, movimiento.id_movimiento, {
+          estado: 'rechazado',
+          aprobado_por: aprobadoPor,
+          motivo
+        });
+        resultados.rechazados++;
+        console.log(`✅ Movimiento ${movimiento.id_movimiento} rechazado`);
+      } catch (error) {
+        console.error(`❌ Error al rechazar movimiento ${movimiento.id_movimiento}:`, error);
+        resultados.errores.push({
+          id_movimiento: movimiento.id_movimiento,
+          error: error instanceof Error ? error.message : 'Error desconocido'
+        });
+      }
+    }
+
+    return {
+      success: true,
+      message: `${resultados.rechazados} movimientos de tipo "${tipoMovimiento}" rechazados`,
+      rechazados: resultados.rechazados,
+      errores: resultados.errores
+    };
+  } catch (error) {
+    console.error(`Error al rechazar pendientes de tipo "${tipoMovimiento}":`, error);
+    throw error;
+  }
+}
+
+// ==========================================
+// APROBAR MOVIMIENTOS PENDIENTES POR NÚMERO DE ENVÍO FULL
+// ==========================================
+export async function aprobarPendientesPorNumeroEnvioFull(pais: string, numeroEnvioFull: string, aprobadoPor: string) {
+  try {
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
+    // Obtener movimientos pendientes con el número de envío especificado
+    const { data: pendientes, error: errorGet } = await db
+      .from('movimientos')
+      .select('*')
+      .eq('estado', 'pendiente')
+      .eq('tipo_movimiento', 'salida_full')
+      .eq('numero_envio_full', numeroEnvioFull);
+
+    if (errorGet) throw errorGet;
+
+    if (!pendientes || pendientes.length === 0) {
+      return {
+        success: true,
+        message: `No hay movimientos pendientes con el número de envío "${numeroEnvioFull}"`,
+        aprobados: 0,
+        errores: []
+      };
+    }
+
+    console.log(`📋 Aprobando ${pendientes.length} movimientos con número de envío "${numeroEnvioFull}"...`);
+
+    const resultados = {
+      aprobados: 0,
+      errores: [] as { id_movimiento: number; error: string }[]
+    };
+
+    // Aprobar cada movimiento individualmente
+    for (const movimiento of pendientes) {
+      try {
+        await updateMovimiento(pais, movimiento.id_movimiento, {
+          estado: 'aprobado',
+          aprobado_por: aprobadoPor
+        });
+        resultados.aprobados++;
+        console.log(`✅ Movimiento ${movimiento.id_movimiento} aprobado`);
+      } catch (error) {
+        console.error(`❌ Error al aprobar movimiento ${movimiento.id_movimiento}:`, error);
+        resultados.errores.push({
+          id_movimiento: movimiento.id_movimiento,
+          error: error instanceof Error ? error.message : 'Error desconocido'
+        });
+      }
+    }
+
+    return {
+      success: true,
+      message: `${resultados.aprobados} movimientos del envío "${numeroEnvioFull}" aprobados`,
+      aprobados: resultados.aprobados,
+      errores: resultados.errores
+    };
+  } catch (error) {
+    console.error(`Error al aprobar pendientes del envío "${numeroEnvioFull}":`, error);
+    throw error;
+  }
+}
+
+// ==========================================
+// RECHAZAR MOVIMIENTOS PENDIENTES POR NÚMERO DE ENVÍO FULL
+// ==========================================
+export async function rechazarPendientesPorNumeroEnvioFull(pais: string, numeroEnvioFull: string, aprobadoPor: string, motivo: string) {
+  try {
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
+    // Obtener movimientos pendientes con el número de envío especificado
+    const { data: pendientes, error: errorGet } = await db
+      .from('movimientos')
+      .select('*')
+      .eq('estado', 'pendiente')
+      .eq('tipo_movimiento', 'salida_full')
+      .eq('numero_envio_full', numeroEnvioFull);
+
+    if (errorGet) throw errorGet;
+
+    if (!pendientes || pendientes.length === 0) {
+      return {
+        success: true,
+        message: `No hay movimientos pendientes con el número de envío "${numeroEnvioFull}"`,
+        rechazados: 0,
+        errores: []
+      };
+    }
+
+    console.log(`📋 Rechazando ${pendientes.length} movimientos con número de envío "${numeroEnvioFull}"...`);
+
+    const resultados = {
+      rechazados: 0,
+      errores: [] as { id_movimiento: number; error: string }[]
+    };
+
+    // Rechazar cada movimiento individualmente
+    for (const movimiento of pendientes) {
+      try {
+        await updateMovimiento(pais, movimiento.id_movimiento, {
+          estado: 'rechazado',
+          aprobado_por: aprobadoPor,
+          motivo
+        });
+        resultados.rechazados++;
+        console.log(`✅ Movimiento ${movimiento.id_movimiento} rechazado`);
+      } catch (error) {
+        console.error(`❌ Error al rechazar movimiento ${movimiento.id_movimiento}:`, error);
+        resultados.errores.push({
+          id_movimiento: movimiento.id_movimiento,
+          error: error instanceof Error ? error.message : 'Error desconocido'
+        });
+      }
+    }
+
+    return {
+      success: true,
+      message: `${resultados.rechazados} movimientos del envío "${numeroEnvioFull}" rechazados`,
+      rechazados: resultados.rechazados,
+      errores: resultados.errores
+    };
+  } catch (error) {
+    console.error(`Error al rechazar pendientes del envío "${numeroEnvioFull}":`, error);
+    throw error;
+  }
+}
+

@@ -16,7 +16,8 @@ import {
   updateCaja,
   deleteCaja,
   buscarStockProducto,
-  buscarCaja
+  buscarCaja,
+  getTopProductosPorStock
 } from '../services/inventory.service.js';
 
 // ==========================================
@@ -595,3 +596,25 @@ export async function buscarCajaController(req: Request, res: Response): Promise
   }
 }
 
+// ==========================================
+// TOP PRODUCTOS POR STOCK (Dashboard)
+// ==========================================
+export async function getTopProductosPorStockController(req: Request, res: Response): Promise<void> {
+  try {
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
+    const topProductos = await getTopProductosPorStock(userPais);
+
+    res.status(200).json({
+      success: true,
+      message: 'Top productos por stock obtenidos exitosamente',
+      data: topProductos
+    });
+  } catch (error) {
+    console.error('Error en getTopProductosPorStockController:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Error al obtener top productos por stock',
+      error: error instanceof Error ? error.message : 'Error desconocido'
+    });
+  }
+}

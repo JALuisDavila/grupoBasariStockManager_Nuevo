@@ -2,6 +2,7 @@ import { createContext, useState, useEffect } from 'react';
 import type { ReactNode } from 'react';
 import { getUserData, saveUserData, clearUserData, saveUserStatus } from '../utils/storage';
 import type { AuthenticatedUser as AuthenticatedUserType } from '../types/auth';
+import { apiClient } from '../api/client';
 
 // ==========================================
 // CONTEXT DE AUTENTICACIÓN
@@ -101,20 +102,15 @@ export function AuthProvider({ children }: AuthProviderProps) {
     // Actualizar estado a offline antes de cerrar sesión
     if (authenticatedUser) {
       try {
-        const baseUrl = import.meta.env.VITE_API_URL || 'http://localhost:5000';
-        const apiUrl = baseUrl.endsWith('/api') ? baseUrl : `${baseUrl}/api`;
-        
-        await fetch(`${apiUrl}/user/update-session`, {
-          method: 'PUT',
-          headers: { 
-            'Content-Type': 'application/json',
+        // Usar apiClient para incluir automáticamente headers como x-user-pais
+        await apiClient.put('/user/update-session', {
+          estado_sesion: 'offline',
+          ultima_conexion: new Date().toISOString(),
+          userId: authenticatedUser.id
+        }, {
+          headers: {
             'x-user-id': authenticatedUser.id
-          },
-          body: JSON.stringify({
-            estado_sesion: 'offline',
-            ultima_conexion: new Date().toISOString(),
-            userId: authenticatedUser.id
-          })
+          }
         });
       } catch (error) {
         console.error('Error al actualizar estado de sesión:', error);

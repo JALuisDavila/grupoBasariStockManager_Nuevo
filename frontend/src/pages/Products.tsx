@@ -65,7 +65,7 @@ export const Products: React.FC = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalItems, setTotalItems] = useState(0);
-  const [itemsPerPage] = useState(200);
+  const [itemsPerPage] = useState(50); // Optimizado para manejar miles de productos
   
   // Filtros para vista de tabla
   const [tableSearch, setTableSearch] = useState('');
@@ -73,8 +73,8 @@ export const Products: React.FC = () => {
   const [tableCategoria, setTableCategoria] = useState<string>('');
   const [tableProveedor, setTableProveedor] = useState<string>('');
   const [tableEstado, setTableEstado] = useState<string>('');
-  const [tableOrderBy, setTableOrderBy] = useState<string>('created_at');
-  const [tableOrderDirection, setTableOrderDirection] = useState<'asc' | 'desc'>('desc');
+  const [tableOrderBy, setTableOrderBy] = useState<string>('sku'); // Ordenar por SKU por defecto
+  const [tableOrderDirection, setTableOrderDirection] = useState<'asc' | 'desc'>('asc'); // De menor a mayor
 
   // Función para cambiar el ordenamiento
   const handleSort = (column: string) => {
@@ -208,16 +208,21 @@ export const Products: React.FC = () => {
   };
 
   // Filtrar productos
-  const filteredProducts = products.filter(product => {
-    const matchesSearch = product.sku.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                         product.descripcion.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                         product.marca?.toLowerCase().includes(searchTerm.toLowerCase());
-    
-    const matchesCategory = selectedCategory === '' || product.id_categoria?.toString() === selectedCategory;
-    const matchesStatus = selectedStatus === '' || product.estatus === selectedStatus;
+  const filteredProducts = products
+    .filter(product => {
+      const matchesSearch = product.sku.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                           product.descripcion.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                           product.marca?.toLowerCase().includes(searchTerm.toLowerCase());
+      
+      const matchesCategory = selectedCategory === '' || product.id_categoria?.toString() === selectedCategory;
+      const matchesStatus = selectedStatus === '' || product.estatus === selectedStatus;
 
-    return matchesSearch && matchesCategory && matchesStatus;
-  });
+      return matchesSearch && matchesCategory && matchesStatus;
+    })
+    .sort((a, b) => {
+      // Ordenar por SKU de menor a mayor (S-O_00001, S-O_00002, ...)
+      return a.sku.localeCompare(b.sku, undefined, { numeric: true, sensitivity: 'base' });
+    });
 
   // Manejar formulario
   const handleInputChange = (field: keyof ProductFormData, value: string) => {

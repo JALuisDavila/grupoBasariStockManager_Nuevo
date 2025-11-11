@@ -5,13 +5,16 @@ import { Button } from '../components/Button';
 import { Link } from '../components/Link';
 import { useValidation } from '../hooks/useValidation';
 import { useAuth } from '../hooks/useAuth';
+import { useTheme } from '../contexts/themeContext';
 import { loginUser } from '../api/auth.api';
+import { getOrCreateConfigUsuario } from '../api/config.api';
 import type { LoginForm } from '../types/auth';
 import '../styles/Login.css';
 
 export function Login() {
   const navigate = useNavigate();
   const { setAuthenticatedUser } = useAuth();
+  const { setThemeFromDB } = useTheme();
   const [formData, setFormData] = useState<LoginForm>({ email: '', password: '' });
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string>('');
@@ -57,7 +60,7 @@ export function Login() {
           nombre_completo: usuario.nombre_completo,
           rol: usuario.rol as any,
           pais: usuario.pais,
-          avatar_url: null,
+          avatar_url: usuario.avatar_url || null, // 🔧 Usar el avatar_url real del usuario
           created_at: usuario.created_at,
           created_by: usuario.created_by,
           is_active: usuario.is_active,
@@ -66,6 +69,16 @@ export function Login() {
           tiempo_activo: usuario.tiempo_activo,
           acceso_finanzas: usuario.acceso_finanzas || false
         });
+
+        // Cargar tema desde la BD
+        try {
+          const configResponse = await getOrCreateConfigUsuario(usuario.id);
+          if (configResponse.success && configResponse.data) {
+            setThemeFromDB(configResponse.data.modo_oscuro);
+          }
+        } catch (error) {
+          // Continuar con tema por defecto si falla
+        }
 
         // Siempre redirigir al dashboard; el acceso al panel admin será manual
         navigate('/dashboard');

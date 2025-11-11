@@ -12,6 +12,8 @@ import {
   // Búsqueda de stock
   buscarStockProductoController,
   buscarCajaController,
+  // Top productos
+  getTopProductosPorStockController,
   // Ubicaciones
   getAllUbicacionesController,
   createUbicacionController,
@@ -86,6 +88,13 @@ router.get('/search/:sku', buscarStockProductoController);
  * Detecta si es caja mixta (múltiples productos)
  */
 router.get('/search-box/:codigo', buscarCajaController);
+
+/**
+ * GET /api/inventory/top-stock
+ * Obtener top 5 productos con stock más bajo y más alto
+ * Para Dashboard
+ */
+router.get('/top-stock', getTopProductosPorStockController);
 
 // ==========================================
 // AJUSTE DE STOCK

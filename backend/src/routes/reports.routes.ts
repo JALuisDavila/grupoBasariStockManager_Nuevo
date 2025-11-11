@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { downloadStockReportController, downloadIndividualReportController } from '../controllers/reports.controller.js';
+import { downloadStockReportController, downloadIndividualReportController, downloadMovementsReportController } from '../controllers/reports.controller.js';
 
 // ==========================================
 // RUTAS DE REPORTES
@@ -12,6 +12,9 @@ router.get('/stock', downloadStockReportController);
 
 // GET /api/reports/individual - Descargar reporte de inventario individual por ubicación
 router.get('/individual', downloadIndividualReportController);
+
+// GET /api/reports/movements - Descargar reporte completo de movimientos
+router.get('/movements', downloadMovementsReportController);
 
 export default router;
 
