@@ -6,7 +6,7 @@ import { apiClient } from './client';
 // ==========================================
 
 // Tipos de respuesta del backend
-interface ApiResponse<T = any> {
+interface ApiResponse<T = unknown> {
   success: boolean;
   message: string;
   data?: T;
@@ -70,19 +70,14 @@ export async function registerUser(
   email: string,
   provider: 'google' | 'microsoft'
 ): Promise<ApiResponse<RegisterResponse>> {
-  try {
-    // El interceptor retorna directamente response.data
-    const response = await apiClient.post('/auth/register', {
-      clerkUserId,
-      nombreCompleto,
-      email,
-      provider,
-    });
-    return response as unknown as ApiResponse<RegisterResponse>;
-  } catch (error: any) {
-    // El interceptor ya formateó el error
-    throw error;
-  }
+  // El interceptor retorna directamente response.data
+  const response = await apiClient.post('/auth/register', {
+    clerkUserId,
+    nombreCompleto,
+    email,
+    provider,
+  });
+  return response as unknown as ApiResponse<RegisterResponse>;
 }
 
 /**
@@ -92,15 +87,11 @@ export async function registerUser(
 export async function checkUserStatus(
   clerkUserId: string
 ): Promise<ApiResponse<SolicitudData | null>> {
-  try {
-    // El interceptor retorna directamente response.data
-    const response = await apiClient.post('/auth/check-status', {
-      clerkUserId,
-    });
-    return response as unknown as ApiResponse<SolicitudData | null>;
-  } catch (error: any) {
-    throw error;
-  }
+  // El interceptor retorna directamente response.data
+  const response = await apiClient.post('/auth/check-status', {
+    clerkUserId,
+  });
+  return response as unknown as ApiResponse<SolicitudData | null>;
 }
 
 /**
@@ -112,15 +103,11 @@ export async function loginUser(
   email: string,
   password: string
 ): Promise<ApiResponse<LoginResponse>> {
-  try {
-    const response = await apiClient.post('/user/login', {
-      email,
-      password,
-    });
-    return response as unknown as ApiResponse<LoginResponse>;
-  } catch (error: any) {
-    throw error;
-  }
+  const response = await apiClient.post('/user/login', {
+    email,
+    password,
+  });
+  return response as unknown as ApiResponse<LoginResponse>;
 }
 
 // ==========================================
@@ -134,16 +121,16 @@ export async function loginUser(
 export async function getPendingRequests(
   adminEmail: string
 ): Promise<ApiResponse<SolicitudData[]>> {
-  try {
-    const response = await apiClient.get('/admin/pending-requests', {
-      headers: {
-        'x-user-email': adminEmail
-      }
-    });
-    return response as unknown as ApiResponse<SolicitudData[]>;
-  } catch (error: any) {
-    throw error;
-  }
+  const response = await apiClient.get('/admin/pending-requests', {
+    headers: {
+      'x-user-email': adminEmail
+    }
+  });
+  return response as unknown as ApiResponse<SolicitudData[]>;
+}
+
+interface ApproveUserResponse {
+  usuario: UsuarioAceptado;
 }
 
 /**
@@ -158,13 +145,13 @@ export async function approveUserRequest(data: {
   password: string;
   acceso_finanzas?: boolean;
   adminEmail: string;
-}): Promise<ApiResponse<any>> {
-  try {
-    const response = await apiClient.post('/admin/approve-user', data);
-    return response as unknown as ApiResponse<any>;
-  } catch (error: any) {
-    throw error;
-  }
+}): Promise<ApiResponse<ApproveUserResponse>> {
+  const response = await apiClient.post('/admin/approve-user', data);
+  return response as unknown as ApiResponse<ApproveUserResponse>;
+}
+
+interface RejectUserResponse {
+  solicitud: SolicitudData;
 }
 
 /**
@@ -177,17 +164,13 @@ export async function rejectUserRequest(
   solicitud_id: string,
   reason: string,
   adminEmail: string
-): Promise<ApiResponse<any>> {
-  try {
-    const response = await apiClient.post('/admin/reject-user', {
-      solicitud_id,
-      reason,
-      adminEmail
-    });
-    return response as unknown as ApiResponse<any>;
-  } catch (error: any) {
-    throw error;
-  }
+): Promise<ApiResponse<RejectUserResponse>> {
+  const response = await apiClient.post('/admin/reject-user', {
+    solicitud_id,
+    reason,
+    adminEmail
+  });
+  return response as unknown as ApiResponse<RejectUserResponse>;
 }
 
 /**
@@ -196,15 +179,11 @@ export async function rejectUserRequest(
  */
 export async function getConfirmedUsers(
   adminEmail: string
-): Promise<ApiResponse<any[]>> {
-  try {
-    const response = await apiClient.get('/admin/confirmed-users', {
-      headers: {
-        'x-user-email': adminEmail
-      }
-    });
-    return response as unknown as ApiResponse<any[]>;
-  } catch (error: any) {
-    throw error;
-  }
+): Promise<ApiResponse<UsuarioAceptado[]>> {
+  const response = await apiClient.get('/admin/confirmed-users', {
+    headers: {
+      'x-user-email': adminEmail
+    }
+  });
+  return response as unknown as ApiResponse<UsuarioAceptado[]>;
 }

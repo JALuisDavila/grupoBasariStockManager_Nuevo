@@ -12,6 +12,7 @@ import {
   updateUbicacion,
   deleteUbicacion,
   getAllCajas,
+  getCajasConContenido,
   createCaja,
   updateCaja,
   deleteCaja,
@@ -398,6 +399,28 @@ export async function getAllCajasController(req: Request, res: Response): Promis
 }
 
 /**
+ * Obtener todas las cajas con su contenido (para el menú de gestión de cajas)
+ */
+export async function getCajasConContenidoController(req: Request, res: Response): Promise<void> {
+  try {
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
+    const cajas = await getCajasConContenido(userPais);
+    
+    res.status(200).json({
+      success: true,
+      data: cajas
+    });
+  } catch (error) {
+    console.error('Error al obtener cajas con contenido:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Error al obtener cajas con contenido',
+      error: error instanceof Error ? error.message : 'Error desconocido'
+    });
+  }
+}
+
+/**
  * Crear nueva caja
  */
 export async function createCajaController(req: Request, res: Response): Promise<void> {
@@ -444,6 +467,8 @@ export async function createCajaController(req: Request, res: Response): Promise
 
 /**
  * Actualizar caja
+ * RESTRICCIÓN: Solo se puede modificar codigo_caja desde el menú de gestión de cajas
+ * NO se permite modificar id_ubicacion ni estatus (eso lo manejan los movimientos)
  */
 export async function updateCajaController(req: Request, res: Response): Promise<void> {
   try {
@@ -460,16 +485,32 @@ export async function updateCajaController(req: Request, res: Response): Promise
 
     const { codigo_caja, id_ubicacion, estatus } = req.body;
 
+    // VALIDACIÓN: Solo permitir editar codigo_caja
+    // Si se intenta modificar ubicación o estatus, rechazar
+    if (id_ubicacion !== undefined || estatus !== undefined) {
+      res.status(403).json({
+        success: false,
+        message: 'No se permite modificar la ubicación o estatus de la caja desde este endpoint. Solo se puede editar el código de la caja.'
+      });
+      return;
+    }
+
+    if (!codigo_caja || codigo_caja.trim() === '') {
+      res.status(400).json({
+        success: false,
+        message: 'El código de caja es requerido'
+      });
+      return;
+    }
+
     const caja = await updateCaja(userPais, id, {
-      codigo_caja,
-      id_ubicacion: id_ubicacion ? Number(id_ubicacion) : undefined,
-      estatus
+      codigo_caja: codigo_caja.trim()
     });
 
     res.status(200).json({
       success: true,
       data: caja,
-      message: 'Caja actualizada exitosamente'
+      message: 'Código de caja actualizado exitosamente'
     });
   } catch (error) {
     console.error('Error al actualizar caja:', error);

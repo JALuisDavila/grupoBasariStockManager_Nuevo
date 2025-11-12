@@ -88,6 +88,24 @@ export interface Caja {
   updated_at: string;
 }
 
+export interface ProductoEnCajaDetalle {
+  id_producto: number;
+  sku: string;
+  descripcion: string;
+  cantidad: number;
+}
+
+export interface CajaConContenido {
+  id_caja: number;
+  codigo_caja: string;
+  id_ubicacion: number;
+  ubicacion_nombre: string;
+  estatus: 'activa' | 'cerrada' | 'inactiva';
+  productos: ProductoEnCajaDetalle[];
+  es_mixta: boolean;
+  total_productos: number;
+}
+
 // Respuestas de la API
 export interface InventoryResponse {
   success: boolean;
@@ -131,6 +149,12 @@ export interface CajasResponse {
   message?: string;
 }
 
+export interface CajasConContenidoResponse {
+  success: boolean;
+  data: CajaConContenido[];
+  message?: string;
+}
+
 // ==========================================
 // VISTAS DE STOCK
 // ==========================================
@@ -142,7 +166,7 @@ export async function getStockGeneral(): Promise<InventoryResponse> {
   try {
     const response = await apiClient.get('/inventory/stock/general');
     return response as unknown as InventoryResponse;
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error al obtener stock general:', error);
     throw error;
   }
@@ -172,7 +196,7 @@ export async function getResumenUbicaciones(): Promise<ResumenUbicacionesRespons
   try {
     const response = await apiClient.get('/inventory/stock/resumen-ubicaciones');
     return response as unknown as ResumenUbicacionesResponse;
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error al obtener resumen de ubicaciones:', error);
     throw error;
   }
@@ -185,7 +209,7 @@ export async function getStockPorUbicacion(): Promise<StockByLocationResponse> {
   try {
     const response = await apiClient.get('/inventory/stock/by-location');
     return response as unknown as StockByLocationResponse;
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error al obtener stock por ubicación:', error);
     throw error;
   }
@@ -199,7 +223,7 @@ export async function getStockIndividualPorUbicacion(idUbicacion?: number): Prom
     const params = idUbicacion ? { id_ubicacion: idUbicacion } : {};
     const response = await apiClient.get('/inventory/stock/individual-por-ubicacion', { params });
     return response as unknown as StockIndividualResponse;
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error al obtener stock individual por ubicación:', error);
     throw error;
   }
@@ -212,7 +236,7 @@ export async function getStockPorCaja(): Promise<StockByBoxResponse> {
   try {
     const response = await apiClient.get('/inventory/stock/by-box');
     return response as unknown as StockByBoxResponse;
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error al obtener stock por caja:', error);
     throw error;
   }
@@ -225,7 +249,7 @@ export async function getStockSuelto(): Promise<StockLooseResponse> {
   try {
     const response = await apiClient.get('/inventory/stock/loose');
     return response as unknown as StockLooseResponse;
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error al obtener stock suelto:', error);
     throw error;
   }
@@ -242,7 +266,7 @@ export async function getAllUbicaciones(): Promise<UbicacionesResponse> {
   try {
     const response = await apiClient.get('/inventory/locations');
     return response as unknown as UbicacionesResponse;
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error al obtener ubicaciones:', error);
     throw error;
   }
@@ -259,8 +283,36 @@ export async function getAllCajas(): Promise<CajasResponse> {
   try {
     const response = await apiClient.get('/inventory/boxes');
     return response as unknown as CajasResponse;
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Error al obtener cajas:', error);
+    throw error;
+  }
+}
+
+/**
+ * Obtener todas las cajas con su contenido (productos dentro)
+ */
+export async function getCajasConContenido(): Promise<CajasConContenidoResponse> {
+  try {
+    const response = await apiClient.get('/inventory/boxes-with-content');
+    return response as unknown as CajasConContenidoResponse;
+  } catch (error: unknown) {
+    console.error('Error al obtener cajas con contenido:', error);
+    throw error;
+  }
+}
+
+/**
+ * Actualizar código de caja (solo se permite editar codigo_caja)
+ */
+export async function updateCodigoCaja(idCaja: number, nuevoCodigo: string): Promise<{ success: boolean; message?: string }> {
+  try {
+    const response = await apiClient.put(`/inventory/boxes/${idCaja}`, {
+      codigo_caja: nuevoCodigo
+    });
+    return response as unknown as { success: boolean; message?: string };
+  } catch (error: unknown) {
+    console.error('Error al actualizar código de caja:', error);
     throw error;
   }
 }
@@ -268,6 +320,15 @@ export async function getAllCajas(): Promise<CajasResponse> {
 // ==========================================
 // TOP PRODUCTOS POR STOCK
 // ==========================================
-export async function getTopProductosPorStock(): Promise<any> {
+export interface TopProductosResponse {
+  success: boolean;
+  data: {
+    top_bajo?: unknown[];
+    top_alto?: unknown[];
+  };
+  message?: string;
+}
+
+export async function getTopProductosPorStock(): Promise<TopProductosResponse> {
   return apiClient.get('/inventory/top-stock');
 }

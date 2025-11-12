@@ -21,6 +21,7 @@ import {
   deleteUbicacionController,
   // Cajas
   getAllCajasController,
+  getCajasConContenidoController,
   createCajaController,
   updateCajaController,
   deleteCajaController
@@ -160,6 +161,13 @@ router.delete('/locations/:id', verifyAuth, validateWritePermission, deleteUbica
  * Obtener todas las cajas
  */
 router.get('/boxes', getAllCajasController);
+
+/**
+ * GET /api/inventory/boxes-with-content
+ * Obtener todas las cajas con su contenido (productos dentro)
+ * Incluye detección de cajas mixeadas (2+ productos)
+ */
+router.get('/boxes-with-content', getCajasConContenidoController);
 
 /**
  * POST /api/inventory/boxes

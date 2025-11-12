@@ -69,6 +69,26 @@ export interface UpdateCajaData {
   estatus?: 'activa' | 'cerrada' | 'inactiva';
 }
 
+// Producto dentro de una caja (para gestión de cajas)
+export interface ProductoEnCajaDetalle {
+  id_producto: number;
+  sku: string;
+  descripcion: string;
+  cantidad: number;
+}
+
+// Caja con su contenido completo
+export interface CajaConContenido {
+  id_caja: number;
+  codigo_caja: string;
+  id_ubicacion: number;
+  ubicacion_nombre: string;
+  estatus: 'activa' | 'cerrada' | 'inactiva';
+  productos: ProductoEnCajaDetalle[];
+  es_mixta: boolean; // true si tiene 2 o más productos diferentes
+  total_productos: number; // cantidad de productos diferentes
+}
+
 // ==========================================
 // INVENTARIO - STOCK
 // ==========================================

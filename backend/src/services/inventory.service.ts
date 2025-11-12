@@ -11,6 +11,8 @@ import type {
   Caja,
   CreateCajaData,
   UpdateCajaData,
+  CajaConContenido,
+  ProductoEnCajaDetalle,
   Stock,
   CreateStockData,
   UpdateStockData,
@@ -616,6 +618,83 @@ export async function getAllCajas(pais: string): Promise<Caja[]> {
     return data || [];
   } catch (error) {
     console.error('Error en getAllCajas:', error);
+    throw error;
+  }
+}
+
+/**
+ * Obtener todas las cajas con su contenido (productos dentro)
+ * Incluye flag es_mixta para detectar cajas con 2+ productos
+ */
+export async function getCajasConContenido(pais: string): Promise<CajaConContenido[]> {
+  try {
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
+    // 1. Obtener todas las cajas con su ubicación
+    const { data: cajas, error: errorCajas } = await db
+      .from('cajas')
+      .select(`
+        id_caja,
+        codigo_caja,
+        id_ubicacion,
+        estatus,
+        ubicaciones:id_ubicacion (nombre)
+      `)
+      .order('codigo_caja');
+
+    if (errorCajas) throw errorCajas;
+    if (!cajas) return [];
+
+    // 2. Para cada caja, obtener sus productos
+    const cajasConContenido: CajaConContenido[] = await Promise.all(
+      cajas.map(async (caja: any) => {
+        // Buscar productos en la caja (solo tipo 'general', con cantidad > 0)
+        const { data: stockData, error: errorStock } = await db
+          .from('stock')
+          .select(`
+            id_producto,
+            cantidad,
+            productos:id_producto (
+              sku,
+              descripcion
+            )
+          `)
+          .eq('id_caja', caja.id_caja)
+          .eq('tipo', 'general')
+          .gt('cantidad', 0);
+
+        if (errorStock) {
+          console.error(`Error al obtener stock de caja ${caja.id_caja}:`, errorStock);
+        }
+
+        // Mapear productos
+        const productos: ProductoEnCajaDetalle[] = stockData?.map((item: any) => ({
+          id_producto: item.id_producto,
+          sku: item.productos?.sku || 'N/A',
+          descripcion: item.productos?.descripcion || 'Sin descripción',
+          cantidad: item.cantidad
+        })) || [];
+
+        const totalProductos = productos.length;
+        const esMixta = totalProductos >= 2;
+
+        return {
+          id_caja: caja.id_caja,
+          codigo_caja: caja.codigo_caja,
+          id_ubicacion: caja.id_ubicacion,
+          ubicacion_nombre: caja.ubicaciones?.nombre || 'Sin ubicación',
+          estatus: caja.estatus,
+          productos,
+          es_mixta: esMixta,
+          total_productos: totalProductos
+        };
+      })
+    );
+
+    return cajasConContenido;
+  } catch (error) {
+    console.error('Error en getCajasConContenido:', error);
     throw error;
   }
 }

@@ -172,6 +172,15 @@ export function canAccessCajasMenu(rol: UserRole | undefined): boolean {
 }
 
 /**
+ * ¿Puede gestionar cajas (editar código de caja)?
+ * Solo admins (global/regional) y gestor_inventario
+ */
+export function canManageBoxes(rol: UserRole | undefined): boolean {
+  if (!rol) return false;
+  return rol === 'admin_global' || rol === 'admin_regional' || rol === 'gestor_inventario';
+}
+
+/**
  * ¿Puede hacer traslados de bodegas?
  * Admins y gestor_inventario
  */
