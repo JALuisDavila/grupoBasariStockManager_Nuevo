@@ -1,7 +1,8 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import { useCountry } from '../hooks/useCountry';
 import { canCreateCatalog } from '../utils/permissions';
+import { useDebounce } from '../hooks/useDebounce';
 import { Button } from '../components/Button';
 import { Input } from '../components/Input';
 import { Pagination } from '../components/Pagination';
@@ -76,6 +77,9 @@ export const Products: React.FC = () => {
   const [tableOrderBy, setTableOrderBy] = useState<string>('sku'); // Ordenar por SKU por defecto
   const [tableOrderDirection, setTableOrderDirection] = useState<'asc' | 'desc'>('asc'); // De menor a mayor
 
+  // Aplicar debounce al campo de búsqueda para evitar búsquedas en cada tecla
+  const debouncedTableSearch = useDebounce(tableSearch, 500);
+
   // Función para cambiar el ordenamiento
   const handleSort = (column: string) => {
     if (tableOrderBy === column) {
@@ -134,7 +138,7 @@ export const Products: React.FC = () => {
     if (viewMode === 'table') {
       loadProductsPaginated();
     }
-  }, [viewMode, currentPage, tableSearch, tableMarca, tableCategoria, tableProveedor, tableEstado, tableOrderBy, tableOrderDirection]);
+  }, [viewMode, currentPage, debouncedTableSearch, tableMarca, tableCategoria, tableProveedor, tableEstado, tableOrderBy, tableOrderDirection]);
 
   const loadInitialData = async () => {
     try {
@@ -181,7 +185,7 @@ export const Products: React.FC = () => {
       const filtros: ProductosFiltros = {
         page: currentPage,
         limit: itemsPerPage,
-        search: tableSearch || undefined,
+        search: debouncedTableSearch || undefined,
         marca_id: tableMarca ? parseInt(tableMarca) : undefined,
         categoria_id: tableCategoria ? parseInt(tableCategoria) : undefined,
         proveedor_id: tableProveedor ? parseInt(tableProveedor) : undefined,
@@ -759,7 +763,19 @@ export const Products: React.FC = () => {
             {/* Filtros avanzados para vista de tabla */}
             <div className="table-filters">
               <div className="table-filter-group">
-                <label className="table-filter-label">🔍 Buscar</label>
+                <label className="table-filter-label">
+                  🔍 Buscar
+                  {tableSearch !== debouncedTableSearch && (
+                    <span style={{ 
+                      marginLeft: '0.5rem', 
+                      fontSize: '0.75rem', 
+                      color: '#0ea5e9',
+                      fontWeight: 'normal'
+                    }}>
+                      ⏳ Buscando...
+                    </span>
+                  )}
+                </label>
                 <Input
                   type="text"
                   placeholder="SKU, EAN, Descripción..."
