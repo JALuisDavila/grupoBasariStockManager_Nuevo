@@ -5,7 +5,7 @@
 import ExcelJS from 'exceljs';
 import { getSupabaseClient, normalizarPais } from '../utils/db-selector.js';
 import { createMovimientosLote } from './movements.service.js';
-import type { ApiResponse } from '../types/index.js';
+import type { ApiResponse, ItemMovimientoTemporal, TipoMovimiento } from '../types/index.js';
 
 // ==========================================
 // INTERFACES
@@ -193,7 +193,7 @@ export async function validarArchivoExcel(
     const db = getSupabaseClient(paisNormalizado);
 
     const workbook = new ExcelJS.Workbook();
-    await workbook.xlsx.load(buffer);
+    await workbook.xlsx.load(Buffer.from(buffer));
 
     const worksheet = workbook.getWorksheet(1) || workbook.getWorksheet('Importación Ingresos');
     
@@ -407,10 +407,13 @@ export async function procesarImportacionMasiva(
 ): Promise<ApiResponse<any>> {
   try {
     // Mapear items validados al formato de createMovimientosLote
-    const itemsLote = items.map(item => ({
+    const itemsLote: ItemMovimientoTemporal[] = items.map(item => ({
       id_producto: item.id_producto,
+      producto_sku: item.sku,
+      producto_descripcion: item.descripcion,
       cantidad: item.cantidad,
       id_ubicacion_destino: item.id_ubicacion_destino,
+      ubicacion_destino_nombre: item.ubicacion_destino_nombre,
       caja_destino_codigo: item.caja_destino_codigo,
       tipo_stock_destino: item.tipo_stock_destino,
       id_ubicacion_origen: null,
@@ -423,7 +426,7 @@ export async function procesarImportacionMasiva(
 
     // Llamar a la función existente de creación de movimientos en lote
     const resultado = await createMovimientosLote(pais, {
-      tipo_movimiento: tipoMovimiento,
+      tipo_movimiento: tipoMovimiento as TipoMovimiento,
       items: itemsLote,
       id_proveedor: idProveedor,
       creado_por: usuarioId,

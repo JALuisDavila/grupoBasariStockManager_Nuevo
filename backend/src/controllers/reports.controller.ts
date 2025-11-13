@@ -21,7 +21,7 @@ export async function downloadStockReportController(req: Request, res: Response)
       res.status(400).json({
         success: false,
         message: result.message,
-        error: result.error
+        error: !result.success ? result.error : undefined
       });
       return;
     }
@@ -85,7 +85,7 @@ export async function downloadIndividualReportController(req: Request, res: Resp
       res.status(400).json({
         success: false,
         message: result.message,
-        error: result.error
+        error: !result.success ? result.error : undefined
       });
       return;
     }
@@ -151,7 +151,7 @@ export async function downloadMovementsReportController(req: Request, res: Respo
       res.status(400).json({
         success: false,
         message: result.message,
-        error: result.error
+        error: !result.success ? result.error : undefined
       });
       return;
     }

@@ -568,7 +568,7 @@ export async function generateStockReport(pais: string): Promise<ApiResponse<Buf
     return {
       success: true,
       message: 'Reporte de stock generado exitosamente',
-      data: buffer as Buffer
+      data: buffer
     };
 
   } catch (error) {
@@ -1175,7 +1175,7 @@ export async function generateIndividualReport(
     return {
       success: true,
       message: 'Reporte de inventario individual generado exitosamente',
-      data: buffer as Buffer,
+      data: buffer,
       nombreUbicacion: ubicacion.nombre,
       paisCapitalizado
     };
@@ -1357,7 +1357,7 @@ export async function generateMovementsReport(
       success: true,
       message: 'Reporte generado exitosamente',
       data: {
-        buffer: buffer as Buffer,
+        buffer,
         filename,
         paisCapitalizado
       }
@@ -1696,7 +1696,7 @@ async function createMovimientosInternosSheet(
       }
 
       if (trasladosCajas.length > 0) {
-        currentRow = addTrasladosTableToSheet(sheet, currentRow, 'TRASLADOS (CAJAS)', trasladosCajas, productosMap, marcasMap, ubicacionesMap, usuariosMap, cajasMap, 'caja');
+        currentRow = addTrasladosTableToSheet(sheet, currentRow, 'TRASLADOS (CAJAS)', trasladosCajas, productosMap, marcasMap, ubicacionesMap, usuariosMap, 'caja', cajasMap);
       }
     }
   }

@@ -1261,8 +1261,9 @@ async function manejarVaciarCajaAbastecimiento(pais: string, movimiento: Movimie
     // PASO 2: Eliminar TODO el stock de la caja (restar todo)
     for (const item of stockEnCaja) {
       const { id_stock, cantidad, id_producto, tipo } = item;
+      const producto = Array.isArray(item.productos) ? item.productos[0] : item.productos;
       
-      console.log(`   - Producto ${item.productos?.sku}: ${cantidad} unidades (tipo: ${tipo})`);
+      console.log(`   - Producto ${producto?.sku || id_producto}: ${cantidad} unidades (tipo: ${tipo})`);
 
       // Eliminar el registro de stock (vaciar la caja)
       const { error: errorDelete } = await db

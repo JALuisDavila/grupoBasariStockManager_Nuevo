@@ -22,8 +22,9 @@ import type {
   CreateMovimientoData,
   UpdateMovimientoData,
   CreateMovimientosLoteData,
-  MovimientosFiltros
-} from '../types';
+  MovimientosFiltros,
+  ItemMovimientoTemporal
+} from '../types/index.js';
 
 // ==========================================
 // GET /api/movements - Obtener todos los movimientos
@@ -182,7 +183,7 @@ export async function createMovimientosLoteController(req: Request, res: Respons
     }
 
     // Validar que todos los items tengan cantidad > 0
-    const itemsInvalidos = loteData.items.filter(item => item.cantidad <= 0);
+    const itemsInvalidos = loteData.items.filter((item: ItemMovimientoTemporal) => item.cantidad <= 0);
     if (itemsInvalidos.length > 0) {
       res.status(400).json({
         success: false,
