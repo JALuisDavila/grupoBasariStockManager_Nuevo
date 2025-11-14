@@ -193,7 +193,7 @@ export async function validarArchivoExcel(
     const db = getSupabaseClient(paisNormalizado);
 
     const workbook = new ExcelJS.Workbook();
-    await workbook.xlsx.load(Buffer.from(buffer));
+    await workbook.xlsx.load(buffer as any);
 
     const worksheet = workbook.getWorksheet(1) || workbook.getWorksheet('Importación Ingresos');
     
@@ -414,11 +414,11 @@ export async function procesarImportacionMasiva(
       cantidad: item.cantidad,
       id_ubicacion_destino: item.id_ubicacion_destino,
       ubicacion_destino_nombre: item.ubicacion_destino_nombre,
-      caja_destino_codigo: item.caja_destino_codigo,
+      caja_destino_codigo: item.caja_destino_codigo ?? undefined,
       tipo_stock_destino: item.tipo_stock_destino,
-      id_ubicacion_origen: null,
-      id_caja_origen: null,
-      tipo_stock_origen: null
+      id_ubicacion_origen: undefined,
+      id_caja_origen: undefined,
+      tipo_stock_origen: undefined
     }));
 
     // Usar el primer proveedor (asumiendo que todos tienen el mismo proveedor en un lote)

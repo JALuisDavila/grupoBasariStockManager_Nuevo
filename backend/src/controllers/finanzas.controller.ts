@@ -336,7 +336,7 @@ export class FinanzasController {
 
       // Parsear archivo Excel
       const workbook = new ExcelJS.Workbook();
-      await workbook.xlsx.load(Buffer.from(file.buffer));
+      await workbook.xlsx.load(file.buffer as any);
       
       const worksheet = workbook.worksheets[0];
       
@@ -459,7 +459,7 @@ export class FinanzasController {
 
       // Parsear archivo Excel
       const workbook = new ExcelJS.Workbook();
-      await workbook.xlsx.load(Buffer.from(file.buffer));
+      await workbook.xlsx.load(file.buffer as any);
       
       const worksheet = workbook.worksheets[0];
       

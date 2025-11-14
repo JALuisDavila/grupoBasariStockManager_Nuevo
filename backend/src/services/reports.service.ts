@@ -568,7 +568,7 @@ export async function generateStockReport(pais: string): Promise<ApiResponse<Buf
     return {
       success: true,
       message: 'Reporte de stock generado exitosamente',
-      data: buffer
+      data: buffer as any
     };
 
   } catch (error) {
@@ -1175,7 +1175,7 @@ export async function generateIndividualReport(
     return {
       success: true,
       message: 'Reporte de inventario individual generado exitosamente',
-      data: buffer,
+      data: buffer as any,
       nombreUbicacion: ubicacion.nombre,
       paisCapitalizado
     };
@@ -1357,7 +1357,7 @@ export async function generateMovementsReport(
       success: true,
       message: 'Reporte generado exitosamente',
       data: {
-        buffer,
+        buffer: buffer as any,
         filename,
         paisCapitalizado
       }
