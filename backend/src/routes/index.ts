@@ -18,6 +18,26 @@ import bulkImportRoutes from './bulk-import.routes.js';
 
 const router = Router();
 
+// Ruta raíz del API: GET /api
+router.get('/', (req, res) => {
+  res.json({
+    success: true,
+    message: 'API de Grupo Basari Stock Manager funcionando correctamente 🚀',
+    version: '1.0.0',
+    endpoints: {
+      auth: '/api/auth',
+      user: '/api/user',
+      admin: '/api/admin',
+      products: '/api/products',
+      inventory: '/api/inventory',
+      movements: '/api/movements',
+      finanzas: '/api/finanzas',
+      reports: '/api/reports',
+      config: '/api/config'
+    }
+  });
+});
+
 // Rutas de autenticación: /api/auth/*
 router.use('/auth', authRoutes);
 
