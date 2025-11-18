@@ -20,16 +20,43 @@ const app = express();
 // Render.com asigna automáticamente el puerto a través de process.env.PORT
 // Si no está definido (desarrollo local), usar 5000
 const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 5000;
-const FRONTEND_URL = process.env.FRONTEND_URL || "http://localhost:5173";
+
+// URLs permitidas para CORS (desarrollo y producción)
+const FRONTEND_URLS = process.env.FRONTEND_URLS 
+  ? process.env.FRONTEND_URLS.split(',').map(url => url.trim())
+  : [
+      "http://localhost:5173", // Desarrollo local
+      "https://grupobasaristock.basariworld.co" // Producción Netlify
+    ];
+
+// Si hay FRONTEND_URL (singular) también lo agregamos para compatibilidad
+if (process.env.FRONTEND_URL && !FRONTEND_URLS.includes(process.env.FRONTEND_URL)) {
+  FRONTEND_URLS.push(process.env.FRONTEND_URL);
+}
 
 // ==========================================
 // MIDDLEWARES GLOBALES
 // ==========================================
 
-// CORS - Permitir peticiones del frontend
+// CORS - Permitir peticiones del frontend (múltiples orígenes)
 app.use(cors({
-  origin: FRONTEND_URL,
-  credentials: true
+  origin: (origin, callback) => {
+    // Permitir requests sin origin (Postman, curl, etc.)
+    if (!origin) {
+      return callback(null, true);
+    }
+    
+    // Verificar si el origin está en la lista permitida
+    if (FRONTEND_URLS.includes(origin)) {
+      callback(null, true);
+    } else {
+      console.warn(`⚠️ CORS bloqueado para origin: ${origin}`);
+      callback(new Error('No permitido por CORS'));
+    }
+  },
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-User-Id', 'X-User-Email', 'X-User-Pais']
 }));
 
 // Body parser - Leer JSON en requests
@@ -71,7 +98,7 @@ app.listen(PORT, '0.0.0.0', () => {
   } else {
     console.log(`📌 Usando puerto por defecto: 5000 (desarrollo local)`);
   }
-  console.log(`🌐 Frontend permitido: ${FRONTEND_URL}`);
+  console.log(`🌐 Frontends permitidos: ${FRONTEND_URLS.join(', ')}`);
   console.log(`📡 API disponible en: /api`);
   console.log(`🚀 Servidor listo para recibir peticiones`);
 });

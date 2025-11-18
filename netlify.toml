@@ -6,10 +6,10 @@
   # Directorio del proyecto frontend
   base = "frontend"
   
-  # Comando para construir el proyecto
-  command = "npm run build"
+  # Comando para construir el proyecto (ejecutado desde el directorio base)
+  command = "npm install && npm run build"
   
-  # Directorio donde se genera el build
+  # Directorio donde se genera el build (relativo al directorio base)
   publish = "dist"
 
 # Variables de entorno (también configúralas en Netlify UI)
