@@ -26,7 +26,7 @@ apiClient.interceptors.request.use(
     const paisSeleccionado = localStorage.getItem('pais_seleccionado') || 'mexico';
     config.headers['X-User-Pais'] = paisSeleccionado;
     
-    // Agregar userId para autenticación
+    // Agregar userId y email para autenticación
     // Usar sessionStorage para sesiones independientes por pestaña
     const authUser = sessionStorage.getItem('authenticated_user');
     if (authUser) {
@@ -34,6 +34,10 @@ apiClient.interceptors.request.use(
         const userData = JSON.parse(authUser);
         if (userData?.id) {
           config.headers['X-User-Id'] = userData.id;
+        }
+        // Agregar email para validación de permisos
+        if (userData?.email) {
+          config.headers['X-User-Email'] = userData.email;
         }
       } catch (error) {
         console.error('Error al parsear authenticated_user:', error);
