@@ -3,13 +3,16 @@
 // Helper centralizado para obtener la URL del backend
 // ==========================================
 
+let hasShownError = false;
+
 /**
  * Obtiene la URL base del API según el entorno
  * 
  * Prioridad:
  * 1. Variable de entorno VITE_API_URL (si está configurada)
- * 2. Detección automática de producción (window.location.origin)
- * 3. Fallback a localhost para desarrollo
+ * 2. Fallback a localhost para desarrollo
+ * 
+ * IMPORTANTE: En producción, VITE_API_URL DEBE estar configurada en Netlify
  */
 export function getApiUrl(): string {
   // Si hay variable de entorno, usarla directamente
@@ -23,14 +26,23 @@ export function getApiUrl(): string {
   const isProduction = import.meta.env.PROD || window.location.hostname !== 'localhost';
   
   if (isProduction) {
-    // En producción, usar la URL del backend de Render
-    // IMPORTANTE: Configurar VITE_API_URL en Netlify para producción
-    // Si no está configurada, intentar detectar automáticamente
-    // Por defecto usar la URL común de Render (ajustar si es diferente)
-    const productionApiUrl = 'https://grupobasari-stockmanager-backend.onrender.com/api';
-    console.warn('⚠️ VITE_API_URL no configurada. Usando URL por defecto de Render:', productionApiUrl);
-    console.warn('💡 Configura VITE_API_URL en Netlify (Site settings → Environment variables)');
-    return productionApiUrl;
+    // En producción, SIEMPRE requerir VITE_API_URL configurada
+    // No usar URL por defecto para evitar errores de CORS
+    if (!hasShownError) {
+      hasShownError = true;
+      const errorMsg = '❌ ERROR: VITE_API_URL no configurada en Netlify\n\n' +
+        'Configúrala en: Site settings → Environment variables\n' +
+        'Variable: VITE_API_URL\n' +
+        'Valor: https://tu-backend.onrender.com/api\n\n' +
+        'Luego redespliega el sitio.';
+      
+      console.error(errorMsg);
+      // No usar alert porque es molesto, solo console.error
+    }
+    
+    // Retornar una URL vacía para que falle de forma clara
+    // Esto evitará que se hagan peticiones a URLs incorrectas
+    return '';
   }
 
   // Desarrollo local
