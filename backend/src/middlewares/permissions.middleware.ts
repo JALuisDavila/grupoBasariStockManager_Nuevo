@@ -76,19 +76,29 @@ export async function validateWritePermission(
       return;
     }
 
-    // Obtener país del usuario desde perfiles
-    const paisUsuario = usuario.pais || 'mexico';
+    // Obtener país del usuario desde perfiles y normalizarlo
+    const paisUsuarioRaw = usuario.pais || 'mexico';
+    const paisUsuario = normalizarPais(paisUsuarioRaw);
+
+    // Log de depuración
+    console.log('🔍 [PERMISSIONS] Validación de permisos:', {
+      userId: perfilId,
+      paisUsuarioRaw,
+      paisUsuario,
+      paisObjetivo,
+      rol: usuario.rol,
+      acceso_finanzas: usuario.acceso_finanzas
+    });
 
     // EXCEPCIÓN 1: admin_global tiene acceso total a ambas BDs
     if (usuario.rol === 'admin_global') {
-      if (process.env.NODE_ENV === 'development') {
-        console.log(`👑 [PERMISSIONS] Admin global: acceso total permitido en ${paisObjetivo}`);
-      }
+      console.log(`👑 [PERMISSIONS] Admin global: acceso total permitido en ${paisObjetivo}`);
       next();
       return;
     }
 
     // VALIDACIÓN: Solo puede escribir en su país de origen
+    // IMPORTANTE: Normalizar ambos países antes de comparar
     if (paisUsuario !== paisObjetivo) {
       // EXCEPCIÓN 2: Finanzas puede escribir en ambas BDs si tiene acceso
       const esRutaFinanzas = req.path.includes('/finanzas');
