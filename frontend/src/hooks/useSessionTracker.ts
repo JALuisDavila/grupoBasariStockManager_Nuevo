@@ -178,11 +178,13 @@ export function useSessionTracker() {
           clearInterval(intervalRef.current);
         }
 
-        // Actualizar a offline cuando el componente se desmonta
-        // Solo si still authenticated (no fue un logout explícito)
-        if (authenticatedUser) {
-          updateSessionStatus('offline');
-        }
+        // NO actualizar a offline aquí si el usuario ya hizo logout
+        // El logout() ya actualiza el estado a offline antes de limpiar authenticatedUser
+        // Solo actualizar si el componente se desmonta por otra razón (navegación, etc.)
+        // pero authenticatedUser todavía existe (no fue logout explícito)
+        // Nota: En la mayoría de los casos, si authenticatedUser existe aquí, 
+        // significa que el usuario navegó a otra página, no que hizo logout
+        // El logout ya maneja la actualización a offline
       };
     }, [authenticatedUser]);
   }

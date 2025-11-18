@@ -157,7 +157,7 @@ export async function createConfigUsuario(data: CreateConfigUsuarioData): Promis
 
     // Validar que el usuario exista
     const { data: usuario, error: errorUsuario } = await db
-      .from('usuarios_aceptados')
+      .from('perfiles')
       .select('id')
       .eq('id', data.id_usuario)
       .single();

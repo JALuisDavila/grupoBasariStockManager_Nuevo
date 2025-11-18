@@ -46,10 +46,13 @@ export function WaitingApproval() {
 
     setIsChecking(true);
     try {
-      const response = await checkUserStatus(user.clerkUserId);
+      // Usar email en lugar de id_auth porque el usuario aún no se crea en Supabase Auth
+      const response = await checkUserStatus(user.email);
 
       if (response.success && response.data) {
-        const newStatus = response.data.status;
+        // Convertir estado del backend (pendiente/aprobado/rechazado) a formato del frontend (pending/approved/rejected)
+        const estadoBackend = response.data.estado;
+        const newStatus = estadoBackend === 'pendiente' ? 'pending' : estadoBackend === 'aprobado' ? 'approved' : 'rejected';
         
         // Si el estado cambió, actualizar
         if (newStatus !== user.status) {

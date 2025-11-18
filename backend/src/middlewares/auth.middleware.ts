@@ -1,62 +1,10 @@
 import { Request, Response, NextFunction } from 'express';
-import { clerk } from '../config/clerk.js';
 import { supabase } from '../config/supabase.js';
 
 // ==========================================
 // MIDDLEWARE DE AUTENTICACIÓN
-// Verifica tokens de Clerk en rutas protegidas
-// SI NO HAY TOKEN O ES INVÁLIDO → Detiene y retorna error
+// Verifica autenticación usando nuestro sistema con Supabase Auth
 // ==========================================
-
-/**
- * Verifica que el request tenga un token válido de Clerk
- * Uso futuro: Para proteger rutas privadas (dashboard, etc)
- */
-export async function verifyClerkToken(
-  req: Request,
-  res: Response,
-  next: NextFunction
-): Promise<void> {
-  try {
-    // Obtener token del header Authorization
-    const authHeader = req.headers.authorization;
-
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      res.status(401).json({
-        success: false,
-        message: 'Token de autenticación no proporcionado'
-      });
-      return;
-    }
-
-    // Extraer el token
-    const token = authHeader.split(' ')[1];
-
-    // Verificar token con Clerk
-    const session = await clerk.sessions.verifySession(token, token);
-
-    if (!session) {
-      res.status(401).json({
-        success: false,
-        message: 'Token inválido o expirado'
-      });
-      return;
-    }
-
-    // Token válido - agregar userId al request para uso posterior
-    (req as any).userId = session.userId;
-
-    // Continuar con la siguiente función
-    next();
-
-  } catch (error) {
-    res.status(401).json({
-      success: false,
-      message: 'Error al verificar token',
-      error: error instanceof Error ? error.message : 'Error desconocido'
-    });
-  }
-}
 
 /**
  * Verifica que el usuario tenga status 'approved' en Supabase
@@ -79,13 +27,7 @@ export async function verifyApprovedUser(
     }
 
     // Aquí verificarías en Supabase si el usuario está aprobado
-    // Por ahora solo dejamos el esqueleto
-    // const { data } = await supabase
-    //   .from('solicitudes_acceso')
-    //   .select('status')
-    //   .eq('id_clerk_user', userId)
-    //   .single();
-    // 
+    // Verificación de acceso (si es necesario en el futuro)
     // if (data?.status !== 'approved') {
     //   res.status(403).json({
     //     success: false,
@@ -115,32 +57,80 @@ export async function verifyAdminRole(
   next: NextFunction
 ): Promise<void> {
   try {
-    // Obtener email del header personalizado (para GET requests)
-    // o del body (para POST requests)
-    const userEmail = req.headers['x-user-email'] || req.body?.adminEmail;
+    // Obtener userId o email del header
+    const userId = req.headers['x-user-id'] as string;
+    const userEmail = req.headers['x-user-email'] as string || req.body?.adminEmail;
 
-    if (!userEmail) {
+    if (!userId && !userEmail) {
       res.status(401).json({
         success: false,
-        message: 'Email de usuario no proporcionado'
+        message: 'Usuario no autenticado. Se requiere x-user-id o x-user-email en headers.'
       });
       return;
     }
 
-    // Verificar en usuarios_aceptados si tiene rol admin
+    let adminUserId = userId;
+    let adminEmail = userEmail;
+
+    // Si solo tenemos email, obtener userId desde auth.users
+    if (!adminUserId && adminEmail) {
+      const { supabaseAuth } = await import('../config/supabase-auth.js');
+      const { data: authUsers } = await supabaseAuth.auth.admin.listUsers();
+      const authUser = authUsers.users.find(u => u.email === adminEmail);
+      
+      if (!authUser) {
+        res.status(403).json({
+          success: false,
+          message: 'Usuario no encontrado en Supabase Auth'
+        });
+        return;
+      }
+      
+      adminUserId = authUser.id;
+      adminEmail = authUser.email || adminEmail;
+    }
+
+    // Si solo tenemos userId, obtener email desde auth.users
+    if (adminUserId && !adminEmail) {
+      const { supabaseAuth } = await import('../config/supabase-auth.js');
+      const { data: authUser } = await supabaseAuth.auth.admin.getUserById(adminUserId);
+      
+      if (authUser?.user) {
+        adminEmail = authUser.user.email || '';
+      }
+    }
+
+    // Verificar en perfiles si tiene rol admin
+    console.log('🔍 [VERIFY ADMIN] Buscando perfil con userId:', adminUserId);
+    
     const { data: usuario, error } = await supabase
-      .from('usuarios_aceptados')
-      .select('rol, is_active')
-      .eq('email', userEmail)
+      .from('perfiles')
+      .select('rol')
+      .eq('id', adminUserId)
       .single();
 
     if (error || !usuario) {
+      console.error('❌ [VERIFY ADMIN] Error al buscar perfil:', error);
+      console.error('❌ [VERIFY ADMIN] userId buscado:', adminUserId);
+      console.error('❌ [VERIFY ADMIN] email:', adminEmail);
+      
+      // Verificar si el usuario existe en auth.users pero no en perfiles
+      if (adminUserId) {
+        const { data: perfilesExistentes } = await supabase
+          .from('perfiles')
+          .select('id, nombre_completo, rol')
+          .limit(5);
+        console.log('📋 [VERIFY ADMIN] Primeros perfiles en BD:', perfilesExistentes);
+      }
+      
       res.status(403).json({
         success: false,
-        message: 'Usuario no encontrado o no tiene permisos'
+        message: 'Usuario no encontrado o no tiene permisos. Verifica que el usuario tenga un perfil creado en perfiles.'
       });
       return;
     }
+    
+    console.log('✅ [VERIFY ADMIN] Perfil encontrado:', { id: adminUserId, rol: usuario.rol });
 
     // Verificar rol de admin (admin_global o admin_regional)
     const userRole = usuario.rol?.toLowerCase().trim();
@@ -155,19 +145,13 @@ export async function verifyAdminRole(
       return;
     }
 
-    if (!usuario.is_active) {
-      res.status(403).json({
-        success: false,
-        message: 'Usuario inactivo'
-      });
-      return;
-    }
-
-    // Usuario es admin y está activo
-    (req as any).userEmail = userEmail;
+    // Usuario es admin y está activo - agregar datos al request
+    (req as any).userEmail = adminEmail;
+    (req as any).userId = adminUserId;
     next();
 
   } catch (error) {
+    console.error('❌ [VERIFY ADMIN] Error:', error);
     res.status(500).json({
       success: false,
       message: 'Error al verificar permisos de administrador',

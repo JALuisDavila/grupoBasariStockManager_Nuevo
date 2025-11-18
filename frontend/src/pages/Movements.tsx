@@ -635,39 +635,63 @@ export function Movements() {
             setUbicacionInput(response.data.ubicacion_recomendada.id_ubicacion.toString());
           }
           
-          setSuccess(`✅ Producto encontrado - Stock total: ${response.data.stock_total} unidades`);
+          // Mensaje con información del stock
+          const stockMsg = response.data.stock_total > 0 
+            ? `✅ Producto encontrado - Stock total: ${response.data.stock_total} unidades`
+            : '✅ Producto encontrado - Sin stock disponible';
+          setSuccess(stockMsg);
           setTimeout(() => setSuccess(null), 4000);
         } else {
-          setErrorProducto('Producto no encontrado o sin stock disponible');
+          const errorMsg = response?.message || 'Producto no encontrado o sin stock disponible';
+          setErrorProducto(errorMsg);
         }
       } else {
-        // Para otros movimientos, búsqueda simple
-        const producto = productos.find(p => 
-          p.sku.toLowerCase() === sku.toLowerCase() || 
-          p.ean?.toLowerCase() === sku.toLowerCase()
-        );
-
-        if (producto) {
-          setProductoEncontrado(producto);
-          // Para ingresos, necesitamos obtener el stock general también
-          // Hacer una llamada al endpoint de búsqueda para obtener stock_total
-          let stockTotal = 0;
-          try {
-            const stockResponse = await apiClient.get(`/inventory/search/${sku.trim()}`) as ApiResponse<BusquedaStockResponse>;
-            if (stockResponse && stockResponse.success && stockResponse.data) {
-              stockTotal = stockResponse.data.stock_total || 0;
-              setStockGeneral(stockTotal);
-            }
-          } catch (err) {
-            // Si falla, establecer stock en 0
-            stockTotal = 0;
-            setStockGeneral(0);
-          }
+        // Para otros movimientos (ingresos, ajustes, etc.), buscar en el backend
+        // Usar el endpoint de búsqueda que busca por SKU o EAN
+        try {
+          const stockResponse = await apiClient.get(`/inventory/search/${sku.trim()}`) as ApiResponse<BusquedaStockResponse>;
           
-          setSuccess(`✅ Producto encontrado: ${producto.descripcion} - Stock actual: ${stockTotal} unidades`);
-          setTimeout(() => setSuccess(null), 4000);
-        } else{
-          setErrorProducto('Producto no encontrado. Verifica el SKU o EAN');
+          if (stockResponse && stockResponse.success && stockResponse.data && stockResponse.data.producto) {
+            setProductoEncontrado(stockResponse.data.producto);
+            const stockTotal = stockResponse.data.stock_total || 0;
+            console.log('📊 [BÚSQUEDA PRODUCTO] Stock total obtenido:', stockTotal);
+            setStockGeneral(stockTotal);
+            console.log('📊 [BÚSQUEDA PRODUCTO] stockGeneral actualizado a:', stockTotal);
+            
+            setSuccess(`✅ Producto encontrado: ${stockResponse.data.producto.descripcion} - Stock actual: ${stockTotal} unidades`);
+            setTimeout(() => setSuccess(null), 4000);
+          } else {
+            // Si no se encuentra, intentar buscar en el array local como fallback
+            const producto = productos.find(p => 
+              p.sku.toLowerCase() === sku.toLowerCase() || 
+              p.ean?.toLowerCase() === sku.toLowerCase()
+            );
+
+            if (producto) {
+              setProductoEncontrado(producto);
+              setStockGeneral(0);
+              setSuccess(`✅ Producto encontrado: ${producto.descripcion}`);
+              setTimeout(() => setSuccess(null), 4000);
+            } else {
+              setErrorProducto('Producto no encontrado. Verifica el SKU o EAN');
+            }
+          }
+        } catch (err) {
+          console.error('Error al buscar producto en backend:', err);
+          // Fallback: buscar en array local
+          const producto = productos.find(p => 
+            p.sku.toLowerCase() === sku.toLowerCase() || 
+            p.ean?.toLowerCase() === sku.toLowerCase()
+          );
+
+          if (producto) {
+            setProductoEncontrado(producto);
+            setStockGeneral(0);
+            setSuccess(`✅ Producto encontrado: ${producto.descripcion}`);
+            setTimeout(() => setSuccess(null), 4000);
+          } else {
+            setErrorProducto('Producto no encontrado. Verifica el SKU o EAN');
+          }
         }
       }
     } catch (error) {
@@ -860,11 +884,39 @@ export function Movements() {
         
         setTimeout(() => setSuccess(null), 4000);
       } else {
-        setError('Caja no encontrada o sin stock disponible');
+        // Si response.success es false, usar el mensaje del response
+        const errorMessage = response?.message || 'Caja no encontrada';
+        const errorCode = (response as any)?.error;
+        
+        if (errorCode === 'NOT_FOUND') {
+          setError('❌ Caja no encontrada. Verifica el código de la caja.');
+        } else if (errorCode === 'INVALID_STATUS') {
+          setError('⚠️ La caja existe pero está inactiva. Solo se pueden usar cajas activas.');
+        } else if (errorCode === 'EMPTY_BOX') {
+          setError('⚠️ La caja está vacía o no tiene stock disponible.');
+        } else {
+          setError(errorMessage);
+        }
       }
     } catch (error) {
       console.error('Error al buscar caja:', error);
-      setError('Caja no encontrada, inactiva o vacía');
+      
+      // Manejar errores de red o del servidor
+      const errorResponse = (error as any)?.response?.data;
+      if (errorResponse) {
+        const errorCode = errorResponse.error;
+        if (errorCode === 'NOT_FOUND') {
+          setError('❌ Caja no encontrada. Verifica el código de la caja.');
+        } else if (errorCode === 'INVALID_STATUS') {
+          setError('⚠️ La caja existe pero está inactiva. Solo se pueden usar cajas activas.');
+        } else if (errorCode === 'EMPTY_BOX') {
+          setError('⚠️ La caja está vacía o no tiene stock disponible.');
+        } else {
+          setError(errorResponse.message || 'Error al buscar la caja');
+        }
+      } else {
+        setError('Error al buscar la caja. Verifica tu conexión.');
+      }
     } finally {
       setLoading(false);
     }
@@ -874,7 +926,7 @@ export function Movements() {
   // MANEJO DEL FORMULARIO
   // ==========================================
 
-  const handleAddItem = () => {
+  const handleAddItem = async () => {
     // ===== CASO ESPECIAL: VACIAR CAJA POR ABASTECIMIENTO =====
     // Este ajuste se maneja directamente en su propia UI (botón "Vaciar Caja Completa")
     if (tipoMovimiento === 'ajuste' && tipoAjuste === 'vaciar_caja_abastecimiento') {
@@ -1130,6 +1182,22 @@ export function Movements() {
       tipoMovimiento
     );
 
+    // Asegurar que tenemos el stock actual antes de agregar el item
+    // Si stockGeneral es 0 pero el producto existe, intentar obtenerlo nuevamente
+    let stockActualFinal = stockGeneral;
+    if (stockActualFinal === 0 && productoEncontrado.id_producto) {
+      console.log('⚠️ [AGREGAR ITEM] stockGeneral es 0, intentando obtener stock del backend...');
+      try {
+        const stockResponse = await apiClient.get(`/inventory/search/${productoEncontrado.sku.trim()}`) as ApiResponse<BusquedaStockResponse>;
+        if (stockResponse && stockResponse.success && stockResponse.data) {
+          stockActualFinal = stockResponse.data.stock_total || 0;
+          console.log('✅ [AGREGAR ITEM] Stock obtenido del backend:', stockActualFinal);
+        }
+      } catch (err) {
+        console.error('❌ [AGREGAR ITEM] Error al obtener stock:', err);
+      }
+    }
+
     // Crear item temporal
     const newItem: MovementItem = {
       id: Date.now(), // ID temporal
@@ -1150,10 +1218,14 @@ export function Movements() {
         : null,
       tipo_stock: (MOVIMIENTOS_SALIDA.includes(tipoMovimiento) || tipoMovimiento === 'traslado_bodegas') ? 'general' : tipoStockInput,
       // ✅ Nuevos campos para disponibilidad futura
-      stock_actual: stockGeneral,
+      stock_actual: stockActualFinal,
       disponibilidad_futura: disponibilidadFutura,
       id_producto: productoEncontrado.id_producto
     };
+
+    console.log('📦 [AGREGAR ITEM] Agregando item con stock_actual:', stockActualFinal);
+    console.log('📦 [AGREGAR ITEM] stockGeneral original:', stockGeneral);
+    console.log('📦 [AGREGAR ITEM] Item completo:', newItem);
 
     setTempItems([...tempItems, newItem]);
     setSuccess(`✅ ${productoEncontrado.descripcion} agregado a la lista`);
@@ -1206,7 +1278,15 @@ export function Movements() {
         id_canal: MOVIMIENTOS_SALIDA.includes(tipoMovimiento) ? parseInt(canalId) : null,
         numero_envio_full: numeroEnvioFull.trim() || null,
         items: tempItems.map(item => {
-          const idProducto = productoEncontrado?.id_producto || productos.find(p => p.sku === item.sku)?.id_producto;
+          // El id_producto ya está guardado en el item cuando se agregó (línea 1205)
+          // Si por alguna razón no está, intentar obtenerlo del array de productos como fallback
+          const idProducto = item.id_producto || productos.find(p => p.sku === item.sku)?.id_producto;
+          
+          // Validar que tenemos id_producto antes de continuar
+          if (!idProducto) {
+            console.error('❌ Error: No se pudo obtener id_producto para el item:', item);
+            throw new Error(`No se pudo obtener el ID del producto para ${item.sku}. Por favor, elimina este item y agrégalo nuevamente.`);
+          }
           
           // Para movimientos de salida, la caja y ubicación son de ORIGEN (de donde sale el stock)
           const esMovimientoSalida = MOVIMIENTOS_SALIDA.includes(tipoMovimiento);
@@ -1239,9 +1319,12 @@ export function Movements() {
       };
 
       // Llamar al endpoint de movimientos usando apiClient (para que pase por el interceptor)
+      // NOTA: apiClient ya retorna response.data directamente (ver interceptor en client.ts)
       const result = await apiClient.post('/movements/batch', movimientoData);
 
-      if (result.data.success) {
+      console.log('📦 [GUARDAR MOVIMIENTO] Respuesta del backend:', result);
+
+      if (result && result.success) {
         setSuccess('✅ Movimiento guardado como PENDIENTE');
         setTempItems([]);
         setShowForm(false);
@@ -1255,7 +1338,9 @@ export function Movements() {
         
         setTimeout(() => setSuccess(null), 3000);
       } else {
-        setError(result.data.message || 'Error al guardar el movimiento');
+        const errorMessage = result?.message || 'Error al guardar el movimiento';
+        console.error('❌ [GUARDAR MOVIMIENTO] Error en respuesta:', errorMessage);
+        setError(errorMessage);
         setLoading(false);
       }
     } catch (error) {
@@ -1298,17 +1383,22 @@ export function Movements() {
     
     try {
       // Llamar al endpoint para aprobar el movimiento usando apiClient
+      // NOTA: apiClient ya retorna response.data directamente (ver interceptor en client.ts)
       const result = await apiClient.patch(`/movements/${movimiento.id_movimiento}`, {
         estado: 'aprobado',
         aprobado_por: authenticatedUser?.id || '' // ID del usuario actual
       });
 
-      if (result.data.success) {
+      console.log('✅ [APROBAR MOVIMIENTO] Respuesta del backend:', result);
+
+      if (result && result.success) {
         setSuccess(`✅ Movimiento #${movimiento.id_movimiento} APROBADO. Stock actualizado.`);
         loadMovements();
         setTimeout(() => setSuccess(null), 3000);
       } else {
-        setError(result.data.message || 'Error al aprobar el movimiento');
+        const errorMessage = result?.message || 'Error al aprobar el movimiento';
+        console.error('❌ [APROBAR MOVIMIENTO] Error en respuesta:', errorMessage);
+        setError(errorMessage);
       }
     } catch (error) {
       console.error('Error al aprobar movimiento:', error);
@@ -1336,17 +1426,22 @@ export function Movements() {
         aprobado_por: authenticatedUser?.id || '' // ID del usuario actual
       };
 
-      console.log('📤 Enviando rechazo:', payload);
+      console.log('📤 [RECHAZAR MOVIMIENTO] Enviando rechazo:', payload);
 
       // Llamar al endpoint para rechazar usando apiClient
+      // NOTA: apiClient ya retorna response.data directamente (ver interceptor en client.ts)
       const result = await apiClient.patch(`/movements/${movimiento.id_movimiento}`, payload);
 
-      if (result.data.success) {
+      console.log('❌ [RECHAZAR MOVIMIENTO] Respuesta del backend:', result);
+
+      if (result && result.success) {
         setSuccess(`✅ Movimiento #${movimiento.id_movimiento} RECHAZADO. Reserva devuelta al stock.`);
         loadMovements();
         setTimeout(() => setSuccess(null), 3000);
       } else {
-        setError(result.data.message || 'Error al rechazar el movimiento');
+        const errorMessage = result?.message || 'Error al rechazar el movimiento';
+        console.error('❌ [RECHAZAR MOVIMIENTO] Error en respuesta:', errorMessage);
+        setError(errorMessage);
       }
     } catch (error) {
       console.error('Error al rechazar movimiento:', error);
@@ -1652,16 +1747,30 @@ export function Movements() {
                         </div>
                       </div>
 
-                      {/* Info del stock encontrado */}
-                      {ubicacionRecomendada && (
-                        <div className="stock-info-card" style={{ marginTop: '1rem' }}>
-                          <div className="stock-header">
-                            <span className="stock-icon">📦</span>
-                            <div>
-                              <h4>{productoEncontrado?.sku} - {productoEncontrado?.descripcion}</h4>
-                              <p className="stock-subtitle">
-                                Stock suelto: <strong>{ubicacionRecomendada.cantidad_suelto} piezas</strong> en {ubicacionRecomendada.ubicacion_nombre}
-                              </p>
+                      {/* Info del producto y stock encontrado */}
+                      {productoEncontrado && (
+                        <div className="stock-info-card" style={{ marginTop: '1rem', padding: '1rem', backgroundColor: isDarkMode ? '#1f2937' : '#f0f9ff', borderRadius: '8px', border: `1px solid ${isDarkMode ? '#374151' : '#bfdbfe'}` }}>
+                          <div className="stock-header" style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                            <span style={{ fontSize: '1.5rem' }}>📦</span>
+                            <div style={{ flex: 1 }}>
+                              <h4 style={{ margin: '0 0 4px 0', fontSize: '1rem', fontWeight: '600' }}>
+                                {productoEncontrado.sku} - {productoEncontrado.descripcion}
+                              </h4>
+                              {stockGeneral > 0 && (
+                                <p style={{ margin: '4px 0', fontSize: '0.875rem', color: isDarkMode ? '#9ca3af' : '#4b5563' }}>
+                                  📊 Stock total: <strong style={{ color: '#059669', fontSize: '1rem' }}>{stockGeneral}</strong> unidades
+                                </p>
+                              )}
+                              {ubicacionRecomendada && (
+                                <p style={{ margin: '4px 0', fontSize: '0.875rem', color: isDarkMode ? '#9ca3af' : '#4b5563' }}>
+                                  📍 Stock suelto: <strong style={{ color: '#059669' }}>{ubicacionRecomendada.cantidad_suelto}</strong> piezas en {ubicacionRecomendada.ubicacion_nombre}
+                                </p>
+                              )}
+                              {stockDisponible && stockDisponible.length > 0 && (
+                                <p style={{ margin: '4px 0', fontSize: '0.875rem', color: isDarkMode ? '#9ca3af' : '#4b5563' }}>
+                                  📦 Ubicaciones con stock: {stockDisponible.length}
+                                </p>
+                              )}
                             </div>
                           </div>
                         </div>
@@ -2300,6 +2409,25 @@ export function Movements() {
                               >
                                 ✕
                               </button>
+                            </div>
+
+                            {/* Mostrar stock total siempre que se haya encontrado el producto */}
+                            <div style={{
+                              marginTop: '12px',
+                              padding: '12px',
+                              background: stockGeneral > 0 ? '#f0fdf4' : '#fef2f2',
+                              border: `2px solid ${stockGeneral > 0 ? '#86efac' : '#fca5a5'}`,
+                              borderRadius: '8px',
+                              fontSize: '0.9rem'
+                            }}>
+                              <div style={{ color: stockGeneral > 0 ? '#166534' : '#991b1b', fontWeight: '600' }}>
+                                📊 Stock total: <strong style={{ color: stockGeneral > 0 ? '#059669' : '#dc2626', fontSize: '1.1rem' }}>{stockGeneral}</strong> unidades
+                              </div>
+                              {stockGeneral === 0 && (
+                                <div style={{ color: '#991b1b', fontSize: '0.85rem', marginTop: '4px' }}>
+                                  ⚠️ No hay stock disponible para este producto
+                                </div>
+                              )}
                             </div>
 
                             {/* Mostrar stock disponible solo para movimientos de salida */}

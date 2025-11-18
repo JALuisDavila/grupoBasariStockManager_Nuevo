@@ -32,11 +32,12 @@ router.post('/reject-user', verifyAdminRole, rejectUser);
 router.patch('/update-user', verifyAdminRole, updateUserController);
 
 // GET /api/admin/confirmed-users - Obtener usuarios confirmados
-router.get('/confirmed-users', async (req, res) => {
+router.get('/confirmed-users', verifyAdminRole, async (req, res) => {
   try {
     const userId = req.headers['x-user-id'] as string;
+    const userEmail = (req as any).userEmail as string;
     
-    if (!userId) {
+    if (!userId && !userEmail) {
       res.status(401).json({
         success: false,
         message: 'Usuario no autenticado'

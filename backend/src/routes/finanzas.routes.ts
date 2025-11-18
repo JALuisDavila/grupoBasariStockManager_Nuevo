@@ -7,10 +7,6 @@ import { uploadPricesFile } from '../middlewares/upload.middleware.js';
 const router = Router();
 
 // ==========================================
-// MIDDLEWARE DE AUTENTICACIÓN
-// ==========================================
-//router.use(verifyClerkToken);
-// ==========================================
 // RUTAS DE FINANZAS
 // ==========================================
 

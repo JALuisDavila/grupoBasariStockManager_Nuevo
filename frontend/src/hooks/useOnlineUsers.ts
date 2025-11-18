@@ -18,8 +18,8 @@ export function useOnlineUsers() {
     try {
       setLoading(true);
       
-      // Obtener userId del localStorage
-      const authUser = localStorage.getItem('authenticated_user');
+      // Obtener userId del sessionStorage (donde se guarda después del login)
+      const authUser = sessionStorage.getItem('authenticated_user');
       if (!authUser) {
         setError('Usuario no autenticado');
         setLoading(false);
@@ -28,13 +28,24 @@ export function useOnlineUsers() {
 
       const userData = JSON.parse(authUser);
       
+      // Verificar que tenga el id (auth_supabase_id)
+      if (!userData.id) {
+        setError('Usuario no tiene ID válido');
+        setLoading(false);
+        return;
+      }
+      
       // Construir URL base (evitar duplicación de /api)
       const baseUrl = import.meta.env.VITE_API_URL || 'http://localhost:5000';
       const apiUrl = baseUrl.endsWith('/api') ? baseUrl : `${baseUrl}/api`;
       
+      // Obtener país del usuario (si está disponible)
+      const pais = userData.pais || 'mexico';
+      
       const response = await fetch(`${apiUrl}/admin/confirmed-users`, {
         headers: {
-          'X-User-Id': userData.id
+          'X-User-Id': userData.id,
+          'X-User-Pais': pais
         }
       });
       

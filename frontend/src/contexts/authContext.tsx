@@ -11,7 +11,7 @@ import { apiClient } from '../api/client';
 
 // Tipo de datos del usuario (solicitud pendiente)
 export interface UserData {
-  clerkUserId: string;
+  id_auth: string;  // ID del usuario en Supabase Auth (vacío hasta que admin apruebe)
   email: string;
   provider: 'google' | 'microsoft';
   status: 'pending' | 'approved' | 'rejected';
@@ -50,9 +50,10 @@ export function AuthProvider({ children }: AuthProviderProps) {
   useEffect(() => {
     const storedData = getUserData();
     
-    if (storedData.clerkUserId && storedData.email && storedData.provider && storedData.status) {
+    // Solo requerimos email y status, id_auth puede estar vacío si aún no se aprueba
+    if (storedData.email && storedData.provider && storedData.status) {
       setUserState({
-        clerkUserId: storedData.clerkUserId,
+        id_auth: storedData.id_auth || '', // Puede estar vacío si aún no se aprueba
         email: storedData.email,
         provider: storedData.provider as 'google' | 'microsoft',
         status: storedData.status as 'pending' | 'approved' | 'rejected',
@@ -74,7 +75,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const setUser = (userData: UserData) => {
     setUserState(userData);
     saveUserData({
-      clerkUserId: userData.clerkUserId,
+      id_auth: userData.id_auth,
       email: userData.email,
       provider: userData.provider,
       status: userData.status,
@@ -102,26 +103,36 @@ export function AuthProvider({ children }: AuthProviderProps) {
     // Actualizar estado a offline antes de cerrar sesión
     if (authenticatedUser) {
       try {
+        // Calcular tiempo de actividad antes de cerrar
+        const tiempoActivo = '0 seconds'; // Se calcula en el backend si es necesario
+        
         // Usar apiClient para incluir automáticamente headers como x-user-pais
         await apiClient.put('/user/update-session', {
           estado_sesion: 'offline',
           ultima_conexion: new Date().toISOString(),
+          tiempo_activo: tiempoActivo,
           userId: authenticatedUser.id
         }, {
           headers: {
             'x-user-id': authenticatedUser.id
           }
         });
+        
+        console.log('✅ Estado de sesión actualizado a offline');
       } catch (error) {
         console.error('Error al actualizar estado de sesión:', error);
+        // Continuar con el logout incluso si falla la actualización
       }
     }
     
+    // Limpiar estados locales
     setUserState(null);
     setAuthenticatedUserState(null);
     clearUserData();
     // Limpiar sessionStorage (sesión independiente por pestaña)
     sessionStorage.removeItem('authenticated_user');
+    
+    console.log('✅ Sesión cerrada correctamente');
   };
 
   const value: AuthContextType = {

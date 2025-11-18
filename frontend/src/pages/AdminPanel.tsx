@@ -17,7 +17,7 @@ import '../styles/DashboardHome.css';
 
 interface PendingRequest {
   id: string;
-  id_clerk_user: string;
+  id_auth: string;  // ID del usuario en Supabase Auth
   email: string;
   provider: string;
   status: string;
@@ -28,7 +28,7 @@ interface PendingRequest {
 interface ConfirmedUser {
   id: string;
   solicitud_id: string;
-  id_clerk_user: string;
+  id_auth: string;  // ID del usuario en Supabase Auth
   email: string;
   provider: string;
   nombre_completo: string;

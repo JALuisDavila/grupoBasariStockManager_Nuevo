@@ -13,7 +13,6 @@
   "license": "ISC",
   "description": "",
   "dependencies": {
-    "@clerk/backend": "^2.18.3",
     "@prisma/client": "^6.17.1",
     "@supabase/supabase-js": "^2.75.1",
     "@types/bcryptjs": "^2.4.6",

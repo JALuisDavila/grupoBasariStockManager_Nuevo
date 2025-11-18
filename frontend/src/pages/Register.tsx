@@ -11,25 +11,36 @@ export function Register() {
   const [success, setSuccess] = useState<string>('');
   
   // Estados del formulario
-  const [nombreCompleto, setNombreCompleto] = useState('');
+  const [nombre, setNombre] = useState('');
+  const [apellido, setApellido] = useState('');
   const [email, setEmail] = useState('');
+  const [mensaje, setMensaje] = useState('');
 
   /**
-   * Determinar provider automáticamente según dominio
+   * Validar dominio de email estrictamente
+   * Solo acepta: gmail.com, outlook.com, hotmail.com, basariworld.com
    */
-  const getProviderFromEmail = (email: string): 'google' | 'microsoft' => {
-    const domain = email.toLowerCase().split('@')[1];
-    
-    if (domain === 'gmail.com') {
-      return 'google';
+  const validateEmailDomain = (email: string): { valid: boolean; error?: string } => {
+    if (!email || !email.includes('@')) {
+      return { valid: false, error: 'Email inválido' };
     }
+
+    const domain = email.toLowerCase().split('@')[1]?.trim();
     
-    if (domain === 'hotmail.com' || domain === 'outlook.com' || domain === 'live.com' || domain === 'basariworld.com') {
-      return 'microsoft';
+    if (!domain) {
+      return { valid: false, error: 'Email inválido' };
     }
+
+    const allowedDomains = ['gmail.com', 'outlook.com', 'hotmail.com', 'basariworld.com'];
     
-    // Por defecto: google
-    return 'google';
+    if (!allowedDomains.includes(domain)) {
+      return { 
+        valid: false, 
+        error: `Dominio de email no permitido: ${domain}. Solo se aceptan: gmail.com, outlook.com, hotmail.com, basariworld.com` 
+      };
+    }
+
+    return { valid: true };
   };
 
   /**
@@ -43,13 +54,18 @@ export function Register() {
 
     try {
       // Validaciones
-      if (!nombreCompleto || !email) {
-        throw new Error('Todos los campos son requeridos');
+      if (!nombre || !apellido || !email) {
+        throw new Error('Todos los campos requeridos deben ser completados');
       }
 
       // Validar longitud del nombre
-      if (nombreCompleto.trim().length < 3) {
-        throw new Error('El nombre completo debe tener al menos 3 caracteres');
+      if (nombre.trim().length < 2) {
+        throw new Error('El nombre debe tener al menos 2 caracteres');
+      }
+
+      // Validar longitud del apellido
+      if (apellido.trim().length < 2) {
+        throw new Error('El apellido debe tener al menos 2 caracteres');
       }
 
       // Validar formato de email
@@ -58,16 +74,25 @@ export function Register() {
         throw new Error('Formato de email inválido');
       }
 
-      // Determinar provider automáticamente
-      const provider = getProviderFromEmail(email);
+      // Validar dominio de email estrictamente
+      const domainValidation = validateEmailDomain(email);
+      if (!domainValidation.valid) {
+        throw new Error(domainValidation.error || 'Email inválido');
+      }
 
-      // Generar UUID aleatorio para id_clerk_user
-      const randomUUID = crypto.randomUUID();
+      // Registrar solicitud (NO crea usuario en Supabase Auth todavía)
+      const response = await registerUser(nombre.trim(), apellido.trim(), email.trim(), mensaje.trim() || null);
 
-      // Registrar usuario (SIN contraseña - se genera al aprobar)
-      const response = await registerUser(randomUUID, nombreCompleto, email, provider);
+      if (response.success && response.data) {
+        // Guardar datos del usuario (solo email, no id_auth porque aún no existe)
+        const { saveUserData } = await import('../utils/storage');
+        saveUserData({
+          id_auth: '', // Vacío porque aún no se crea el usuario en Supabase Auth
+          email: email.trim(),
+          provider: email.includes('gmail.com') ? 'google' : 'microsoft', // Detectar provider
+          status: response.data.estado === 'pendiente' ? 'pending' : response.data.estado === 'aprobado' ? 'approved' : 'rejected'
+        });
 
-      if (response.success) {
         setSuccess('¡Solicitud enviada! Espera la aprobación de un administrador.');
         
         // Redirigir a waiting-approval después de 2 segundos
@@ -191,7 +216,7 @@ export function Register() {
             <form onSubmit={handleSubmit}>
               <div style={{ marginBottom: '20px' }}>
                 <label 
-                  htmlFor="nombreCompleto" 
+                  htmlFor="nombre" 
                   style={{ 
                     display: 'block', 
                     marginBottom: '8px', 
@@ -199,14 +224,48 @@ export function Register() {
                     color: 'var(--text-primary)'
                   }}
                 >
-                  Nombre Completo
+                  Nombre
                 </label>
                 <input
-                  id="nombreCompleto"
+                  id="nombre"
                   type="text"
-                  value={nombreCompleto}
-                  onChange={(e) => setNombreCompleto(e.target.value)}
-                  placeholder="Juan Pérez García"
+                  value={nombre}
+                  onChange={(e) => setNombre(e.target.value)}
+                  placeholder="Juan"
+                  disabled={isLoading}
+                  style={{
+                    width: '100%',
+                    padding: '12px',
+                    fontSize: '16px',
+                    border: '2px solid #ddd',
+                    borderRadius: '8px',
+                    backgroundColor: '#fff',
+                    color: '#333',
+                    transition: 'border-color 0.3s',
+                    boxSizing: 'border-box'
+                  }}
+                  required
+                />
+              </div>
+
+              <div style={{ marginBottom: '20px' }}>
+                <label 
+                  htmlFor="apellido" 
+                  style={{ 
+                    display: 'block', 
+                    marginBottom: '8px', 
+                    fontWeight: '500',
+                    color: 'var(--text-primary)'
+                  }}
+                >
+                  Apellido
+                </label>
+                <input
+                  id="apellido"
+                  type="text"
+                  value={apellido}
+                  onChange={(e) => setApellido(e.target.value)}
+                  placeholder="Pérez"
                   disabled={isLoading}
                   style={{
                     width: '100%',
@@ -240,7 +299,7 @@ export function Register() {
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="tu-email@ejemplo.com"
+                  placeholder="tu-email@gmail.com"
                   disabled={isLoading}
                   style={{
                     width: '100%',
@@ -254,6 +313,44 @@ export function Register() {
                     boxSizing: 'border-box'
                   }}
                   required
+                />
+                <small style={{ display: 'block', marginTop: '4px', color: '#666', fontSize: '12px' }}>
+                  Solo se aceptan: gmail.com, outlook.com, hotmail.com, basariworld.com
+                </small>
+              </div>
+
+              <div style={{ marginBottom: '20px' }}>
+                <label 
+                  htmlFor="mensaje" 
+                  style={{ 
+                    display: 'block', 
+                    marginBottom: '8px', 
+                    fontWeight: '500',
+                    color: 'var(--text-primary)'
+                  }}
+                >
+                  Mensaje (Opcional)
+                </label>
+                <textarea
+                  id="mensaje"
+                  value={mensaje}
+                  onChange={(e) => setMensaje(e.target.value)}
+                  placeholder="Mensaje opcional para el administrador..."
+                  disabled={isLoading}
+                  rows={3}
+                  style={{
+                    width: '100%',
+                    padding: '12px',
+                    fontSize: '16px',
+                    border: '2px solid #ddd',
+                    borderRadius: '8px',
+                    backgroundColor: '#fff',
+                    color: '#333',
+                    transition: 'border-color 0.3s',
+                    boxSizing: 'border-box',
+                    resize: 'vertical',
+                    fontFamily: 'inherit'
+                  }}
                 />
               </div>
 

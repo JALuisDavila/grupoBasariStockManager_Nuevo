@@ -1,11 +1,11 @@
 import { supabase } from '../config/supabase.js';
 import { supabaseColombia } from '../config/supabase-colombia.js';
+import { supabaseAuth } from '../config/supabase-auth.js';
+import { detectProviderFromEmail } from '../utils/provider-detector.js';
 import type {
   CreateSolicitudData,
   SolicitudAcceso,
-  ApiResponse,
-  AuthProvider,
-  RequestStatus
+  ApiResponse
 } from '../types/index.js';
 
 // ==========================================
@@ -14,22 +14,38 @@ import type {
 // ==========================================
 
 /**
- * Registrar nueva solicitud de acceso (SIN contraseña)
- * La contraseña se genera automáticamente cuando el admin aprueba
+ * Registrar nueva solicitud de acceso (SIN crear usuario en Supabase Auth)
+ * El usuario en Supabase Auth se crea SOLO cuando un admin aprueba la solicitud
+ * 
+ * Flujo:
+ * 1. Validar email (solo dominios permitidos)
+ * 2. Verificar si ya existe una solicitud con este email
+ * 3. Guardar solicitud en BD con auth_supabase_id = NULL
  */
 export async function registerUser(
-  clerkUserId: string,
-  nombreCompleto: string,
+  nombre: string,
+  apellido: string,
   email: string,
-  provider: AuthProvider
-): Promise<ApiResponse<{ id: string; status: RequestStatus }>> {
+  mensaje?: string | null
+): Promise<ApiResponse<{ id: string; estado: string }>> {
   try {
-    console.log('🔔 [AUTH SERVICE] Procesando registro:', { clerkUserId, nombreCompleto, email, provider });
+    console.log('🔔 [AUTH SERVICE] Procesando registro:', { nombre, apellido, email });
     
-    // 1. Verificar si ya existe una solicitud con este email
+    // 1. Validar email (detecta provider y valida dominio)
+    try {
+      detectProviderFromEmail(email);
+    } catch (error) {
+      return {
+        success: false,
+        message: error instanceof Error ? error.message : 'Email inválido',
+        error: 'INVALID_EMAIL_DOMAIN'
+      };
+    }
+    
+    // 2. Verificar si ya existe una solicitud con este email
     const { data: existingSolicitud } = await supabase
       .from('solicitudes_acceso')
-      .select('id, status, email')
+      .select('id, estado, email')
       .eq('email', email)
       .single();
 
@@ -37,27 +53,24 @@ export async function registerUser(
       // Si ya existe, retornar el estado actual
       return {
         success: false,
-        message: `Ya tienes una solicitud ${existingSolicitud.status === 'pending' ? 'pendiente' : 'registrada'}`,
-        error: `SOLICITUD_${existingSolicitud.status.toUpperCase()}`
+        message: `Ya tienes una solicitud ${existingSolicitud.estado === 'pendiente' ? 'pendiente' : 'registrada'}`,
+        error: `SOLICITUD_${existingSolicitud.estado.toUpperCase()}`
       };
     }
 
-    // 2. Imagen de perfil por defecto
-    const profileImageUrl = 'https://tmdiahjgbupgcdgljvaj.supabase.co/storage/v1/object/public/user-avatars/avatars/grupo_basari_logo.jpeg';
-
     // 3. Crear la solicitud en Supabase (México - centralizado)
-    const newSolicitud: any = {
-      id_clerk_user: clerkUserId,
-      nombre_completo: nombreCompleto.trim(),
-      email: email,
-      provider: provider,
-      avatar_url: profileImageUrl
+    // NO creamos usuario en Supabase Auth todavía
+    const newSolicitud: CreateSolicitudData = {
+      nombre: nombre.trim(),
+      apellido: apellido.trim(),
+      email: email.trim(),
+      mensaje: mensaje || null
     };
 
     const { data, error } = await supabase
       .from('solicitudes_acceso')
       .insert(newSolicitud)
-      .select('id, status')
+      .select('id, estado')
       .single();
 
     if (error) {
@@ -83,7 +96,7 @@ export async function registerUser(
       message: 'Solicitud creada exitosamente. Espera la aprobación de un administrador.',
       data: {
         id: data.id,
-        status: data.status as RequestStatus
+        estado: data.estado
       }
     };
 
@@ -98,16 +111,16 @@ export async function registerUser(
 }
 
 /**
- * Verificar estado de solicitud de un usuario
+ * Verificar estado de solicitud de un usuario por email
  */
 export async function checkUserStatus(
-  clerkUserId: string
+  email: string
 ): Promise<ApiResponse<SolicitudAcceso | null>> {
   try {
     const { data, error } = await supabase
       .from('solicitudes_acceso')
       .select('*')
-      .eq('id_clerk_user', clerkUserId)
+      .eq('email', email)
       .single();
 
     if (error) {
@@ -139,43 +152,7 @@ export async function checkUserStatus(
 }
 
 /**
- * Aprobar solicitud de acceso (para admins - implementación futura)
- */
-export async function approveSolicitud(
-  solicitudId: string,
-  adminId: string
-): Promise<ApiResponse<void>> {
-  try {
-    const { error } = await supabase
-      .from('solicitudes_acceso')
-      .update({
-        status: 'approved',
-        approved_by: adminId,
-        approved_at: new Date().toISOString()
-      })
-      .eq('id', solicitudId);
-
-    if (error) {
-      throw new Error(error.message);
-    }
-
-    return {
-      success: true,
-      message: 'Solicitud aprobada exitosamente'
-    };
-
-  } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : 'Error desconocido';
-    return {
-      success: false,
-      message: 'Error al aprobar solicitud',
-      error: errorMessage
-    };
-  }
-}
-
-/**
- * Rechazar solicitud de acceso (para admins - implementación futura)
+ * Rechazar solicitud de acceso (para admins)
  */
 export async function rejectSolicitud(
   solicitudId: string,
@@ -185,14 +162,24 @@ export async function rejectSolicitud(
     const { error } = await supabase
       .from('solicitudes_acceso')
       .update({
-        status: 'rejected',
-        rejected_at: new Date().toISOString(),
-        reason: reason || 'Sin razón especificada'
+        estado: 'rechazado'
       })
       .eq('id', solicitudId);
 
     if (error) {
       throw new Error(error.message);
+    }
+
+    // SINCRONIZAR: Actualizar en Colombia
+    try {
+      await supabaseColombia
+        .from('solicitudes_acceso')
+        .update({
+          estado: 'rechazado'
+        })
+        .eq('id', solicitudId);
+    } catch (colError) {
+      console.error('⚠️ Error al actualizar solicitud en Colombia:', colError);
     }
 
     return {
@@ -218,7 +205,7 @@ export async function getPendingRequests(): Promise<ApiResponse<SolicitudAcceso[
     const { data, error } = await supabase
       .from('solicitudes_acceso')
       .select('*')
-      .eq('status', 'pending')
+      .eq('estado', 'pendiente')
       .order('created_at', { ascending: false });
 
     if (error) {

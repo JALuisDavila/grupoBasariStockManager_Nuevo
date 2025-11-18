@@ -190,7 +190,8 @@ export interface AjusteStockData {
 // Enum para el status de la solicitud
 export type RequestStatus = 'pending' | 'approved' | 'rejected';
 
-// Proveedores OAuth2 permitidos
+// Proveedores detectados automáticamente por dominio de email
+// Solo se aceptan dominios: gmail.com (google), outlook.com/hotmail.com/basariworld.com (microsoft)
 export type AuthProvider = 'google' | 'microsoft';
 
 // ==========================================
@@ -200,33 +201,30 @@ export type AuthProvider = 'google' | 'microsoft';
 // Estructura completa de la tabla
 export interface SolicitudAcceso {
   id: string;                          // UUID
-  id_clerk_user: string;               // UUID del usuario en Clerk
-  email: string;                       // Email del usuario
-  provider: AuthProvider;              // 'google' o 'microsoft'
-  status: RequestStatus;               // 'pending', 'approved', 'rejected'
-  avatar_url: string | null;    // URL de imagen de perfil desde Clerk o por defecto
+  nombre: string;                      // Nombre del usuario
+  apellido: string;                    // Apellido del usuario
+  email: string;                       // Email del usuario (UNIQUE)
+  mensaje: string | null;              // Mensaje opcional del usuario
+  estado: 'pendiente' | 'aprobado' | 'rechazado';  // Estado de la solicitud
+  auth_supabase_id: string | null;     // UUID del usuario en Supabase Auth (NULL hasta que admin apruebe)
+  aprobado_por: string | null;         // UUID del admin que aprobó (referencia a perfiles.id)
   created_at: string;                  // Timestamp ISO
-  approved_by: string | null;          // UUID del admin que aprobó (null si no hay)
-  approved_at: string | null;          // Timestamp ISO (null si no aprobado)
-  rejected_at: string | null;          // Timestamp ISO (null si no rechazado)
-  reason: string | null;               // Razón de rechazo (null si no hay)
+  updated_at: string;                  // Timestamp ISO
 }
 
 // Datos para CREAR una nueva solicitud (solo lo que enviamos al INSERT)
 export interface CreateSolicitudData {
-  id_clerk_user: string;
+  nombre: string;
+  apellido: string;
   email: string;
-  provider: AuthProvider;
-  avatar_url?: string;
+  mensaje?: string | null;
 }
 
 // Datos para ACTUALIZAR una solicitud
 export interface UpdateSolicitudData {
-  status?: RequestStatus;
-  approved_by?: string;
-  approved_at?: string;
-  rejected_at?: string;
-  reason?: string;
+  estado?: 'pendiente' | 'aprobado' | 'rechazado';
+  auth_supabase_id?: string | null;
+  aprobado_por?: string | null;
 }
 
 // ==========================================
@@ -256,15 +254,15 @@ export type ApiResponse<T = any> = ApiSuccessResponse<T> | ApiErrorResponse;
 
 // Body del request para registrarse
 export interface RegisterRequestBody {
-  clerkUserId: string;      // ID aleatorio (UUID) - no se usa realmente
-  nombreCompleto: string;   // Nombre completo del usuario
+  nombre: string;          // Nombre del usuario
+  apellido: string;         // Apellido del usuario
   email: string;            // Email del usuario
-  provider: AuthProvider;   // 'google' o 'microsoft' (se determina del dominio)
+  mensaje?: string;         // Mensaje opcional
 }
 
 // Body del request para verificar estado
 export interface CheckStatusRequestBody {
-  clerkUserId: string;
+  email: string;  // Email del usuario (ya no usamos id_auth porque no se crea hasta aprobación)
 }
 
 // ==========================================
@@ -281,11 +279,11 @@ export interface UserAuthData {
 }
 
 // ==========================================
-// TABLA: usuarios_aceptados
+// TABLA: perfiles (reemplaza usuarios_aceptados)
 // ==========================================
 
 // Roles disponibles
-export type UserRole = 'admin_global' | 'admin_regional' | 'gestor_inventario' | 'configurador_catalogo' | 'aprobador_movimientos' | 'analista_reporte' | 'visualizador_externo';
+export type UserRole = 'admin_global' | 'admin_regional' | 'gestor_inventario' | 'aprobador' | 'gestor_catalogo' | 'consultor' | 'usuario_externo';
 
 // Países disponibles
 export type UserCountry = 'mexico' | 'colombia';
@@ -293,28 +291,34 @@ export type UserCountry = 'mexico' | 'colombia';
 // Estados de sesión
 export type SessionStatus = 'online' | 'offline' | 'idle';
 
-// Estructura completa de usuario aceptado
-export interface UsuarioAceptado {
-  id: string;
-  solicitud_id: string;
-  id_clerk_user: string;
-  email: string;
-  provider: AuthProvider;
-  nombre_completo: string;
+// Estructura completa de perfil (reemplaza UsuarioAceptado)
+// El id es el auth_supabase_id (referencia directa a auth.users(id))
+// NOTA: email y provider están en auth.users, NO en perfiles
+export interface Perfil {
+  id: string;                          // UUID - Referencia directa a auth.users(id)
+  nombre_completo: string | null;
   rol: UserRole;
-  pais: UserCountry;
-  password_hash: string;
+  pais: UserCountry;                   // País de origen del usuario (para restricciones de escritura)
   avatar_url: string | null;
-  created_at: string;
-  created_by: string;
-  is_active: boolean;
+  aprobado_por: string | null;          // UUID del admin que aprobó (referencia a perfiles.id)
   estado_sesion: SessionStatus;
   ultima_conexion: string;
   tiempo_activo: string;
-  acceso_finanzas: boolean; // Permiso independiente para acceder al módulo de Finanzas
+  acceso_finanzas: boolean;             // Permiso independiente para acceder al módulo de Finanzas
+  created_at: string;
+  updated_at: string;
 }
 
-// Datos para CREAR un usuario aceptado
+// Perfil con datos extendidos (incluye email y provider desde auth.users)
+export interface PerfilCompleto extends Perfil {
+  email: string;                        // Desde auth.users
+  provider?: AuthProvider;              // Desde auth.users.user_metadata o solicitudes_acceso
+}
+
+// Alias para compatibilidad durante la transición
+export type UsuarioAceptado = Perfil;
+
+// Datos para CREAR un perfil (cuando admin aprueba)
 export interface CreateUsuarioAceptadoData {
   solicitud_id: string;
   nombre_completo: string;
@@ -346,7 +350,7 @@ export interface LoginResponse {
   success: boolean;
   message: string;
   data?: {
-    usuario: UsuarioAceptado;
+    usuario: PerfilCompleto;  // Incluye email y provider desde auth.users
     token?: string; // Si usas JWT para sesiones
   };
 }

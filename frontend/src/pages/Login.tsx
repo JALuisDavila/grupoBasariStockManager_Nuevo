@@ -54,9 +54,9 @@ export function Login() {
         setAuthenticatedUser({
           id: usuario.id,
           solicitud_id: usuario.solicitud_id,
-          id_clerk_user: usuario.id_clerk_user,
+          id_auth: usuario.id_auth,
           email: usuario.email,
-          provider: usuario.provider as 'google' | 'microsoft',
+          provider: usuario.provider as 'google' | 'microsoft' | 'github' | 'desconocido',
           nombre_completo: usuario.nombre_completo,
           rol: usuario.rol as any,
           pais: usuario.pais,

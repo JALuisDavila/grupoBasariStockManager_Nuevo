@@ -1,5 +1,6 @@
 import { supabase } from '../config/supabase.js';
 import { getSupabaseClient, getSupabaseUsuarios, normalizarPais } from '../utils/db-selector.js';
+import { getUsersDataMap } from '../utils/user-helper.js';
 import {
   HistorialPrecio,
   CreatedHistorialPrecioResponse,
@@ -75,22 +76,10 @@ export class FinanzasService {
     // 2. Obtener IDs únicos de usuarios
     const userIds = [...new Set(data.map((item: any) => item.id_usuario).filter(Boolean))];
 
-    // 3. Obtener datos de usuarios desde BD centralizada (México)
-    const { data: usuarios, error: errorUsuarios } = await dbUsuarios
-      .from('usuarios_aceptados')
-      .select('id, nombre_completo, email')
-      .in('id', userIds);
+    // 3. Obtener datos de usuarios (email desde auth.users, nombre_completo desde perfiles)
+    const usuariosMap = await getUsersDataMap(userIds);
 
-    if (errorUsuarios) {
-      console.error('Error al obtener usuarios:', errorUsuarios);
-    }
-
-    // 4. Crear mapa de usuarios para lookup rápido
-    const usuariosMap = new Map(
-      (usuarios || []).map((u: any) => [u.id, u])
-    );
-
-    // 5. Mapear historial con datos de usuario
+    // 4. Mapear historial con datos de usuario
     const historial = data.map((item: any) => {
       const usuario = usuariosMap.get(item.id_usuario);
       return {

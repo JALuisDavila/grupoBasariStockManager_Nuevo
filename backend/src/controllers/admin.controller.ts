@@ -33,7 +33,7 @@ export async function getPendingRequests_Controller(req: Request, res: Response)
 
 /**
  * POST /api/admin/approve-user
- * Aprobar una solicitud y crear usuario en usuarios_aceptados
+ * Aprobar una solicitud y crear perfil en perfiles
  * 
  * Body esperado:
  * {
@@ -68,7 +68,7 @@ export async function approveUser(req: Request, res: Response): Promise<void> {
     }
 
     // 2. Validar rol
-    const rolesValidos: UserRole[] = ['admin_global', 'admin_regional', 'gestor_inventario', 'configurador_catalogo', 'aprobador_movimientos', 'analista_reporte', 'visualizador_externo'];
+    const rolesValidos: UserRole[] = ['admin_global', 'admin_regional', 'gestor_inventario', 'aprobador', 'gestor_catalogo', 'consultor', 'usuario_externo'];
     if (!rolesValidos.includes(rol as UserRole)) {
       res.status(400).json({
         success: false,
@@ -98,8 +98,9 @@ export async function approveUser(req: Request, res: Response): Promise<void> {
 
     // 5. Obtener el ID del admin desde el request (agregado por middleware)
     const adminEmailFromReq = (req as any).userEmail || adminEmail;
+    const adminUserId = req.headers['x-user-id'] as string;
 
-    if (!adminEmailFromReq) {
+    if (!adminUserId && !adminEmailFromReq) {
       res.status(401).json({
         success: false,
         message: 'No se pudo identificar al administrador'
@@ -107,15 +108,56 @@ export async function approveUser(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    // 6. Buscar el admin en usuarios_aceptados para obtener su rol y país
+    // 6. Buscar el admin en perfiles para obtener su rol
     const { supabase } = await import('../config/supabase.js');
-    const { data: adminUser } = await supabase
-      .from('usuarios_aceptados')
-      .select('id, rol, pais')
-      .eq('email', adminEmailFromReq)
-      .single();
-
-    if (!adminUser) {
+    const { supabaseAuth } = await import('../config/supabase-auth.js');
+    
+    let adminUser;
+    
+    if (adminUserId) {
+      // Si tenemos userId directamente, buscar por id
+      const { data, error } = await supabase
+        .from('perfiles')
+        .select('id, rol, pais')
+        .eq('id', adminUserId)
+        .single();
+      
+      if (error || !data) {
+        res.status(403).json({
+          success: false,
+          message: 'Administrador no encontrado'
+        });
+        return;
+      }
+      adminUser = data;
+    } else if (adminEmailFromReq) {
+      // Si solo tenemos email, obtener userId desde auth.users primero
+      const { data: authUsers } = await supabaseAuth.auth.admin.listUsers();
+      const authUser = authUsers.users.find(u => u.email === adminEmailFromReq);
+      
+      if (!authUser) {
+        res.status(403).json({
+          success: false,
+          message: 'Administrador no encontrado en Supabase Auth'
+        });
+        return;
+      }
+      
+      const { data, error } = await supabase
+        .from('perfiles')
+        .select('id, rol, pais')
+        .eq('id', authUser.id)
+        .single();
+      
+      if (error || !data) {
+        res.status(403).json({
+          success: false,
+          message: 'Administrador no encontrado en perfiles'
+        });
+        return;
+      }
+      adminUser = data;
+    } else {
       res.status(403).json({
         success: false,
         message: 'Administrador no encontrado'
@@ -125,17 +167,8 @@ export async function approveUser(req: Request, res: Response): Promise<void> {
 
     // 7. Verificar restricciones de admin_regional
     const isAdminRegional = adminUser.rol === 'admin_regional';
+    const paisAdmin = adminUser.pais || 'mexico';
     
-    if (isAdminRegional) {
-      // Admin regional solo puede aprobar usuarios de su misma región
-      if (pais !== adminUser.pais) {
-        res.status(403).json({
-          success: false,
-          message: `No tienes permisos para aprobar usuarios de ${pais}. Solo puedes aprobar usuarios de ${adminUser.pais}.`
-        });
-        return;
-      }
-    }
     // admin_global no tiene restricciones (puede aprobar usuarios de cualquier país)
 
     // 8. Crear usuario aceptado
@@ -212,7 +245,7 @@ export async function rejectUser(req: Request, res: Response): Promise<void> {
  */
 export async function updateUserController(req: Request, res: Response): Promise<void> {
   try {
-    const { user_id, rol, pais, acceso_finanzas, adminEmail } = req.body;
+    const { user_id, rol, acceso_finanzas, adminEmail } = req.body; // Removido: pais (perfiles no tiene ese campo)
 
     if (!user_id) {
       res.status(400).json({
@@ -233,10 +266,30 @@ export async function updateUserController(req: Request, res: Response): Promise
       return;
     }
 
+    // Obtener userId desde auth.users si solo tenemos email
+    let adminUserIdFinal = req.headers['x-user-id'] as string;
+    
+    if (!adminUserIdFinal && adminEmailFromReq) {
+      const { supabaseAuth } = await import('../config/supabase-auth.js');
+      const { data: authUsers } = await supabaseAuth.auth.admin.listUsers();
+      const authUser = authUsers.users.find(u => u.email === adminEmailFromReq);
+      if (authUser) {
+        adminUserIdFinal = authUser.id;
+      }
+    }
+    
+    if (!adminUserIdFinal) {
+      res.status(403).json({
+        success: false,
+        message: 'Administrador no encontrado'
+      });
+      return;
+    }
+    
     const { data: adminUser } = await supabase
-      .from('usuarios_aceptados')
+      .from('perfiles')
       .select('id, rol, pais')
-      .eq('email', adminEmailFromReq)
+      .eq('id', adminUserIdFinal)
       .single();
 
     if (!adminUser) {
@@ -248,8 +301,8 @@ export async function updateUserController(req: Request, res: Response): Promise
     }
 
     const { data: targetUser } = await supabase
-      .from('usuarios_aceptados')
-      .select('id, rol, pais')
+      .from('perfiles')
+      .select('id, rol')
       .eq('id', user_id)
       .single();
 
@@ -263,29 +316,10 @@ export async function updateUserController(req: Request, res: Response): Promise
 
     // Verificar restricciones de admin_regional
     const isAdminRegional = adminUser.rol === 'admin_regional';
-    
-    if (isAdminRegional) {
-      // Admin regional solo puede editar usuarios de su misma región
-      if (targetUser.pais !== adminUser.pais) {
-        res.status(403).json({
-          success: false,
-          message: `No tienes permisos para editar usuarios de ${targetUser.pais}. Solo puedes editar usuarios de ${adminUser.pais}.`
-        });
-        return;
-      }
-      
-      // Admin regional no puede cambiar el país del usuario
-      if (pais !== undefined && pais !== targetUser.pais) {
-        res.status(403).json({
-          success: false,
-          message: `No puedes cambiar la región del usuario a ${pais}. Solo puedes editar usuarios de ${adminUser.pais}.`
-        });
-        return;
-      }
-    }
+    const paisAdmin = adminUser.pais || 'mexico';
 
     if (rol !== undefined) {
-      const rolesValidos: UserRole[] = ['admin_global', 'admin_regional', 'gestor_inventario', 'configurador_catalogo', 'aprobador_movimientos', 'analista_reporte', 'visualizador_externo'];
+      const rolesValidos: UserRole[] = ['admin_global', 'admin_regional', 'gestor_inventario', 'aprobador', 'gestor_catalogo', 'consultor', 'usuario_externo'];
       if (!rolesValidos.includes(rol as UserRole)) {
         res.status(400).json({
           success: false,
@@ -295,20 +329,12 @@ export async function updateUserController(req: Request, res: Response): Promise
       }
     }
 
-    if (pais !== undefined) {
-      const paisesValidos: UserCountry[] = ['mexico', 'colombia'];
-      if (!paisesValidos.includes(pais)) {
-        res.status(400).json({
-          success: false,
-          message: 'País inválido'
-        });
-        return;
-      }
-    }
+    // NOTA: Por ahora no se puede actualizar país porque perfiles no tiene ese campo
+    // if (pais !== undefined) { ... }
 
     const updateData: any = {};
     if (rol !== undefined) updateData.rol = rol;
-    if (pais !== undefined) updateData.pais = pais;
+    // if (pais !== undefined) updateData.pais = pais; // Deshabilitado: perfiles no tiene campo pais
     if (acceso_finanzas !== undefined) updateData.acceso_finanzas = acceso_finanzas;
 
     const result = await updateUser(user_id, updateData);

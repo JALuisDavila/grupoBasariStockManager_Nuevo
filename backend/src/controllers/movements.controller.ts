@@ -192,20 +192,68 @@ export async function createMovimientosLoteController(req: Request, res: Respons
       return;
     }
 
+    // Validar que creado_por esté presente y sea un UUID válido
+    if (!loteData.creado_por || loteData.creado_por.trim() === '') {
+      res.status(400).json({
+        success: false,
+        message: 'El campo creado_por es obligatorio. Usuario no autenticado.'
+      });
+      return;
+    }
+
+    // Validar formato UUID básico (debe tener 36 caracteres con guiones)
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!uuidRegex.test(loteData.creado_por)) {
+      res.status(400).json({
+        success: false,
+        message: 'El campo creado_por debe ser un UUID válido'
+      });
+      return;
+    }
+
+    console.log('🔍 [CONTROLLER] Datos recibidos:', JSON.stringify(loteData, null, 2));
+    console.log('🔍 [CONTROLLER] País:', userPais);
+    console.log('🔍 [CONTROLLER] Tipo movimiento:', loteData.tipo_movimiento);
+    console.log('🔍 [CONTROLLER] Items:', loteData.items?.length || 0);
+    console.log('🔍 [CONTROLLER] Creado por:', loteData.creado_por);
+
     const resultado = await createMovimientosLote(userPais, loteData);
 
+    console.log('🔍 [CONTROLLER] Resultado:', JSON.stringify(resultado, null, 2));
+
     if (!resultado.success) {
-      res.status(500).json(resultado);
+      // Si el resultado tiene un mensaje específico, usarlo
+      const statusCode = resultado.message?.includes('no encontrado') || 
+                        resultado.message?.includes('insuficiente') || 
+                        resultado.message?.includes('Stock') ||
+                        resultado.message?.includes('requiere')
+                        ? 400 : 500;
+      
+      console.error('❌ [CONTROLLER] Error en resultado:', resultado.message);
+      console.error('❌ [CONTROLLER] Status code:', statusCode);
+      
+      res.status(statusCode).json(resultado);
       return;
     }
 
     res.status(201).json(resultado);
   } catch (error) {
-    console.error('Error en createMovimientosLoteController:', error);
-    res.status(500).json({
+    console.error('❌ [CONTROLLER] Error capturado en catch:', error);
+    console.error('❌ [CONTROLLER] Stack:', error instanceof Error ? error.stack : 'No stack');
+    console.error('❌ [CONTROLLER] Error completo:', JSON.stringify(error, null, 2));
+    
+    // Determinar código de estado según el tipo de error
+    const errorMessage = error instanceof Error ? error.message : 'Error desconocido';
+    const isValidationError = errorMessage.includes('no encontrado') || 
+                              errorMessage.includes('insuficiente') || 
+                              errorMessage.includes('Stock') ||
+                              errorMessage.includes('requiere') ||
+                              errorMessage.includes('está');
+    
+    res.status(isValidationError ? 400 : 500).json({
       success: false,
-      message: 'Error al crear movimientos en lote',
-      error: error instanceof Error ? error.message : 'Error desconocido'
+      message: errorMessage,
+      error: errorMessage
     });
   }
 }
@@ -216,8 +264,18 @@ export async function createMovimientosLoteController(req: Request, res: Respons
 export async function updateMovimientoController(req: Request, res: Response): Promise<void> {
   try {
     const userPais = req.headers['x-user-pais'] as string || 'mexico';
+    const userId = req.headers['x-user-id'] as string;
     const id = parseInt(req.params.id);
     const updateData: UpdateMovimientoData = req.body;
+
+    console.log('🔍 [UPDATE MOVIMIENTO] Datos recibidos:', {
+      id,
+      userPais,
+      userId,
+      estado: updateData.estado,
+      aprobado_por: updateData.aprobado_por,
+      updateData: JSON.stringify(updateData, null, 2)
+    });
 
     if (isNaN(id)) {
       res.status(400).json({
@@ -236,16 +294,33 @@ export async function updateMovimientoController(req: Request, res: Response): P
       return;
     }
 
-    // Validar que si se aprueba/rechaza, tenga aprobado_por
-    if (updateData.estado && updateData.estado !== 'pendiente' && !updateData.aprobado_por) {
-      res.status(400).json({
-        success: false,
-        message: 'Debe especificar quién aprueba o rechaza el movimiento'
-      });
-      return;
+    // Si se está aprobando o rechazando, usar el userId del header si no viene en el body
+    if (updateData.estado && updateData.estado !== 'pendiente') {
+      if (!updateData.aprobado_por) {
+        if (userId) {
+          updateData.aprobado_por = userId;
+          console.log('✅ [UPDATE MOVIMIENTO] aprobado_por obtenido del header:', userId);
+        } else {
+          res.status(400).json({
+            success: false,
+            message: 'Debe especificar quién aprueba o rechaza el movimiento (x-user-id en headers o aprobado_por en body)'
+          });
+          return;
+        }
+      } else {
+        console.log('✅ [UPDATE MOVIMIENTO] aprobado_por viene en el body:', updateData.aprobado_por);
+      }
     }
 
+    console.log('🔍 [UPDATE MOVIMIENTO] Llamando a updateMovimiento con:', {
+      pais: userPais,
+      id,
+      updateData: JSON.stringify(updateData, null, 2)
+    });
+
     const movimientoActualizado = await updateMovimiento(userPais, id, updateData);
+
+    console.log('✅ [UPDATE MOVIMIENTO] Movimiento actualizado exitosamente:', movimientoActualizado.id_movimiento);
 
     res.status(200).json({
       success: true,
@@ -253,11 +328,16 @@ export async function updateMovimientoController(req: Request, res: Response): P
       data: movimientoActualizado
     });
   } catch (error) {
-    console.error('Error en updateMovimientoController:', error);
+    console.error('❌ [UPDATE MOVIMIENTO] Error capturado:', error);
+    console.error('❌ [UPDATE MOVIMIENTO] Stack:', error instanceof Error ? error.stack : 'No stack');
+    console.error('❌ [UPDATE MOVIMIENTO] Error completo:', JSON.stringify(error, null, 2));
+    
+    const errorMessage = error instanceof Error ? error.message : 'Error desconocido';
+    
     res.status(500).json({
       success: false,
       message: 'Error al actualizar movimiento',
-      error: error instanceof Error ? error.message : 'Error desconocido'
+      error: errorMessage
     });
   }
 }

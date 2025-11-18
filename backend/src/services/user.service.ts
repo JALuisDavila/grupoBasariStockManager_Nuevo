@@ -1,7 +1,12 @@
 import { supabase } from '../config/supabase.js';
 import { supabaseColombia } from '../config/supabase-colombia.js';
+import { supabaseAuth } from '../config/supabase-auth.js';
+import { detectProviderFromEmail } from '../utils/provider-detector.js';
+import { getUserEmailFromAuth, getUserProvider } from '../utils/user-helper.js';
 import type {
   CreateUsuarioAceptadoData,
+  Perfil,
+  PerfilCompleto,
   UsuarioAceptado,
   ApiResponse,
   LoginRequestBody,
@@ -13,6 +18,7 @@ import type {
 } from '../types/index.js';
 
 // Importar bcryptjs (compatible con ES modules y TypeScript)
+// Se mantiene para compatibilidad con usuarios antiguos durante la migración
 import bcrypt from 'bcryptjs';
 
 // ==========================================
@@ -21,19 +27,25 @@ import bcrypt from 'bcryptjs';
 // ==========================================
 
 /**
- * Crear nuevo usuario aceptado (solo admins)
+ * Crear nuevo perfil (solo admins)
+ * Flujo:
+ * 1. Verificar solicitud pendiente
+ * 2. Crear usuario en Supabase Auth con email y password
+ * 3. Obtener auth_supabase_id del usuario creado
+ * 4. Crear perfil en tabla perfiles con id = auth_supabase_id
+ * 5. Actualizar solicitud con auth_supabase_id y estado = 'aprobado'
  */
 export async function createAcceptedUser(
   adminId: string,
   userData: CreateUsuarioAceptadoData
-): Promise<ApiResponse<UsuarioAceptado>> {
+): Promise<ApiResponse<Perfil>> {
   try {
-    // 1. Verificar que la solicitud existe y está pending
+    // 1. Verificar que la solicitud existe y está pendiente
     const { data: solicitud, error: solicitudError } = await supabase
       .from('solicitudes_acceso')
       .select('*')
       .eq('id', userData.solicitud_id)
-      .eq('status', 'pending')
+      .eq('estado', 'pendiente')
       .single();
 
     if (solicitudError || !solicitud) {
@@ -44,91 +56,120 @@ export async function createAcceptedUser(
       };
     }
 
-    // 2. Verificar que no existe ya un usuario aceptado para esta solicitud
-    const { data: existingUser } = await supabase
-      .from('usuarios_aceptados')
-      .select('id')
-      .eq('solicitud_id', userData.solicitud_id)
-      .single();
+    // 2. Verificar que no existe ya un perfil para esta solicitud
+    if (solicitud.auth_supabase_id) {
+      const { data: existingUser } = await supabase
+        .from('perfiles')
+        .select('id')
+        .eq('id', solicitud.auth_supabase_id)
+        .single();
 
-    if (existingUser) {
+      if (existingUser) {
+        return {
+          success: false,
+          message: 'Ya existe un perfil para esta solicitud',
+          error: 'USER_ALREADY_EXISTS'
+        };
+      }
+    }
+
+    // 3. Detectar provider del email
+    const provider = detectProviderFromEmail(solicitud.email);
+
+    // 4. Crear usuario en Supabase Auth con email y password
+    const { data: authData, error: authError } = await supabaseAuth.auth.admin.createUser({
+      email: solicitud.email,
+      password: userData.password,
+      email_confirm: true,
+      user_metadata: {
+        nombre_completo: userData.nombre_completo,
+        provider: provider
+      }
+    });
+
+    if (authError || !authData.user) {
+      console.error('❌ [USER SERVICE] Error al crear usuario en Supabase Auth:', authError);
       return {
         success: false,
-        message: 'Ya existe un usuario aceptado para esta solicitud',
-        error: 'USER_ALREADY_EXISTS'
+        message: 'Error al crear usuario en Supabase Auth',
+        error: authError?.message || 'Error desconocido al crear usuario'
       };
     }
 
-    // 3. Encriptar contraseña
-    const saltRounds = 12;
-    const passwordHash = await bcrypt.hash(userData.password, saltRounds);
+    const auth_supabase_id = authData.user.id;
+    console.log('✅ [USER SERVICE] Usuario creado en Supabase Auth:', auth_supabase_id);
 
-    // 4. Crear usuario aceptado
-    const newUser = {
-      solicitud_id: userData.solicitud_id,
-      id_clerk_user: solicitud.id_clerk_user,
-      email: solicitud.email,
-      provider: solicitud.provider,
-      nombre_completo: userData.nombre_completo,
+    // 5. Crear perfil en tabla perfiles (id = auth_supabase_id)
+    // NOTA: email y provider están en auth.users, NO en perfiles
+    const nombreCompleto = `${solicitud.nombre} ${solicitud.apellido}`.trim();
+    const newPerfil = {
+      id: auth_supabase_id, // El id es el auth_supabase_id (referencia directa a auth.users(id))
+      nombre_completo: userData.nombre_completo || nombreCompleto,
       rol: userData.rol,
-      pais: userData.pais,
-      password_hash: passwordHash,
-      avatar_url: solicitud.avatar_url || 'https://tmdiahjgbupgcdgljvaj.supabase.co/storage/v1/object/public/user-avatars/avatars/grupo_basari_logo.jpeg',
-      created_by: adminId,
+      pais: userData.pais, // País de origen del usuario (para restricciones de escritura)
+      avatar_url: 'https://tmdiahjgbupgcdgljvaj.supabase.co/storage/v1/object/public/user-avatars/avatars/grupo_basari_logo.jpeg',
+      aprobado_por: adminId,
       estado_sesion: 'offline' as SessionStatus,
       ultima_conexion: new Date().toISOString(),
       tiempo_activo: '0 seconds',
-      acceso_finanzas: userData.acceso_finanzas || false // Permiso para Finanzas (por defecto false)
+      acceso_finanzas: userData.acceso_finanzas || false
     };
 
-    const { data, error } = await supabase
-      .from('usuarios_aceptados')
-      .insert(newUser)
+    const { data: perfilData, error: perfilError } = await supabase
+      .from('perfiles')
+      .insert(newPerfil)
       .select()
       .single();
 
-    if (error) {
-      throw new Error(`Error en Supabase: ${error.message}`);
+    if (perfilError) {
+      // Si falla la inserción, intentar eliminar el usuario de Supabase Auth
+      console.error('❌ [USER SERVICE] Error al crear perfil, eliminando usuario de Auth...');
+      try {
+        await supabaseAuth.auth.admin.deleteUser(auth_supabase_id);
+      } catch (deleteError) {
+        console.error('⚠️ [USER SERVICE] Error al eliminar usuario de Auth:', deleteError);
+      }
+      throw new Error(`Error en Supabase: ${perfilError.message}`);
     }
 
-    // SINCRONIZAR: Replicar usuario en Supabase Colombia
+    // 7. SINCRONIZAR: Replicar perfil en Supabase Colombia
     try {
       await supabaseColombia
-        .from('usuarios_aceptados')
-        .insert(newUser);
-      console.log('✅ Usuario sincronizado en supabase Colombia');
+        .from('perfiles')
+        .insert(newPerfil);
+      console.log('✅ Perfil sincronizado en supabase Colombia');
     } catch (colError) {
-      console.error('⚠️ Error al replicar usuario en supabase Colombia:', colError);
+      console.error('⚠️ Error al replicar perfil en supabase Colombia:', colError);
     }
 
-    // 5. Actualizar solicitud a approved
+    // 8. Actualizar solicitud con auth_supabase_id y estado = 'aprobado'
     await supabase
       .from('solicitudes_acceso')
       .update({
-        status: 'approved',
-        approved_by: adminId,
-        approved_at: new Date().toISOString()
+        estado: 'aprobado',
+        auth_supabase_id: auth_supabase_id,
+        aprobado_por: adminId
       })
       .eq('id', userData.solicitud_id);
 
-      // SINCRONIZAR: Actualizar solicitud en Supabase Colombia
-      try {
-        await supabaseColombia
-          .from('solicitudes_acceso')
-          .update({
-            status: 'approved',
-            approved_by: adminId,
-            approved_at: new Date().toISOString()
-          })
-          .eq('id', userData.solicitud_id); // correccion
-      } catch (colError) {
-        console.error('⚠️ Error al actualizar solicitud en supabase Colombia:', colError);
-      }
+    // SINCRONIZAR: Actualizar solicitud en Supabase Colombia
+    try {
+      await supabaseColombia
+        .from('solicitudes_acceso')
+        .update({
+          estado: 'aprobado',
+          auth_supabase_id: auth_supabase_id,
+          aprobado_por: adminId
+        })
+        .eq('id', userData.solicitud_id);
+    } catch (colError) {
+      console.error('⚠️ Error al actualizar solicitud en supabase Colombia:', colError);
+    }
 
     return {
       success: true,
       message: 'Usuario creado y solicitud aprobada exitosamente',
-      data: data as UsuarioAceptado
+      data: perfilData as Perfil
     };
 
   } catch (error) {
@@ -143,52 +184,73 @@ export async function createAcceptedUser(
 
 /**
  * Autenticar usuario (login)
+ * Usa Supabase Auth para autenticar y luego busca el perfil en perfiles
  */
 export async function authenticateUser(
   loginData: LoginRequestBody
-): Promise<ApiResponse<{ usuario: UsuarioAceptado }>> {
+): Promise<ApiResponse<{ usuario: PerfilCompleto }>> {
   try {
     console.log('🔍 [DEBUG] Intentando login para:', loginData.email);
     
-    // 1. Buscar usuario por email
+    // 1. Autenticar con Supabase Auth
+    const { data: authData, error: authError } = await supabaseAuth.auth.signInWithPassword({
+      email: loginData.email,
+      password: loginData.password
+    });
+
+    if (authError || !authData.user) {
+      console.log('❌ [DEBUG] Error en Supabase Auth:', authError?.message);
+      return {
+        success: false,
+        message: 'Email o contraseña incorrectos',
+        error: 'INVALID_CREDENTIALS'
+      };
+    }
+
+    const id_auth = authData.user.id;
+    console.log('✅ [DEBUG] Autenticación exitosa en Supabase Auth, id_auth:', id_auth);
+
+    // 2. Buscar perfil en tabla perfiles usando id_auth (el id del perfil es el auth_supabase_id)
     const { data: usuario, error } = await supabase
-      .from('usuarios_aceptados')
+      .from('perfiles')
       .select('*')
-      .eq('email', loginData.email)
-      .eq('is_active', true)
+      .eq('id', id_auth)
       .single();
 
     if (error || !usuario) {
-      console.log('❌ [DEBUG] Usuario no encontrado o inactivo:', error?.message);
+      console.log('❌ [DEBUG] Perfil no encontrado:', error?.message);
       return {
         success: false,
-        message: 'Email o contraseña incorrectos',
-        error: 'INVALID_CREDENTIALS'
+        message: 'Usuario no encontrado. Contacta al administrador.',
+        error: 'USER_NOT_FOUND'
       };
     }
 
-    console.log('✅ [DEBUG] Usuario encontrado:', usuario.email, usuario.nombre_completo);
-    console.log('🔍 [DEBUG] Avatar URL del usuario:', usuario.avatar_url);
-    console.log('🔑 [DEBUG] Password recibida:', loginData.password);
-    console.log('🔐 [DEBUG] Hash en BD:', usuario.password_hash.substring(0, 20) + '...');
+    console.log('✅ [DEBUG] Perfil encontrado:', authData.user.email, usuario.nombre_completo);
 
-    // 2. Verificar contraseña
-    const isPasswordValid = await bcrypt.compare(loginData.password, usuario.password_hash);
+    // 3. Obtener email desde auth.users (no está en perfiles)
+    const email = authData.user.email || '';
     
-    console.log('🔍 [DEBUG] ¿Contraseña válida?', isPasswordValid);
-    
-    if (!isPasswordValid) {
-      console.log('❌ [DEBUG] Contraseña incorrecta');
-      return {
-        success: false,
-        message: 'Email o contraseña incorrectos',
-        error: 'INVALID_CREDENTIALS'
-      };
+    // 4. Obtener provider desde user_metadata o solicitudes_acceso
+    const providerFromMetadata = authData.user.user_metadata?.provider;
+    let provider: AuthProvider = 'google'; // Default
+    if (providerFromMetadata) {
+      provider = providerFromMetadata as AuthProvider;
+    } else {
+      // Intentar obtener desde solicitudes_acceso
+      const { data: solicitud } = await supabase
+        .from('solicitudes_acceso')
+        .select('provider')
+        .eq('email', email)
+        .single();
+      if (solicitud?.provider) {
+        provider = solicitud.provider as AuthProvider;
+      }
     }
 
-    // 3. Actualizar estado de sesión a online
+    // 5. Actualizar estado de sesión a online
     const { data: usuarioActualizado } = await supabase
-      .from('usuarios_aceptados')
+      .from('perfiles')
       .update({
         estado_sesion: 'online',
         ultima_conexion: new Date().toISOString()
@@ -197,14 +259,24 @@ export async function authenticateUser(
       .select()
       .single();
 
-    // 4. Retornar usuario actualizado sin password_hash
-    const { password_hash, ...usuarioSinPassword } = usuarioActualizado || usuario;
+    // 6. Retornar perfil con email y provider (desde auth.users)
+    // Mapear a formato compatible con frontend (incluye campos legacy)
+    const perfilCompleto: any = {
+      ...(usuarioActualizado || usuario),
+      email: email,
+      provider: provider,
+      // Campos legacy para compatibilidad con frontend
+      id_auth: usuario.id, // El id ES el auth_supabase_id
+      solicitud_id: '', // No disponible en perfiles, se puede obtener de solicitudes_acceso si es necesario
+      created_by: usuario.aprobado_por || null, // Usar aprobado_por como created_by
+      is_active: true // Asumir activo si tiene perfil
+    };
 
     return {
       success: true,
       message: 'Login exitoso',
       data: {
-        usuario: usuarioSinPassword as UsuarioAceptado
+        usuario: perfilCompleto as PerfilCompleto
       }
     };
 
@@ -235,7 +307,7 @@ export async function updateSessionStatus(
     console.log('🔍 [DEBUG updateSessionStatus] cleanSessionData:', cleanSessionData);
     
     const { data, error } = await supabase
-      .from('usuarios_aceptados')
+      .from('perfiles')
       .update(cleanSessionData)
       .eq('id', userId)
       .select()
@@ -265,26 +337,37 @@ export async function updateSessionStatus(
 
 /**
  * Obtener usuarios activos (para admin)
+ * Incluye email desde auth.users
  */
-export async function getActiveUsers(): Promise<ApiResponse<UsuarioAceptado[]>> {
+export async function getActiveUsers(): Promise<ApiResponse<PerfilCompleto[]>> {
   try {
-    const { data, error } = await supabase
-      .from('usuarios_aceptados')
+    const { data: perfiles, error } = await supabase
+      .from('perfiles')
       .select('*')
-      .eq('is_active', true)
       .order('ultima_conexion', { ascending: false });
 
     if (error) {
       throw new Error(error.message);
     }
 
-    // Remover password_hash de todos los usuarios
-    const usuariosSinPassword = data.map(({ password_hash, ...usuario }) => usuario);
+    // Obtener emails desde auth.users para cada perfil
+    const perfilesCompletos: PerfilCompleto[] = await Promise.all(
+      perfiles.map(async (perfil: any) => {
+        const email = await getUserEmailFromAuth(perfil.id);
+        const provider = await getUserProvider(perfil.id, email || undefined);
+        
+        return {
+          ...perfil,
+          email: email || 'email@desconocido.com',
+          provider: provider
+        } as PerfilCompleto;
+      })
+    );
 
     return {
       success: true,
       message: 'Usuarios activos obtenidos',
-      data: usuariosSinPassword as UsuarioAceptado[]
+      data: perfilesCompletos
     };
 
   } catch (error) {
@@ -304,19 +387,17 @@ export async function updateUser(
   userId: string,
   updateData: {
     rol?: UserRole;
-    pais?: UserCountry;
     acceso_finanzas?: boolean;
   }
-): Promise<ApiResponse<UsuarioAceptado>> {
+): Promise<ApiResponse<PerfilCompleto>> {
   try {
     const updates: any = {};
 
     if (updateData.rol !== undefined) updates.rol = updateData.rol;
-    if (updateData.pais !== undefined) updates.pais = updateData.pais;
     if (updateData.acceso_finanzas !== undefined) updates.acceso_finanzas = updateData.acceso_finanzas;
 
     const { data, error } = await supabase
-      .from('usuarios_aceptados')
+      .from('perfiles')
       .update(updates)
       .eq('id', userId)
       .select()
@@ -326,12 +407,20 @@ export async function updateUser(
       throw new Error(`Error en Supabase: ${error.message}`);
     }
 
-    const { password_hash, ...usuarioSinPassword } = data;
+    // Obtener email y provider desde auth.users
+    const email = await getUserEmailFromAuth(userId);
+    const provider = await getUserProvider(userId, email || undefined);
+
+    const perfilCompleto: PerfilCompleto = {
+      ...data,
+      email: email || 'email@desconocido.com',
+      provider: provider
+    };
 
     return {
       success: true,
       message: 'Usuario actualizado exitosamente',
-      data: usuarioSinPassword as UsuarioAceptado
+      data: perfilCompleto
     };
 
   } catch (error) {
@@ -353,7 +442,7 @@ export async function updateUserProfile(
     nombre_completo?: string;
     avatar_url?: string;
   }
-): Promise<ApiResponse<UsuarioAceptado>> {
+): Promise<ApiResponse<PerfilCompleto>> {
   try {
     console.log('🔍 [DEBUG updateUserProfile] userId:', userId);
     console.log('🔍 [DEBUG updateUserProfile] profileData:', profileData);
@@ -370,7 +459,7 @@ export async function updateUserProfile(
     console.log('🔍 [DEBUG updateUserProfile] updates:', updates);
 
     const { data, error } = await supabase
-      .from('usuarios_aceptados')
+      .from('perfiles')
       .update(updates)
       .eq('id', userId)
       .select()
@@ -381,14 +470,22 @@ export async function updateUserProfile(
       throw new Error(`Error en Supabase: ${error.message}`);
     }
 
-    console.log('✅ [DEBUG updateUserProfile] Usuario actualizado:', data);
+    console.log('✅ [DEBUG updateUserProfile] Perfil actualizado:', data);
 
-    const { password_hash, ...usuarioSinPassword } = data;
+    // Obtener email y provider desde auth.users
+    const email = await getUserEmailFromAuth(userId);
+    const provider = await getUserProvider(userId, email || undefined);
+
+    const perfilCompleto: PerfilCompleto = {
+      ...data,
+      email: email || 'email@desconocido.com',
+      provider: provider
+    };
 
     return {
       success: true,
       message: 'Perfil actualizado exitosamente',
-      data: usuarioSinPassword as UsuarioAceptado
+      data: perfilCompleto
     };
 
   } catch (error) {

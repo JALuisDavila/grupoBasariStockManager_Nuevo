@@ -39,16 +39,34 @@ export async function validateWritePermission(
     // Obtener país objetivo (BD que se intenta modificar)
     const paisObjetivo = normalizarPais(req.headers['x-user-pais'] as string || 'mexico');
 
-    // Buscar usuario en México (BD centralizada)
-    let query = supabase.from('usuarios_aceptados').select('id, email, pais, rol, acceso_finanzas');
+    // Buscar perfil en México (BD centralizada)
+    // NOTA: La tabla perfiles NO tiene campo 'email' ni 'pais'
+    // Si tenemos userId, buscar directamente. Si solo tenemos email, necesitamos obtener userId desde auth.users
+    let perfilId = userId;
     
-    if (userId) {
-      query = query.eq('id', userId);
-    } else {
-      query = query.eq('email', userEmail);
+    // Si no tenemos userId pero tenemos email, obtenerlo desde auth.users
+    if (!perfilId && userEmail) {
+      const { supabaseAuth } = await import('../config/supabase-auth.js');
+      const { data: authUsers } = await supabaseAuth.auth.admin.listUsers();
+      const authUser = authUsers.users.find(u => u.email === userEmail);
+      if (authUser) {
+        perfilId = authUser.id;
+      }
     }
 
-    const { data: usuario, error } = await query.single();
+    if (!perfilId) {
+      res.status(403).json({
+        success: false,
+        message: 'Usuario no encontrado'
+      });
+      return;
+    }
+
+    const { data: usuario, error } = await supabase
+      .from('perfiles')
+      .select('id, rol, pais, acceso_finanzas')
+      .eq('id', perfilId)
+      .single();
 
     if (error || !usuario) {
       res.status(403).json({
@@ -58,7 +76,8 @@ export async function validateWritePermission(
       return;
     }
 
-    const paisUsuario = normalizarPais(usuario.pais);
+    // Obtener país del usuario desde perfiles
+    const paisUsuario = usuario.pais || 'mexico';
 
     // EXCEPCIÓN 1: admin_global tiene acceso total a ambas BDs
     if (usuario.rol === 'admin_global') {

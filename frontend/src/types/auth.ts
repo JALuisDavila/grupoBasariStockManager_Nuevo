@@ -7,7 +7,8 @@ export interface LoginForm {
     password: string;
 }
 
-// Proveedores OAuth2 permitidos
+// Proveedores detectados automáticamente por dominio de email
+// Solo se aceptan: gmail.com (google), outlook.com/hotmail.com/basariworld.com (microsoft)
 export type AuthProvider = 'google' | 'microsoft';
 
 // Estados de solicitud
@@ -26,7 +27,7 @@ export type SessionStatus = 'online' | 'offline' | 'idle';
 export interface AuthenticatedUser {
   id: string;
   solicitud_id: string;
-  id_clerk_user: string;
+  id_auth: string;  // UUID del usuario en Supabase Auth
   email: string;
   provider: AuthProvider;
   nombre_completo: string;
@@ -45,23 +46,22 @@ export interface AuthenticatedUser {
 // Datos de solicitud
 export interface SolicitudData {
   id: string;
-  id_clerk_user: string;
+  nombre: string;
+  apellido: string;
   email: string;
-  provider: AuthProvider;
-  status: RequestStatus;
-  avatar_url: string | null;
+  mensaje: string | null;
+  estado: 'pendiente' | 'aprobado' | 'rechazado';
+  auth_supabase_id: string | null;  // UUID del usuario en Supabase Auth (NULL hasta que admin apruebe)
+  aprobado_por: string | null;
   created_at: string;
-  approved_by: string | null;
-  approved_at: string | null;
-  rejected_at: string | null;
-  reason: string | null;
+  updated_at: string;
 }
 
 // Usuario aceptado (para el panel de admin)
 export interface UsuarioAceptado {
   id: string;
   solicitud_id: string;
-  id_clerk_user: string;
+  id_auth: string;  // UUID del usuario en Supabase Auth
   email: string;
   provider: AuthProvider;
   nombre_completo: string;

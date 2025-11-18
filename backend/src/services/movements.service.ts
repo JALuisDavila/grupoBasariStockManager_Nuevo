@@ -3,6 +3,7 @@
 // ==========================================
 import { supabase } from '../config/supabase.js';
 import { getSupabaseClient, getSupabaseUsuarios, normalizarPais } from '../utils/db-selector.js';
+import { getUsersDataMap } from '../utils/user-helper.js';
 import type {
   Movimiento,
   MovimientoCompleto,
@@ -118,45 +119,80 @@ export async function getAllMovimientos(pais: string, filtros?: MovimientosFiltr
 
     // Obtener datos relacionados en paralelo
     const [productosData, ubicacionesData, cajasData, proveedoresData, canalesData, usuariosData] = await Promise.all([
-      productIds.size > 0 ? db.from('productos').select('id_producto, sku, descripcion').in('id_producto', Array.from(productIds)) : Promise.resolve({ data: [] }),
-      ubicacionIds.size > 0 ? db.from('ubicaciones').select('id_ubicacion, nombre').in('id_ubicacion', Array.from(ubicacionIds)) : Promise.resolve({ data: [] }),
-      cajaIds.size > 0 ? db.from('cajas').select('id_caja, codigo_caja').in('id_caja', Array.from(cajaIds)) : Promise.resolve({ data: [] }),
-      proveedorIds.size > 0 ? db.from('proveedores').select('id_proveedor, nombre').in('id_proveedor', Array.from(proveedorIds)) : Promise.resolve({ data: [] }),
-      canalIds.size > 0 ? db.from('canales').select('id_canal, nombre').in('id_canal', Array.from(canalIds)) : Promise.resolve({ data: [] }),
-      userIds.size > 0 ? getSupabaseUsuarios().from('usuarios_aceptados').select('id, email, nombre_completo').in('id', Array.from(userIds)) : Promise.resolve({ data: [] })
+      productIds.size > 0 ? db.from('productos').select('id_producto, sku, descripcion').in('id_producto', Array.from(productIds)) : Promise.resolve({ data: [], error: null }),
+      ubicacionIds.size > 0 ? db.from('ubicaciones').select('id_ubicacion, nombre').in('id_ubicacion', Array.from(ubicacionIds)) : Promise.resolve({ data: [], error: null }),
+      cajaIds.size > 0 ? db.from('cajas').select('id_caja, codigo_caja').in('id_caja', Array.from(cajaIds)) : Promise.resolve({ data: [], error: null }),
+      proveedorIds.size > 0 ? db.from('proveedores').select('id_proveedor, nombre').in('id_proveedor', Array.from(proveedorIds)) : Promise.resolve({ data: [], error: null }),
+      canalIds.size > 0 ? db.from('canales').select('id_canal, nombre').in('id_canal', Array.from(canalIds)) : Promise.resolve({ data: [], error: null }),
+      userIds.size > 0 ? getUsersDataMap(Array.from(userIds)) : Promise.resolve(new Map())
     ]);
 
+    // Verificar errores en las consultas
+    if (productosData.error) {
+      console.error('❌ Error al obtener productos:', productosData.error);
+      console.error('📋 IDs de productos buscados:', Array.from(productIds));
+    }
+    if (ubicacionesData.error) {
+      console.error('❌ Error al obtener ubicaciones:', ubicacionesData.error);
+    }
+    if (cajasData.error) {
+      console.error('❌ Error al obtener cajas:', cajasData.error);
+    }
+    if (proveedoresData.error) {
+      console.error('❌ Error al obtener proveedores:', proveedoresData.error);
+    }
+    if (canalesData.error) {
+      console.error('❌ Error al obtener canales:', canalesData.error);
+    }
+
+    // Logs de depuración
+    if (productIds.size > 0) {
+      console.log('🔍 [DEBUG] Buscando productos con IDs:', Array.from(productIds));
+      console.log('📦 [DEBUG] Productos encontrados:', productosData.data?.length || 0);
+      if (productosData.data && productosData.data.length > 0) {
+        console.log('✅ [DEBUG] Primeros productos:', productosData.data.slice(0, 3).map((p: any) => ({ id: p.id_producto, sku: p.sku })));
+      }
+    }
+
     // Crear mapas para búsqueda rápida
-    const productosMap = new Map((productosData.data || []).map((p: any) => [p.id_producto, p]));
+    // IMPORTANTE: Asegurar que los tipos coincidan (convertir a número si es necesario)
+    const productosMap = new Map((productosData.data || []).map((p: any) => {
+      const id = typeof p.id_producto === 'string' ? parseInt(p.id_producto, 10) : p.id_producto;
+      return [id, p];
+    }));
     const ubicacionesMap = new Map((ubicacionesData.data || []).map((u: any) => [u.id_ubicacion, u]));
     const cajasMap = new Map((cajasData.data || []).map((c: any) => [c.id_caja, c]));
     const proveedoresMap = new Map((proveedoresData.data || []).map((p: any) => [p.id_proveedor, p]));
     const canalesMap = new Map((canalesData.data || []).map((c: any) => [c.id_canal, c]));
-    const datosUsuarios: Record<string, { email?: string; nombre_completo?: string }> = {};
     
-    (usuariosData.data || []).forEach((user: any) => {
-      datosUsuarios[user.id] = {
-        email: user.email,
-        nombre_completo: user.nombre_completo
-      };
-    });
+    // usuariosData ahora es un Map, no un array
+    const datosUsuarios = usuariosData as Map<string, { email: string; nombre_completo: string | null }>;
 
     // Mapear movimientos con datos relacionados
     const movimientosCompletos: MovimientoCompleto[] = movimientos.map((mov: any) => {
-      const producto = productosMap.get(mov.id_producto);
+      // Normalizar id_producto para búsqueda en el Map (asegurar tipo consistente)
+      const idProductoNormalizado = mov.id_producto ? (typeof mov.id_producto === 'string' ? parseInt(mov.id_producto, 10) : mov.id_producto) : null;
+      const producto = idProductoNormalizado ? productosMap.get(idProductoNormalizado) : null;
+      
+      // Log de depuración si no se encuentra el producto
+      if (mov.id_producto && !producto) {
+        console.warn(`⚠️ [DEBUG] Producto no encontrado para id_producto: ${mov.id_producto} (tipo: ${typeof mov.id_producto}, normalizado: ${idProductoNormalizado})`);
+        console.warn(`📋 [DEBUG] IDs en el Map:`, Array.from(productosMap.keys()));
+      }
+      
       const ubicacionOrigen = ubicacionesMap.get(mov.id_ubicacion_origen);
       const ubicacionDestino = ubicacionesMap.get(mov.id_ubicacion_destino);
       const cajaOrigen = cajasMap.get(mov.id_caja_origen);
       const cajaDestino = cajasMap.get(mov.id_caja_destino);
       const proveedor = proveedoresMap.get(mov.id_proveedor);
       const canal = canalesMap.get(mov.id_canal);
-      const usuarioCreador = datosUsuarios[mov.creado_por] || {};
-      const usuarioAprobador = datosUsuarios[mov.aprobado_por] || {};
+      const usuarioCreador = datosUsuarios.get(mov.creado_por) || { email: '', nombre_completo: null };
+      const usuarioAprobador = datosUsuarios.get(mov.aprobado_por) || { email: '', nombre_completo: null };
       
       return {
         ...mov,
-        producto_sku: producto?.sku,
-        producto_descripcion: producto?.descripcion,
+        producto_sku: producto?.sku || null,
+        producto_descripcion: producto?.descripcion || null,
         ubicacion_origen_nombre: ubicacionOrigen?.nombre,
         ubicacion_destino_nombre: ubicacionDestino?.nombre,
         caja_origen_codigo: cajaOrigen?.codigo_caja,
@@ -203,12 +239,12 @@ export async function getMovimientoById(pais: string, id: number): Promise<Movim
       movimiento.id_caja_destino ? db.from('cajas').select('codigo_caja').eq('id_caja', movimiento.id_caja_destino).single() : Promise.resolve({ data: null }),
       movimiento.id_proveedor ? db.from('proveedores').select('nombre').eq('id_proveedor', movimiento.id_proveedor).single() : Promise.resolve({ data: null }),
       movimiento.id_canal ? db.from('canales').select('nombre').eq('id_canal', movimiento.id_canal).single() : Promise.resolve({ data: null }),
-      (movimiento.creado_por || movimiento.aprobado_por) ? getSupabaseUsuarios().from('usuarios_aceptados').select('id, email, nombre_completo').in('id', [movimiento.creado_por, movimiento.aprobado_por].filter(Boolean)) : Promise.resolve({ data: [] })
+      (movimiento.creado_por || movimiento.aprobado_por) ? getUsersDataMap([movimiento.creado_por, movimiento.aprobado_por].filter(Boolean) as string[]) : Promise.resolve(new Map())
     ]);
 
-    const usuariosMap = new Map((usuariosData.data || []).map((u: any) => [u.id, u]));
-    const usuarioCreador = usuariosMap.get(movimiento.creado_por) || {};
-    const usuarioAprobador = usuariosMap.get(movimiento.aprobado_por) || {};
+    const usuariosMap = usuariosData as Map<string, { email: string; nombre_completo: string | null }>;
+    const usuarioCreador = usuariosMap.get(movimiento.creado_por) || { email: '', nombre_completo: null };
+    const usuarioAprobador = usuariosMap.get(movimiento.aprobado_por) || { email: '', nombre_completo: null };
 
     const movimientoCompleto: MovimientoCompleto = {
       ...movimiento,
@@ -220,10 +256,10 @@ export async function getMovimientoById(pais: string, id: number): Promise<Movim
       caja_destino_codigo: cajaDestinoData.data?.codigo_caja,
       proveedor_nombre: proveedorData.data?.nombre,
       canal_nombre: canalData.data?.nombre,
-      creado_por_email: (usuarioCreador as any)?.email,
-      creado_por_nombre: (usuarioCreador as any)?.nombre_completo,
-      aprobado_por_email: (usuarioAprobador as any)?.email,
-      aprobado_por_nombre: (usuarioAprobador as any)?.nombre_completo
+      creado_por_email: usuarioCreador.email,
+      creado_por_nombre: usuarioCreador.nombre_completo,
+      aprobado_por_email: usuarioAprobador.email,
+      aprobado_por_nombre: usuarioAprobador.nombre_completo
     };
 
     return movimientoCompleto;
@@ -272,26 +308,100 @@ export async function createMovimientosLote(
     // Mapear tipos de Colombia a tipos base (para validaciones y lógica)
     const tipoMapeado = mapearTipoMovimiento(tipo_movimiento);
 
+    // VALIDACIÓN PREVIA PARA MOVIMIENTOS DE SALIDA
+    // Verificar que el producto existe y tiene stock disponible
+    const movimientosDeSalida = ['ventas', 'salida_full', 'salida_consigna', 'salida_consigna_bw'];
+    if (movimientosDeSalida.includes(tipoMapeado)) {
+      console.log('🔍 [VALIDACIÓN] Validando productos y stock para movimientos de salida...');
+      
+      for (const item of items) {
+        // 1. Validar que el producto existe
+        const { data: producto, error: errorProducto } = await db
+          .from('productos')
+          .select('id_producto, sku, ean, descripcion, estatus')
+          .eq('id_producto', item.id_producto)
+          .single();
+
+        if (errorProducto || !producto) {
+          throw new Error(`Producto con ID ${item.id_producto} no encontrado. Verifica el SKU o EAN.`);
+        }
+
+        if (producto.estatus !== 'activo') {
+          throw new Error(`Producto ${producto.sku} está ${producto.estatus === 'inactivo' ? 'inactivo' : 'con estatus: ' + producto.estatus}`);
+        }
+
+        // 2. Validar que tiene ubicación de origen
+        if (!item.id_ubicacion_origen) {
+          throw new Error(`El producto ${producto.sku} requiere una ubicación de origen para movimientos de salida`);
+        }
+
+        // 3. Validar stock disponible
+        let queryStock = db
+          .from('stock')
+          .select('cantidad')
+          .eq('id_producto', item.id_producto)
+          .eq('id_ubicacion', item.id_ubicacion_origen)
+          .eq('tipo', 'general');
+
+        // Si hay caja, filtrar por id_caja; si no, buscar sueltos (id_caja IS NULL)
+        if (item.id_caja_origen) {
+          queryStock = queryStock.eq('id_caja', item.id_caja_origen);
+        } else {
+          queryStock = queryStock.is('id_caja', null);
+        }
+
+        const { data: stockDisponible, error: errorStock } = await queryStock.single();
+
+        if (errorStock || !stockDisponible) {
+          const cajaInfo = item.id_caja_origen ? ` en caja ${item.id_caja_origen}` : ' suelto';
+          throw new Error(`No hay stock disponible para el producto ${producto.sku}${cajaInfo} en la ubicación especificada`);
+        }
+
+        // 4. Validar que hay suficiente cantidad
+        if (stockDisponible.cantidad < item.cantidad) {
+          const cajaInfo = item.id_caja_origen ? ` en caja ${item.id_caja_origen}` : ' suelto';
+          throw new Error(`Stock insuficiente para el producto ${producto.sku}${cajaInfo}. Disponible: ${stockDisponible.cantidad}, Requerido: ${item.cantidad}`);
+        }
+
+        console.log(`✅ [VALIDACIÓN] Producto ${producto.sku}: Stock disponible ${stockDisponible.cantidad}, Requerido: ${item.cantidad}`);
+      }
+      
+      console.log('✅ [VALIDACIÓN] Todos los productos tienen stock suficiente');
+    }
+
+    // Validar que todos los items tengan id_producto antes de mapear
+    const itemsSinIdProducto = items.filter(item => !item.id_producto);
+    if (itemsSinIdProducto.length > 0) {
+      const skusSinId = itemsSinIdProducto.map(item => item.producto_sku || 'SKU desconocido').join(', ');
+      throw new Error(`Los siguientes productos no tienen ID válido: ${skusSinId}. Por favor, elimina estos items y agrégalos nuevamente.`);
+    }
+
     // Mapear items a movimientos individuales
-    const movimientos: CreateMovimientoData[] = items.map(item => ({
-      id_producto: item.id_producto,
-      id_ubicacion_origen: item.id_ubicacion_origen || null,
-      id_caja_origen: item.id_caja_origen || null,
-      tipo_stock_origen: item.tipo_stock_origen || null,
-      id_ubicacion_destino: item.id_ubicacion_destino || null,
-      id_caja_destino: item.id_caja_destino || null, // Se establecerá después de crear/buscar la caja si no existe
-      tipo_stock_destino: item.tipo_stock_destino || null,
-      tipo_movimiento,
-      tipo_ajuste: tipo_ajuste || null,
-      cantidad: item.cantidad,
-      id_proveedor: id_proveedor || null,
-      id_canal: id_canal || null,
-      numero_envio_full: numero_envio_full || null,
-      estado: 'pendiente',
-      creado_por,
-      // Guardar el código de caja (solo para destino en ingresos)
-      caja_destino_codigo: item.caja_destino_codigo || null
-    }));
+    const movimientos: CreateMovimientoData[] = items.map(item => {
+      if (!item.id_producto) {
+        throw new Error(`El producto ${item.producto_sku || 'desconocido'} no tiene ID válido`);
+      }
+      
+      return {
+        id_producto: item.id_producto,
+        id_ubicacion_origen: item.id_ubicacion_origen || null,
+        id_caja_origen: item.id_caja_origen || null,
+        tipo_stock_origen: item.tipo_stock_origen || null,
+        id_ubicacion_destino: item.id_ubicacion_destino || null,
+        id_caja_destino: item.id_caja_destino || null, // Se establecerá después de crear/buscar la caja si no existe
+        tipo_stock_destino: item.tipo_stock_destino || null,
+        tipo_movimiento,
+        tipo_ajuste: tipo_ajuste || null,
+        cantidad: item.cantidad,
+        id_proveedor: id_proveedor || null,
+        id_canal: id_canal || null,
+        numero_envio_full: numero_envio_full || null,
+        estado: 'pendiente',
+        creado_por,
+        // Guardar el código de caja (solo para destino en ingresos)
+        caja_destino_codigo: item.caja_destino_codigo || null
+      };
+    });
 
     // Log para debug de vaciar_caja_abastecimiento
     if (tipo_ajuste === 'vaciar_caja_abastecimiento') {
@@ -299,12 +409,23 @@ export async function createMovimientosLote(
     }
 
     // Insertar todos los movimientos
+    console.log(`📝 [CREATE MOVIMIENTOS] Insertando ${movimientos.length} movimiento(s) en la base de datos...`);
+    console.log(`📝 [CREATE MOVIMIENTOS] Primer movimiento a insertar:`, JSON.stringify(movimientos[0], null, 2));
+    
     const { data, error } = await db
       .from('movimientos')
       .insert(movimientos)
       .select('*');
 
-    if (error) throw error;
+    if (error) {
+      console.error('❌ [CREATE MOVIMIENTOS] Error al insertar movimientos:', error);
+      throw error;
+    }
+    
+    console.log(`✅ [CREATE MOVIMIENTOS] ${data?.length || 0} movimiento(s) insertado(s) exitosamente`);
+    if (data && data.length > 0) {
+      console.log(`✅ [CREATE MOVIMIENTOS] IDs de movimientos creados:`, data.map((m: any) => m.id_movimiento).join(', '));
+    }
 
     // Si es INGRESO DE MERCANCIA con caja destino, crear las cajas temporales
     if (tipoMapeado === 'ingreso_mercancia' && data && data.length > 0) {
@@ -415,8 +536,7 @@ export async function createMovimientosLote(
     }
 
     // Si es un movimiento de SALIDA (NO TRASLADO), crear reservas automáticamente
-    const movimientosDeSalida = ['ventas', 'salida_full', 'salida_consigna', 'salida_consigna_bw'];
-    const movimientosConReserva = movimientosDeSalida; // REMOVIDO traslado_bodegas
+    const movimientosConReserva = ['ventas', 'salida_full', 'salida_consigna', 'salida_consigna_bw']; // REMOVIDO traslado_bodegas
     
     if (movimientosConReserva.includes(tipoMapeado)) {
       console.log(`🔒 Creando reservas automáticas para ${data?.length} movimientos de tipo "${tipo_movimiento}"`);
@@ -479,11 +599,23 @@ export async function createMovimientosLote(
       }
     };
   } catch (error) {
-    console.error('Error al crear movimientos en lote:', error);
+    console.error('❌ [ERROR] Error al crear movimientos en lote:', error);
+    console.error('❌ [ERROR] Stack:', error instanceof Error ? error.stack : 'No stack available');
+    console.error('❌ [ERROR] Error completo:', JSON.stringify(error, null, 2));
+    
+    const errorMessage = error instanceof Error ? error.message : 'Error desconocido';
+    
+    // Si es un error de Supabase, extraer más información
+    if (error && typeof error === 'object' && 'code' in error) {
+      console.error('❌ [ERROR] Código de error Supabase:', (error as any).code);
+      console.error('❌ [ERROR] Detalles Supabase:', (error as any).details);
+      console.error('❌ [ERROR] Hint Supabase:', (error as any).hint);
+    }
+    
     return {
       success: false,
-      message: 'Error al crear movimientos en lote'
-    };
+      message: errorMessage
+    } as MovimientosCreatedResponse;
   }
 }
 
@@ -613,6 +745,9 @@ export async function updateMovimiento(
   updateData: UpdateMovimientoData
 ): Promise<Movimiento> {
   try {
+    console.log(`🔍 [UPDATE MOVIMIENTO SERVICE] Actualizando movimiento ${id} en ${pais}`);
+    console.log(`🔍 [UPDATE MOVIMIENTO SERVICE] Datos de actualización:`, JSON.stringify(updateData, null, 2));
+    
     const paisNormalizado = normalizarPais(pais);
     const db = getSupabaseClient(paisNormalizado);
     
@@ -624,14 +759,28 @@ export async function updateMovimiento(
       .single();
 
     if (errorGet || !movimientoActual) {
+      console.error(`❌ [UPDATE MOVIMIENTO SERVICE] Movimiento ${id} no encontrado:`, errorGet);
       throw new Error(`Movimiento ${id} no encontrado`);
     }
+
+    console.log(`✅ [UPDATE MOVIMIENTO SERVICE] Movimiento encontrado:`, movimientoActual.id_movimiento);
 
     // Si se está aprobando o rechazando, agregar fecha
     if (updateData.estado && updateData.estado !== 'pendiente') {
       updateData.fecha_aprobacion = new Date().toISOString();
+      console.log(`📅 [UPDATE MOVIMIENTO SERVICE] Fecha de aprobación/rechazo agregada`);
     }
 
+    // Validar que aprobado_por sea un UUID válido si está presente
+    if (updateData.aprobado_por) {
+      const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      if (!uuidRegex.test(updateData.aprobado_por)) {
+        console.error(`❌ [UPDATE MOVIMIENTO SERVICE] aprobado_por no es un UUID válido:`, updateData.aprobado_por);
+        throw new Error(`El campo aprobado_por debe ser un UUID válido`);
+      }
+    }
+
+    console.log(`📝 [UPDATE MOVIMIENTO SERVICE] Actualizando movimiento en BD...`);
     const { data, error } = await db
       .from('movimientos')
       .update(updateData)
@@ -639,21 +788,41 @@ export async function updateMovimiento(
       .select()
       .single();
 
-    if (error) throw error;
+    if (error) {
+      console.error(`❌ [UPDATE MOVIMIENTO SERVICE] Error al actualizar en BD:`, error);
+      throw error;
+    }
+
+    console.log(`✅ [UPDATE MOVIMIENTO SERVICE] Movimiento actualizado en BD:`, data.id_movimiento);
 
     // Si se aprobó, aplicar al stock
     if (updateData.estado === 'aprobado') {
-      await aprobarMovimiento(pais, data);
+      console.log(`✅ [UPDATE MOVIMIENTO SERVICE] Aprobando movimiento, aplicando cambios al stock...`);
+      try {
+        await aprobarMovimiento(pais, data);
+        console.log(`✅ [UPDATE MOVIMIENTO SERVICE] Movimiento aprobado y cambios aplicados al stock`);
+      } catch (error) {
+        console.error(`❌ [UPDATE MOVIMIENTO SERVICE] Error al aprobar movimiento:`, error);
+        throw error;
+      }
     }
 
     // Si se rechazó, devolver reserva
     if (updateData.estado === 'rechazado') {
-      await rechazarMovimiento(pais, data);
+      console.log(`❌ [UPDATE MOVIMIENTO SERVICE] Rechazando movimiento, devolviendo reserva...`);
+      try {
+        await rechazarMovimiento(pais, data);
+        console.log(`✅ [UPDATE MOVIMIENTO SERVICE] Movimiento rechazado y reserva devuelta`);
+      } catch (error) {
+        console.error(`❌ [UPDATE MOVIMIENTO SERVICE] Error al rechazar movimiento:`, error);
+        throw error;
+      }
     }
 
     return data;
   } catch (error) {
-    console.error(`Error al actualizar movimiento ${id}:`, error);
+    console.error(`❌ [UPDATE MOVIMIENTO SERVICE] Error al actualizar movimiento ${id}:`, error);
+    console.error(`❌ [UPDATE MOVIMIENTO SERVICE] Stack:`, error instanceof Error ? error.stack : 'No stack');
     throw error;
   }
 }

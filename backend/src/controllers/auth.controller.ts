@@ -1,6 +1,6 @@
 import { Request, Response } from 'express';
 import { registerUser, checkUserStatus, getPendingRequests } from '../services/auth.service.js';
-import type { RegisterRequestBody, CheckStatusRequestBody, AuthProvider } from '../types/index.js';
+import type { RegisterRequestBody, CheckStatusRequestBody } from '../types/index.js';
 
 // ==========================================
 // CONTROLADOR DE AUTENTICACIÓN
@@ -10,34 +10,34 @@ import type { RegisterRequestBody, CheckStatusRequestBody, AuthProvider } from '
 /**
  * POST /api/auth/register
  * Registrar nueva solicitud de acceso
+ * NO crea usuario en Supabase Auth todavía, solo guarda la solicitud
  */
 export async function register(req: Request, res: Response): Promise<void> {
   try {
-    const { clerkUserId, nombreCompleto, email, provider }: RegisterRequestBody = req.body;
+    const { nombre, apellido, email, mensaje }: RegisterRequestBody = req.body;
 
     // Validar campos requeridos
-    if (!clerkUserId || !nombreCompleto || !email || !provider) {
+    if (!nombre || !apellido || !email) {
       res.status(400).json({
         success: false,
-        message: 'Faltan campos requeridos: clerkUserId, nombreCompleto, email, provider'
+        message: 'Faltan campos requeridos: nombre, apellido, email'
       });
       return;
     }
 
-    // Validar longitud del nombre completo
-    if (nombreCompleto.trim().length < 3) {
+    // Validar longitud del nombre y apellido
+    if (nombre.trim().length < 2) {
       res.status(400).json({
         success: false,
-        message: 'El nombre completo debe tener al menos 3 caracteres'
+        message: 'El nombre debe tener al menos 2 caracteres'
       });
       return;
     }
 
-    // Validar que el provider sea válido
-    if (provider !== 'google' && provider !== 'microsoft') {
+    if (apellido.trim().length < 2) {
       res.status(400).json({
         success: false,
-        message: 'Provider inválido. Debe ser "google" o "microsoft"'
+        message: 'El apellido debe tener al menos 2 caracteres'
       });
       return;
     }
@@ -52,8 +52,8 @@ export async function register(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    // Llamar al servicio (sin contraseña)
-    const result = await registerUser(clerkUserId, nombreCompleto, email, provider as AuthProvider);
+    // Llamar al servicio (solo guarda solicitud, NO crea usuario en Supabase Auth)
+    const result = await registerUser(nombre, apellido, email, mensaje);
 
     // Retornar respuesta
     if (result.success) {
@@ -73,23 +73,33 @@ export async function register(req: Request, res: Response): Promise<void> {
 
 /**
  * POST /api/auth/check-status
- * Verificar estado de solicitud de un usuario
+ * Verificar estado de solicitud de un usuario por email
  */
 export async function checkStatus(req: Request, res: Response): Promise<void> {
   try {
-    const { clerkUserId }: CheckStatusRequestBody = req.body;
+    const { email }: CheckStatusRequestBody = req.body;
 
     // Validar campo requerido
-    if (!clerkUserId) {
+    if (!email) {
       res.status(400).json({
         success: false,
-        message: 'Campo requerido: clerkUserId'
+        message: 'Campo requerido: email'
+      });
+      return;
+    }
+
+    // Validar formato de email
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(email)) {
+      res.status(400).json({
+        success: false,
+        message: 'Formato de email inválido'
       });
       return;
     }
 
     // Llamar al servicio
-    const result = await checkUserStatus(clerkUserId);
+    const result = await checkUserStatus(email);
 
     // Retornar respuesta
     res.status(200).json(result);

@@ -783,26 +783,65 @@ export async function buscarStockProducto(pais: string, sku: string): Promise<Ap
     const db = getSupabaseClient(paisNormalizado);
     const BODEGA_OFICINA_ID = 4;
 
-    console.log('🔍 Buscando stock para SKU:', sku);
+    console.log('🔍 [INVENTORY] Buscando stock para SKU/EAN:', sku);
 
-    // 1. Buscar producto por SKU o EAN
-    const { data: producto, error: errorProducto } = await db
+    // 1. Buscar producto por SKU o EAN (sin filtrar por estatus primero para debug)
+    let { data: producto, error: errorProducto } = await db
       .from('productos')
-      .select('id_producto, sku, ean, descripcion')
+      .select('id_producto, sku, ean, descripcion, estatus')
       .or(`sku.eq.${sku},ean.eq.${sku}`)
-      .eq('estatus', 'activo')
-      .single();
+      .maybeSingle();
 
-    console.log('📦 Producto encontrado:', producto);
-    console.log('❌ Error búsqueda producto:', errorProducto);
+    console.log('📦 [INVENTORY] Producto encontrado (sin filtro estatus):', producto);
+    console.log('❌ [INVENTORY] Error búsqueda producto:', errorProducto);
 
+    // Si no se encuentra, intentar sin el filtro de estatus para debug
     if (errorProducto || !producto) {
+      console.log('⚠️ [INVENTORY] No se encontró con estatus activo, buscando sin filtro...');
+      const { data: productoInactivo } = await db
+        .from('productos')
+        .select('id_producto, sku, ean, descripcion, estatus')
+        .or(`sku.eq.${sku},ean.eq.${sku}`)
+        .maybeSingle();
+      
+      if (productoInactivo) {
+        console.log('⚠️ [INVENTORY] Producto encontrado pero con estatus:', productoInactivo.estatus);
+        return {
+          success: false,
+          message: `Producto encontrado pero está ${productoInactivo.estatus === 'inactivo' ? 'inactivo' : 'con estatus: ' + productoInactivo.estatus}`,
+          error: 'PRODUCTO_INACTIVO'
+        };
+      }
+      
+      // Verificar si hay productos similares (para debug)
+      const { data: productosSimilares } = await db
+        .from('productos')
+        .select('id_producto, sku, ean, descripcion')
+        .or(`sku.ilike.%${sku}%,ean.ilike.%${sku}%`)
+        .limit(5);
+      
+      if (productosSimilares && productosSimilares.length > 0) {
+        console.log('🔍 [INVENTORY] Productos similares encontrados:', productosSimilares);
+      }
+      
       return {
         success: false,
-        message: 'Producto no encontrado en el catálogo',
+        message: 'Producto no encontrado. Verifica el SKU o EAN',
         error: 'NOT_FOUND'
       };
     }
+
+    // Verificar que el producto esté activo
+    if (producto.estatus !== 'activo') {
+      console.log('⚠️ [INVENTORY] Producto encontrado pero inactivo:', producto.estatus);
+      return {
+        success: false,
+        message: `Producto encontrado pero está ${producto.estatus === 'inactivo' ? 'inactivo' : 'con estatus: ' + producto.estatus}`,
+        error: 'PRODUCTO_INACTIVO'
+      };
+    }
+
+    console.log('✅ [INVENTORY] Producto válido encontrado:', producto.sku);
 
     // 2. Buscar todo el stock del producto (solo tipo 'general', excluir reserva y merma)
     const { data: stockData, error: errorStock } = await db

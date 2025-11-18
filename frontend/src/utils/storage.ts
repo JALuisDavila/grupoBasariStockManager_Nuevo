@@ -9,7 +9,7 @@ const STORAGE_KEYS = {
   USER_STATUS: 'user_status',
   USER_EMAIL: 'user_email',
   USER_PROVIDER: 'user_provider',
-  CLERK_USER_ID: 'clerk_user_id',
+  AUTH_USER_ID: 'auth_user_id',  // ID del usuario en Supabase Auth
 } as const;
 
 // ==========================================
@@ -18,14 +18,15 @@ const STORAGE_KEYS = {
 
 /**
  * Guardar datos del usuario después del registro
+ * NOTA: id_auth puede estar vacío si el usuario aún no ha sido aprobado
  */
 export function saveUserData(data: {
-  clerkUserId: string;
+  id_auth: string;  // ID del usuario en Supabase Auth (vacío hasta que admin apruebe)
   email: string;
   provider: string;
   status: string;
 }): void {
-  localStorage.setItem(STORAGE_KEYS.CLERK_USER_ID, data.clerkUserId);
+  localStorage.setItem(STORAGE_KEYS.AUTH_USER_ID, data.id_auth || '');
   localStorage.setItem(STORAGE_KEYS.USER_EMAIL, data.email);
   localStorage.setItem(STORAGE_KEYS.USER_PROVIDER, data.provider);
   localStorage.setItem(STORAGE_KEYS.USER_STATUS, data.status);
@@ -43,10 +44,10 @@ export function saveUserStatus(status: string): void {
 // ==========================================
 
 /**
- * Obtener ID del usuario de Clerk
+ * Obtener ID del usuario de Supabase Auth
  */
-export function getClerkUserId(): string | null {
-  return localStorage.getItem(STORAGE_KEYS.CLERK_USER_ID);
+export function getAuthUserId(): string | null {
+  return localStorage.getItem(STORAGE_KEYS.AUTH_USER_ID);
 }
 
 /**
@@ -74,13 +75,13 @@ export function getUserStatus(): string | null {
  * Obtener todos los datos del usuario
  */
 export function getUserData(): {
-  clerkUserId: string | null;
+  id_auth: string | null;
   email: string | null;
   provider: string | null;
   status: string | null;
 } {
   return {
-    clerkUserId: getClerkUserId(),
+    id_auth: getAuthUserId(),
     email: getUserEmail(),
     provider: getUserProvider(),
     status: getUserStatus(),
@@ -95,7 +96,7 @@ export function getUserData(): {
  * Limpiar todos los datos del usuario (logout)
  */
 export function clearUserData(): void {
-  localStorage.removeItem(STORAGE_KEYS.CLERK_USER_ID);
+  localStorage.removeItem(STORAGE_KEYS.AUTH_USER_ID);
   localStorage.removeItem(STORAGE_KEYS.USER_EMAIL);
   localStorage.removeItem(STORAGE_KEYS.USER_PROVIDER);
   localStorage.removeItem(STORAGE_KEYS.USER_STATUS);
@@ -105,5 +106,5 @@ export function clearUserData(): void {
  * Verificar si hay datos de usuario guardados
  */
 export function hasUserData(): boolean {
-  return getClerkUserId() !== null;
+  return getAuthUserId() !== null;
 }

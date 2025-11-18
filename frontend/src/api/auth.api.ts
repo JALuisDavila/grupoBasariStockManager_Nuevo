@@ -15,26 +15,26 @@ interface ApiResponse<T = unknown> {
 
 interface RegisterResponse {
   id: string;
-  status: 'pending' | 'approved' | 'rejected';
+  estado: 'pendiente' | 'aprobado' | 'rechazado';
 }
 
 interface SolicitudData {
   id: string;
-  id_clerk_user: string;
+  nombre: string;
+  apellido: string;
   email: string;
-  provider: string;
-  status: 'pending' | 'approved' | 'rejected';
+  mensaje: string | null;
+  estado: 'pendiente' | 'aprobado' | 'rechazado';
+  auth_supabase_id: string | null;  // UUID del usuario en Supabase Auth (NULL hasta que admin apruebe)
+  aprobado_por: string | null;
   created_at: string;
-  approved_by: string | null;
-  approved_at: string | null;
-  rejected_at: string | null;
-  reason: string | null;
+  updated_at: string;
 }
 
 interface UsuarioAceptado {
   id: string;
   solicitud_id: string;
-  id_clerk_user: string;
+  id_auth: string;  // UUID del usuario en Supabase Auth
   email: string;
   provider: string;
   nombre_completo: string;
@@ -59,37 +59,38 @@ interface LoginResponse {
 
 /**
  * Registrar nueva solicitud de acceso
- * @param clerkUserId - ID aleatorio (no se usa realmente)
- * @param nombreCompleto - Nombre completo del usuario
+ * NO crea usuario en Supabase Auth todavía, solo guarda la solicitud
+ * @param nombre - Nombre del usuario
+ * @param apellido - Apellido del usuario
  * @param email - Email del usuario
- * @param provider - Proveedor (se determina automáticamente del dominio)
+ * @param mensaje - Mensaje opcional del usuario
  */
 export async function registerUser(
-  clerkUserId: string,
-  nombreCompleto: string,
+  nombre: string,
+  apellido: string,
   email: string,
-  provider: 'google' | 'microsoft'
+  mensaje?: string | null
 ): Promise<ApiResponse<RegisterResponse>> {
   // El interceptor retorna directamente response.data
   const response = await apiClient.post('/auth/register', {
-    clerkUserId,
-    nombreCompleto,
+    nombre,
+    apellido,
     email,
-    provider,
+    mensaje: mensaje || null,
   });
   return response as unknown as ApiResponse<RegisterResponse>;
 }
 
 /**
- * Verificar estado de solicitud de un usuario
- * @param clerkUserId - ID del usuario en Clerk
+ * Verificar estado de solicitud de un usuario por email
+ * @param email - Email del usuario
  */
 export async function checkUserStatus(
-  clerkUserId: string
+  email: string
 ): Promise<ApiResponse<SolicitudData | null>> {
   // El interceptor retorna directamente response.data
   const response = await apiClient.post('/auth/check-status', {
-    clerkUserId,
+    email,
   });
   return response as unknown as ApiResponse<SolicitudData | null>;
 }
@@ -140,7 +141,7 @@ interface ApproveUserResponse {
 export async function approveUserRequest(data: {
   solicitud_id: string;
   nombre_completo: string;
-  rol: 'admin_global' | 'admin_regional' | 'gestor_inventario' | 'configurador_catalogo' | 'aprobador_movimientos' | 'analista_reporte' | 'visualizador_externo';
+  rol: 'admin_global' | 'admin_regional' | 'gestor_inventario' | 'aprobador' | 'gestor_catalogo' | 'consultor' | 'usuario_externo';
   pais: 'mexico' | 'colombia';
   password: string;
   acceso_finanzas?: boolean;

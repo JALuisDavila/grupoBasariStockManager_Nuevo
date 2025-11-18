@@ -1,5 +1,6 @@
 import { supabase } from '../config/supabase.js';
 import { getSupabaseClient, normalizarPais } from '../utils/db-selector.js';
+import { getUsersDataMap } from '../utils/user-helper.js';
 import ExcelJS from 'exceljs';
 import type { ApiResponse } from '../types/index.js';
 import { fileURLToPath } from 'url';
@@ -1308,7 +1309,7 @@ export async function generateMovementsReport(
       cajaIds.size > 0 ? db.from('cajas').select('id_caja, codigo_caja').in('id_caja', Array.from(cajaIds)) : Promise.resolve({ data: [] }),
       proveedorIds.size > 0 ? db.from('proveedores').select('id_proveedor, nombre').in('id_proveedor', Array.from(proveedorIds)) : Promise.resolve({ data: [] }),
       canalIds.size > 0 ? db.from('canales').select('id_canal, nombre').in('id_canal', Array.from(canalIds)) : Promise.resolve({ data: [] }),
-      userIds.size > 0 ? db.from('usuarios_aceptados').select('id, email, nombre_completo').in('id', Array.from(userIds)) : Promise.resolve({ data: [] }),
+      userIds.size > 0 ? getUsersDataMap(Array.from(userIds)) : Promise.resolve(new Map()),
       productIds.size > 0 ? db.from('stock').select('id_producto, cantidad').eq('tipo', 'general').in('id_producto', Array.from(productIds)) : Promise.resolve({ data: [] })
     ]);
 
@@ -1319,7 +1320,8 @@ export async function generateMovementsReport(
     const cajasMap = new Map((cajasData.data || []).map((c: any) => [c.id_caja, c]));
     const proveedoresMap = new Map((proveedoresData.data || []).map((p: any) => [p.id_proveedor, p]));
     const canalesMap = new Map((canalesData.data || []).map((c: any) => [c.id_canal, c]));
-    const usuariosMap = new Map((usuariosData.data || []).map((u: any) => [u.id, u]));
+    // usuariosData ahora es un Map directamente
+    const usuariosMap = usuariosData as Map<string, { email: string; nombre_completo: string | null }>;
 
     const stockPorProducto = new Map<number, number>();
     (stockData.data || []).forEach((s: any) => {
@@ -1561,8 +1563,8 @@ function addMovementTableToSheet(
     const caja = cajasMap.get(mov.id_caja_origen || mov.id_caja_destino);
     const proveedor = proveedoresMap.get(mov.id_proveedor);
     const canal = canalesMap.get(mov.id_canal);
-    const usuarioCreador = usuariosMap.get(mov.creado_por);
-    const usuarioAprobador = usuariosMap.get(mov.aprobado_por);
+    const usuarioCreador = usuariosMap.get(mov.creado_por) || { email: '', nombre_completo: null };
+    const usuarioAprobador = usuariosMap.get(mov.aprobado_por) || { email: '', nombre_completo: null };
     const stockActual = stockPorProducto.get(mov.id_producto) || 0;
 
     const row = sheet.getRow(currentRow);
@@ -1780,8 +1782,8 @@ function addTrasladosTableToSheet(
     const ubicacionOrigen = ubicacionesMap.get(mov.id_ubicacion_origen);
     const ubicacionDestino = ubicacionesMap.get(mov.id_ubicacion_destino);
     const caja = cajasMap?.get(mov.id_caja_origen);
-    const usuarioCreador = usuariosMap.get(mov.creado_por);
-    const usuarioAprobador = usuariosMap.get(mov.aprobado_por);
+    const usuarioCreador = usuariosMap.get(mov.creado_por) || { email: '', nombre_completo: null };
+    const usuarioAprobador = usuariosMap.get(mov.aprobado_por) || { email: '', nombre_completo: null };
 
     const row = sheet.getRow(currentRow);
     const values = tipo === 'caja'
@@ -2162,7 +2164,7 @@ function getMostFrequentUserCreator(movimientos: any[], usuariosMap: Map<string,
   if (sorted.length === 0) return null;
   const usuario = usuariosMap.get(sorted[0][0]);
   return {
-    nombre: usuario?.nombre_completo || usuario?.email || sorted[0][0],
+    nombre: usuario?.nombre_completo || usuario?.email || 'Usuario desconocido',
     total: sorted[0][1]
   };
 }
@@ -2178,7 +2180,7 @@ function getMostFrequentUserApprover(movimientos: any[], usuariosMap: Map<string
   if (sorted.length === 0) return null;
   const usuario = usuariosMap.get(sorted[0][0]);
   return {
-    nombre: usuario?.nombre_completo || usuario?.email || sorted[0][0],
+    nombre: usuario?.nombre_completo || usuario?.email || 'Usuario desconocido',
     total: sorted[0][1]
   };
 }
