@@ -26,23 +26,20 @@ export function getApiUrl(): string {
   const isProduction = import.meta.env.PROD || window.location.hostname !== 'localhost';
   
   if (isProduction) {
-    // En producción, SIEMPRE requerir VITE_API_URL configurada
-    // No usar URL por defecto para evitar errores de CORS
+    // En producción, usar URL por defecto de Render si no está configurada VITE_API_URL
+    // URL del backend en Render (ya desplegado)
+    const defaultProductionUrl = 'https://grupobasaristockmanager-nuevo.onrender.com/api';
+    
     if (!hasShownError) {
       hasShownError = true;
-      const errorMsg = '❌ ERROR: VITE_API_URL no configurada en Netlify\n\n' +
-        'Configúrala en: Site settings → Environment variables\n' +
-        'Variable: VITE_API_URL\n' +
-        'Valor: https://tu-backend.onrender.com/api\n\n' +
-        'Luego redespliega el sitio.';
-      
-      console.error(errorMsg);
-      // No usar alert porque es molesto, solo console.error
+      if (!import.meta.env.VITE_API_URL) {
+        console.warn('⚠️ VITE_API_URL no configurada en Netlify. Usando URL por defecto:', defaultProductionUrl);
+        console.warn('💡 Para configurar: Site settings → Environment variables → VITE_API_URL');
+      }
     }
     
-    // Retornar una URL vacía para que falle de forma clara
-    // Esto evitará que se hagan peticiones a URLs incorrectas
-    return '';
+    // Retornar URL por defecto de producción
+    return defaultProductionUrl;
   }
 
   // Desarrollo local
