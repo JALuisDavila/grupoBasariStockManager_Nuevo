@@ -17,7 +17,9 @@ import './config/supabase.js';
 import './config/supabase-colombia.js';
 
 const app = express();
-const PORT = parseInt(process.env.PORT || '5000', 10);
+// Render.com asigna automáticamente el puerto a través de process.env.PORT
+// Si no está definido (desarrollo local), usar 5000
+const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 5000;
 const FRONTEND_URL = process.env.FRONTEND_URL || "http://localhost:5173";
 
 // ==========================================
@@ -59,8 +61,16 @@ app.use(errorHandler);
 // INICIAR SERVIDOR
 // ==========================================
 
+// En Render.com, el puerto se asigna automáticamente a través de process.env.PORT
+// Render.com maneja el enrutamiento internamente, así que el puerto puede ser cualquier número
+// Lo importante es escuchar en 0.0.0.0 para aceptar conexiones externas
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`✅ Servidor corriendo en puerto ${PORT}`);
+  if (process.env.PORT) {
+    console.log(`📌 Puerto asignado por Render.com: ${process.env.PORT}`);
+  } else {
+    console.log(`📌 Usando puerto por defecto: 5000 (desarrollo local)`);
+  }
   console.log(`🌐 Frontend permitido: ${FRONTEND_URL}`);
   console.log(`📡 API disponible en: /api`);
   console.log(`🚀 Servidor listo para recibir peticiones`);
