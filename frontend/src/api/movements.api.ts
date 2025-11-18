@@ -231,11 +231,18 @@ export async function createMovimientosLote(data: CreateMovimientosLoteData): Pr
   try {
     const response = await apiClient.post('/movements/batch', data);
     return response as unknown as CreateMovimientosResponse;
-  } catch (error) {
+  } catch (error: any) {
     console.error('Error al crear movimientos:', error);
+    
+    // Si el error ya tiene la estructura correcta del interceptor, retornarlo
+    if (error && typeof error === 'object' && 'success' in error && 'message' in error) {
+      return error as CreateMovimientosResponse;
+    }
+    
+    // Si no, crear una estructura consistente
     return {
       success: false,
-      message: 'Error al crear movimientos'
+      message: error?.message || 'Error al crear movimientos'
     };
   }
 }

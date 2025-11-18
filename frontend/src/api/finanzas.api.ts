@@ -118,7 +118,10 @@ export interface EstadisticasFinancieras {
 
 export async function obtenerEstadisticasFinancieras(): Promise<ApiResponse<EstadisticasFinancieras>> {
   try {
-    const response = await apiClient.get('/finanzas/estadisticas-inventario');
+    // Estadísticas financieras pueden tardar más, aumentar timeout a 30 segundos
+    const response = await apiClient.get('/finanzas/estadisticas-inventario', {
+      timeout: 30000
+    });
     return response as unknown as ApiResponse<EstadisticasFinancieras>;
   } catch (error: any) {
     console.error('Error al obtener estadísticas financieras:', error);

@@ -1343,9 +1343,22 @@ export function Movements() {
         setError(errorMessage);
         setLoading(false);
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error al guardar movimiento:', error);
-      setError('Error al conectar con el servidor');
+      
+      // Extraer mensaje de error del backend
+      let errorMessage = 'Error al guardar el movimiento';
+      
+      if (error && typeof error === 'object') {
+        // Si el error viene del interceptor de Axios, ya tiene la estructura correcta
+        if ('message' in error) {
+          errorMessage = error.message;
+        } else if ('response' in error && error.response?.data?.message) {
+          errorMessage = error.response.data.message;
+        }
+      }
+      
+      setError(errorMessage);
       setLoading(false);
     }
   };
