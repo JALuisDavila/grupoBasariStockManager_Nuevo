@@ -120,12 +120,17 @@ export async function obtenerEstadisticasFinancieras(): Promise<ApiResponse<Esta
   try {
     const response = await apiClient.get('/finanzas/estadisticas-inventario');
     return response as unknown as ApiResponse<EstadisticasFinancieras>;
-  } catch (error) {
+  } catch (error: any) {
     console.error('Error al obtener estadísticas financieras:', error);
+    // Si el error ya tiene la estructura correcta, retornarlo
+    if (error && typeof error === 'object' && 'success' in error) {
+      return error as ApiResponse<EstadisticasFinancieras>;
+    }
+    // Si no, crear una estructura consistente
     return {
       success: false,
-      message: 'Error al obtener estadísticas financieras',
-      error: error instanceof Error ? error.message : 'Error desconocido'
+      message: error?.message || 'Error al obtener estadísticas financieras',
+      error: error?.error || (error instanceof Error ? error.message : 'Error desconocido')
     };
   }
 }

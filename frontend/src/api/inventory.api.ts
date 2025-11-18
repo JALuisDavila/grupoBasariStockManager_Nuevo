@@ -298,7 +298,16 @@ export async function getCajasConContenido(): Promise<CajasConContenidoResponse>
     return response as unknown as CajasConContenidoResponse;
   } catch (error: unknown) {
     console.error('Error al obtener cajas con contenido:', error);
-    throw error;
+    // Asegurar que siempre retornamos una estructura consistente
+    const errorData = error as any;
+    if (errorData && typeof errorData === 'object' && 'success' in errorData) {
+      return errorData as CajasConContenidoResponse;
+    }
+    return {
+      success: false,
+      message: errorData?.message || 'Error al obtener cajas con contenido',
+      data: []
+    };
   }
 }
 

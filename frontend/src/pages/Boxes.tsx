@@ -219,7 +219,7 @@ export function Boxes() {
           type="text"
           placeholder="Buscar por código o ubicación..."
           value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
+          onChange={(val) => setSearchTerm(val)}
           className="search-input"
         />
         

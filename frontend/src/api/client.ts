@@ -58,17 +58,30 @@ apiClient.interceptors.response.use(
     return response.data;
   },
   (error: AxiosError) => {
-    // Manejo de errores simplificado
-    console.log('🔍 [AXIOS ERROR]', error.response?.status, error.response?.data);
-    
+    // Manejo de errores mejorado
     if (error.response) {
       // El servidor respondió con un error
-      return Promise.reject(error.response.data);
-    } else {
-      // Error de conexión
+      const errorData = error.response.data || {
+        success: false,
+        message: `Error ${error.response.status}: ${error.response.statusText}`,
+      };
+      console.log('🔍 [AXIOS ERROR]', error.response.status, errorData);
+      return Promise.reject(errorData);
+    } else if (error.request) {
+      // La petición se hizo pero no hubo respuesta
+      console.error('🔍 [AXIOS ERROR] Sin respuesta del servidor', error.message);
       return Promise.reject({
         success: false,
-        message: 'Error de conexión con el servidor',
+        message: 'Error de conexión con el servidor. Verifica tu conexión a internet.',
+        error: 'NETWORK_ERROR'
+      });
+    } else {
+      // Error al configurar la petición
+      console.error('🔍 [AXIOS ERROR] Error de configuración', error.message);
+      return Promise.reject({
+        success: false,
+        message: 'Error al realizar la petición',
+        error: 'REQUEST_ERROR'
       });
     }
   }
