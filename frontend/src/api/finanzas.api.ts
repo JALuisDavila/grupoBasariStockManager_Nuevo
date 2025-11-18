@@ -1,4 +1,5 @@
 import { apiClient } from "./client";
+import axios from 'axios';
 import type {
     HistorialPrecio,
     EstadisticasPrecio,
@@ -119,16 +120,48 @@ export interface EstadisticasFinancieras {
 export async function obtenerEstadisticasFinancieras(): Promise<ApiResponse<EstadisticasFinancieras>> {
   try {
     // Estadísticas financieras pueden tardar más, aumentar timeout a 30 segundos
-    const response = await apiClient.get('/finanzas/estadisticas-inventario', {
-      timeout: 30000
+    // Usar axios directamente con timeout extendido para evitar el timeout global de 10s
+    const { getApiUrl } = await import('../utils/apiConfig');
+    const apiUrl = getApiUrl();
+    
+    // Obtener headers del apiClient configurado
+    const paisSeleccionado = localStorage.getItem('pais_seleccionado') || 'mexico';
+    const authUser = sessionStorage.getItem('authenticated_user');
+    
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'X-User-Pais': paisSeleccionado
+    };
+    
+    if (authUser) {
+      try {
+        const userData = JSON.parse(authUser);
+        if (userData?.id) headers['X-User-Id'] = userData.id;
+        if (userData?.email) headers['X-User-Email'] = userData.email;
+      } catch (e) {
+        // Ignorar errores de parsing
+      }
+    }
+    
+    const response = await axios.get(`${apiUrl}/finanzas/estadisticas-inventario`, {
+      headers,
+      timeout: 30000 // 30 segundos
     });
-    return response as unknown as ApiResponse<EstadisticasFinancieras>;
+    
+    return response.data as ApiResponse<EstadisticasFinancieras>;
   } catch (error: any) {
     console.error('Error al obtener estadísticas financieras:', error);
+    
     // Si el error ya tiene la estructura correcta, retornarlo
     if (error && typeof error === 'object' && 'success' in error) {
       return error as ApiResponse<EstadisticasFinancieras>;
     }
+    
+    // Si tiene response.data (error de Axios), extraer el mensaje
+    if (error?.response?.data) {
+      return error.response.data as ApiResponse<EstadisticasFinancieras>;
+    }
+    
     // Si no, crear una estructura consistente
     return {
       success: false,
