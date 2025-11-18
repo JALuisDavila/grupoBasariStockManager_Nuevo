@@ -8,6 +8,7 @@ import {
   rejectUserRequest,
   getConfirmedUsers
 } from '../api/auth.api';
+import { getBaseApiUrl } from '../utils/apiConfig';
 import { Button } from '../components/Button';
 import { Input } from '../components/Input';
 import { Sidebar } from '../components/Sidebar';
@@ -439,7 +440,8 @@ Grupo Basari de Américas
       setIsEditing(true);
 
       // Aquí llamaremos a la API para actualizar el usuario
-      const response = await fetch('http://localhost:5000/api/admin/update-user', {
+      const baseUrl = getBaseApiUrl();
+      const response = await fetch(`${baseUrl}/api/admin/update-user`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',

@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { getBaseApiUrl } from '../utils/apiConfig';
 
 export interface OnlineUser {
   id: string;
@@ -35,9 +36,9 @@ export function useOnlineUsers() {
         return;
       }
       
-      // Construir URL base (evitar duplicación de /api)
-      const baseUrl = import.meta.env.VITE_API_URL || 'http://localhost:5000';
-      const apiUrl = baseUrl.endsWith('/api') ? baseUrl : `${baseUrl}/api`;
+      // Construir URL base usando helper
+      const baseUrl = getBaseApiUrl();
+      const apiUrl = `${baseUrl}/api`;
       
       // Obtener país del usuario (si está disponible)
       const pais = userData.pais || 'mexico';

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useAuth } from './useAuth';
 import { apiClient } from '../api/client';
+import { getBaseApiUrl } from '../utils/apiConfig';
 
 // ==========================================
 // HOOK: SEGUIMIENTO AUTOMÁTICO DE SESIÓN
@@ -111,8 +112,8 @@ export function useSessionTracker() {
     if (authenticatedUser) {
       // Usar sendBeacon para garantizar que la petición se envíe antes de cerrar
       // (sendBeacon no puede usar apiClient, debe usar fetch/beacon directo)
-      const baseUrl = import.meta.env.VITE_API_URL || 'http://localhost:5000';
-      const apiUrl = baseUrl.endsWith('/api') ? baseUrl : `${baseUrl}/api`;
+      const baseUrl = getBaseApiUrl();
+      const apiUrl = `${baseUrl}/api`;
       
       navigator.sendBeacon(
         `${apiUrl}/user/update-session`,

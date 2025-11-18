@@ -5,8 +5,10 @@ import axios, { type InternalAxiosRequestConfig, type AxiosResponse, type AxiosE
 // Configuración centralizada para todas las peticiones al backend
 // ==========================================
 
-// Obtener URL del backend desde .env
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+import { getApiUrl } from '../utils/apiConfig';
+
+// Obtener URL del backend desde helper centralizado
+const API_URL = getApiUrl();
 
 // Crear instancia de Axios con configuración base
 export const apiClient = axios.create({

@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Button } from '../components/Button';
 import { Input } from '../components/Input';
 import { useAuth } from '../hooks/useAuth';
+import { getBaseApiUrl } from '../utils/apiConfig';
 import {
   crearPrecio,
   obtenerHistorialPorProducto,
@@ -193,8 +194,8 @@ export const Finanzas: React.FC = () => {
       const formData = new FormData();
       formData.append('file', importFile);
 
-      const baseUrl = import.meta.env.VITE_API_URL || 'http://localhost:5000';
-      const apiUrl = baseUrl.endsWith('/api') ? baseUrl : `${baseUrl}/api`;
+      const baseUrl = getBaseApiUrl();
+      const apiUrl = `${baseUrl}/api`;
       const paisSeleccionado = localStorage.getItem('pais_seleccionado') || 'mexico';
 
       // Simular progreso
@@ -251,8 +252,8 @@ export const Finanzas: React.FC = () => {
   // Descargar plantilla Excel desde backend
   const downloadTemplate = async () => {
     try {
-      const baseUrl = import.meta.env.VITE_API_URL || 'http://localhost:5000';
-      const apiUrl = baseUrl.endsWith('/api') ? baseUrl : `${baseUrl}/api`;
+      const baseUrl = getBaseApiUrl();
+      const apiUrl = `${baseUrl}/api`;
       
       const response = await fetch(`${apiUrl}/finanzas/plantilla-importacion`, {
         method: 'GET'
@@ -294,8 +295,8 @@ export const Finanzas: React.FC = () => {
       const formData = new FormData();
       formData.append('file', importFile);
 
-      const baseUrl = import.meta.env.VITE_API_URL || 'http://localhost:5000';
-      const apiUrl = baseUrl.endsWith('/api') ? baseUrl : `${baseUrl}/api`;
+      const baseUrl = getBaseApiUrl();
+      const apiUrl = `${baseUrl}/api`;
       const paisSeleccionado = localStorage.getItem('pais_seleccionado') || 'mexico';
 
       const response = await fetch(`${apiUrl}/finanzas/validar-importacion`, {

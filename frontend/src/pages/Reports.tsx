@@ -5,6 +5,7 @@ import { useTheme } from '../contexts/themeContext';
 import { Button } from '../components/Button';
 import axios from 'axios';
 import { apiClient } from '../api/client';
+import { getBaseApiUrl } from '../utils/apiConfig';
 import type { ApiResponse } from '../types/auth';
 import '../styles/Reports.css';
 
@@ -52,8 +53,8 @@ export function Reports() {
 
       console.log(`📊 Generando reporte de ${reportType} para ${paisSeleccionado}...`);
 
-      const baseUrl = import.meta.env.VITE_API_URL || 'http://localhost:5000';
-      const apiUrl = baseUrl.endsWith('/api') ? baseUrl : `${baseUrl}/api`;
+      const baseUrl = getBaseApiUrl();
+      const apiUrl = `${baseUrl}/api`;
       
       // Usar axios con headers correctos
       const response = await axios.get(`${apiUrl}/reports/${reportType}`, {
@@ -110,8 +111,8 @@ export function Reports() {
 
       console.log(`📊 Generando reporte individual para ubicación ${selectedUbicacion}...`);
 
-      const baseUrl = import.meta.env.VITE_API_URL || 'http://localhost:5000';
-      const apiUrl = baseUrl.endsWith('/api') ? baseUrl : `${baseUrl}/api`;
+      const baseUrl = getBaseApiUrl();
+      const apiUrl = `${baseUrl}/api`;
       
       // Construir parámetros de query
       const params = new URLSearchParams({

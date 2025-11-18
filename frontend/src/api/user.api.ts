@@ -1,4 +1,5 @@
 import { apiClient } from './client';
+import { getBaseApiUrl } from '../utils/apiConfig';
 import type { AuthenticatedUser } from '../types/auth';
 
 // ==========================================
@@ -55,7 +56,8 @@ export async function uploadAvatar(file: File, userId: string): Promise<UploadAv
     const formData = new FormData();
     formData.append('avatar', file);
 
-    const response = await fetch(`${import.meta.env.VITE_API_URL}/user/upload-avatar`, {
+    const baseUrl = getBaseApiUrl();
+    const response = await fetch(`${baseUrl}/api/user/upload-avatar`, {
       method: 'POST',
       headers: {
         'x-user-id': userId

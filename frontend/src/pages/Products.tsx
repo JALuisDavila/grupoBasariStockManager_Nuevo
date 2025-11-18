@@ -6,6 +6,7 @@ import { useDebounce } from '../hooks/useDebounce';
 import { Button } from '../components/Button';
 import { Input } from '../components/Input';
 import { Pagination } from '../components/Pagination';
+import { getBaseApiUrl } from '../utils/apiConfig';
 import {
   getAllProducts,
   getProductsPaginated,
@@ -569,7 +570,8 @@ export const Products: React.FC = () => {
 
   // Descargar plantilla de importación
   const handleDownloadTemplate = () => {
-    window.open('http://localhost:5000/api/products/template', '_blank');
+    const baseUrl = getBaseApiUrl();
+    window.open(`${baseUrl}/api/products/template`, '_blank');
   };
 
   return (
