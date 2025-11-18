@@ -1,5 +1,5 @@
 import { Request, Response } from 'express';
-import { getPendingRequests, approveSolicitud, rejectSolicitud } from '../services/auth.service.js';
+import { getPendingRequests, rejectSolicitud } from '../services/auth.service.js';
 import { createAcceptedUser, getActiveUsers, updateUser } from '../services/user.service.js';
 import type { CreateUsuarioAceptadoData, UserRole, UserCountry } from '../types/index.js';
 

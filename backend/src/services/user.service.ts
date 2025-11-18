@@ -14,7 +14,8 @@ import type {
   UpdateSessionData,
   SessionStatus,
   UserRole,
-  UserCountry
+  UserCountry,
+  AuthProvider
 } from '../types/index.js';
 
 // Importar bcryptjs (compatible con ES modules y TypeScript)

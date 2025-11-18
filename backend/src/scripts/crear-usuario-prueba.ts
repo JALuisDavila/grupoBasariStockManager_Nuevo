@@ -24,6 +24,9 @@ async function crearUsuarioPrueba() {
     // ==========================================
     console.log('\n1️⃣ Creando usuario en Supabase Auth...');
     
+    let auth_supabase_id: string;
+    let authUser: any;
+
     const { data: authData, error: authError } = await supabaseAuth.auth.admin.createUser({
       email: EMAIL_PRUEBA,
       password: PASSWORD_PRUEBA,
@@ -45,14 +48,21 @@ async function crearUsuarioPrueba() {
           throw new Error('Usuario existe pero no se pudo encontrar');
         }
         
-        authData.user = user;
+        authUser = user;
+        auth_supabase_id = user.id;
         console.log('✅ Usuario encontrado:', user.id);
       } else {
         throw new Error(`Error al crear usuario en Supabase Auth: ${authError?.message}`);
       }
+    } else {
+      authUser = authData.user;
+      auth_supabase_id = authData.user.id;
     }
-
-    const auth_supabase_id = authData.user.id;
+    
+    // Asegurar que tenemos el ID del usuario
+    if (!auth_supabase_id) {
+      throw new Error('No se pudo obtener el ID del usuario de Supabase Auth');
+    }
     console.log('✅ Usuario creado en Supabase Auth:', auth_supabase_id);
 
     // ==========================================
