@@ -404,6 +404,8 @@
   border-radius: 8px;
   font-size: 0.875rem;
   transition: all 0.2s ease;
+  background-color: var(--color-bg-primary);
+  color: var(--color-text-primary);
 }
 
 .form-input:focus {

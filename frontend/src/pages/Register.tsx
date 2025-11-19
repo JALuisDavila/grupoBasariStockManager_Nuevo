@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Link } from '../components/Link';
 import { registerUser } from '../api/auth.api';
 import '../styles/Register.css';
+import logoGrupoBasari from '../assets/grupo_basari_logo.jpeg';
 
 export function Register() {
   const navigate = useNavigate();
@@ -126,7 +127,7 @@ export function Register() {
           {/* Logo/Icono */}
           <div className="brand-logo">
             <img 
-              src="/src/assets/grupo_basari_logo.jpeg" 
+              src={logoGrupoBasari}
               alt="Grupo Basari Logo" 
               className="brand-logo-img"
             />
@@ -164,7 +165,7 @@ export function Register() {
           <div className="register-mobile-logo">
             <div className="mobile-logo-icon">
               <img 
-                src="/src/assets/grupo_basari_logo.jpeg" 
+                src={logoGrupoBasari}
                 alt="Grupo Basari Logo" 
                 className="mobile-logo-img"
               />

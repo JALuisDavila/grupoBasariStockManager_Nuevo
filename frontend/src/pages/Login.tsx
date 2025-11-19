@@ -10,6 +10,7 @@ import { loginUser } from '../api/auth.api';
 import { getOrCreateConfigUsuario } from '../api/config.api';
 import type { LoginForm } from '../types/auth';
 import '../styles/Login.css';
+import logoGrupoBasari from '../assets/grupo_basari_logo.jpeg';
 
 export function Login() {
   const navigate = useNavigate();
@@ -112,7 +113,7 @@ export function Login() {
           {/* Logo/Icono */}
           <div className="brand-logo">
             <img 
-              src="/src/assets/grupo_basari_logo.jpeg" 
+              src={logoGrupoBasari}
               alt="Grupo Basari Logo" 
               className="brand-logo-img"
             />
@@ -150,7 +151,7 @@ export function Login() {
           <div className="login-mobile-logo">
             <div className="mobile-logo-icon">
               <img 
-                src="/src/assets/grupo_basari_logo.jpeg" 
+                src={logoGrupoBasari}
                 alt="Grupo Basari Logo" 
                 className="mobile-logo-img"
               />
