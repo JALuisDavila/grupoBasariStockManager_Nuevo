@@ -335,10 +335,10 @@ export async function createMovimientosLote(
           throw new Error(`El producto ${producto.sku} requiere una ubicación de origen para movimientos de salida`);
         }
 
-        // 3. Validar stock disponible
+        // 3. Validar stock disponible (sumando todos los registros que coincidan)
         let queryStock = db
           .from('stock')
-          .select('cantidad')
+          .select('cantidad, id_caja')
           .eq('id_producto', item.id_producto)
           .eq('id_ubicacion', item.id_ubicacion_origen)
           .eq('tipo', 'general');
@@ -350,20 +350,34 @@ export async function createMovimientosLote(
           queryStock = queryStock.is('id_caja', null);
         }
 
-        const { data: stockDisponible, error: errorStock } = await queryStock.single();
+        const { data: stockFilas, error: errorStock } = await queryStock;
 
-        if (errorStock || !stockDisponible) {
+        if (errorStock) {
+          console.error('❌ [VALIDACIÓN] Error al consultar stock para salida:', {
+            error: errorStock,
+            id_producto: item.id_producto,
+            id_ubicacion_origen: item.id_ubicacion_origen,
+            id_caja_origen: item.id_caja_origen
+          });
+        }
+
+        const totalDisponible = (stockFilas || []).reduce(
+          (sum: number, row: any) => sum + (row?.cantidad || 0),
+          0
+        );
+
+        if (!stockFilas || stockFilas.length === 0 || totalDisponible <= 0) {
           const cajaInfo = item.id_caja_origen ? ` en caja ${item.id_caja_origen}` : ' suelto';
           throw new Error(`No hay stock disponible para el producto ${producto.sku}${cajaInfo} en la ubicación especificada`);
         }
 
         // 4. Validar que hay suficiente cantidad
-        if (stockDisponible.cantidad < item.cantidad) {
+        if (totalDisponible < item.cantidad) {
           const cajaInfo = item.id_caja_origen ? ` en caja ${item.id_caja_origen}` : ' suelto';
-          throw new Error(`Stock insuficiente para el producto ${producto.sku}${cajaInfo}. Disponible: ${stockDisponible.cantidad}, Requerido: ${item.cantidad}`);
+          throw new Error(`Stock insuficiente para el producto ${producto.sku}${cajaInfo}. Disponible: ${totalDisponible}, Requerido: ${item.cantidad}`);
         }
 
-        console.log(`✅ [VALIDACIÓN] Producto ${producto.sku}: Stock disponible ${stockDisponible.cantidad}, Requerido: ${item.cantidad}`);
+        console.log(`✅ [VALIDACIÓN] Producto ${producto.sku}: Stock disponible ${totalDisponible}, Requerido: ${item.cantidad}`);
       }
       
       console.log('✅ [VALIDACIÓN] Todos los productos tienen stock suficiente');
@@ -888,10 +902,10 @@ async function aprobarMovimiento(pais: string, movimiento: Movimiento): Promise<
         if (nuevaCantidadReserva <= 0) {
           // Eliminar el registro de reserva
           const { error: errorDeleteReserva } = await db
-            .from('stock')
-            .delete()
-            .eq('id_stock', stockReserva.id_stock);
-          
+          .from('stock')
+          .delete()
+          .eq('id_stock', stockReserva.id_stock);
+
           if (errorDeleteReserva) throw errorDeleteReserva;
           console.log(`🗑️ Reserva eliminada: ${stockReserva.cantidad} unidades`);
         } else {
@@ -920,9 +934,9 @@ async function aprobarMovimiento(pais: string, movimiento: Movimiento): Promise<
       
       // PASO 2: Restar del stock general (solo si no hay reserva o si la reserva no cubrió todo)
       let queryStockGeneral = db
-        .from('stock')
-        .select('*')
-        .eq('id_producto', id_producto)
+            .from('stock')
+        .select('id_stock, id_caja, cantidad')
+            .eq('id_producto', id_producto)
         .eq('id_ubicacion', id_ubicacion_origen!)
         .eq('tipo', 'general');
 
@@ -934,54 +948,101 @@ async function aprobarMovimiento(pais: string, movimiento: Movimiento): Promise<
         console.log(`🔹 Buscando stock SUELTO para producto ${id_producto}`);
       }
 
-      const { data: stockGeneral, error: errorBusqueda } = await queryStockGeneral.single();
+      console.log(`📊 [APROBAR] Buscando stock general para salida`, { id_producto, id_ubicacion_origen, id_caja_origen, cantidad });
+
+      const { data: stockGeneralFilas, error: errorBusqueda } = await queryStockGeneral;
 
       if (errorBusqueda) {
-        console.error(`❌ Error al buscar stock:`, errorBusqueda);
+        console.error(`❌ Error al buscar stock general:`, {
+          error: errorBusqueda,
+          id_producto,
+          id_ubicacion_origen,
+          id_caja_origen
+        });
       }
 
-      if (!stockGeneral) {
+      if (!stockGeneralFilas || stockGeneralFilas.length === 0) {
         const cajaInfo = id_caja_origen ? ` en caja ${id_caja_origen}` : ' suelto';
+        console.error(`❌ [APROBAR] No se encontraron filas de stock para el producto ${id_producto}${cajaInfo} en ubicación ${id_ubicacion_origen}`);
         throw new Error(`No hay stock disponible para el producto ${id_producto}${cajaInfo} en la ubicación ${id_ubicacion_origen}`);
       }
 
-      console.log(`📊 Stock encontrado: ${stockGeneral.cantidad} unidades (ID: ${stockGeneral.id_stock}, Caja: ${stockGeneral.id_caja || 'suelto'})`);
+      const totalDisponibleGeneral = stockGeneralFilas.reduce(
+        (sum: number, row: any) => sum + (row?.cantidad || 0),
+        0
+      );
 
-      // Validar que hay suficiente stock
-      if (stockGeneral.cantidad < cantidad) {
-        throw new Error(`Stock insuficiente. Disponible: ${stockGeneral.cantidad}, Requerido: ${cantidad}`);
+      console.log(`📊 [APROBAR] Stock general total disponible para producto ${id_producto}: ${totalDisponibleGeneral} unidades (en ${stockGeneralFilas.length} fila(s))`);
+
+      if (totalDisponibleGeneral < cantidad) {
+        const cajaInfo = id_caja_origen ? ` en caja ${id_caja_origen}` : ' suelto';
+        console.error(`❌ [APROBAR] Stock insuficiente para producto ${id_producto}: disponible ${totalDisponibleGeneral}, requerido ${cantidad}`);
+        throw new Error(`Stock insuficiente. Disponible: ${totalDisponibleGeneral}, Requerido: ${cantidad} para el producto ${id_producto}${cajaInfo}`);
       }
 
-      // Restar del stock general
-      const nuevaCantidad = stockGeneral.cantidad - cantidad;
-      console.log(`🔢 Calculando nueva cantidad: ${stockGeneral.cantidad} - ${cantidad} = ${nuevaCantidad}`);
+      // Restar del stock general distribuyendo entre las filas disponibles
+      let restante = cantidad;
 
-      if (nuevaCantidad === 0) {
-        // Eliminar el registro si se quedó en 0
-        const { error: errorDelete } = await db
-          .from('stock')
-          .delete()
-          .eq('id_stock', stockGeneral.id_stock);
+      for (const fila of stockGeneralFilas) {
+        if (restante <= 0) break;
 
-        if (errorDelete) {
-          console.error(`❌ Error al eliminar stock:`, errorDelete);
-          throw errorDelete;
-        }
-        
-        const cajaInfo = id_caja_origen ? ` de caja ${id_caja_origen}` : ' suelto';
-        console.log(`🗑️ Stock${cajaInfo} eliminado (cantidad = 0)`);
-        
-        // Si es de caja, verificar si la caja tiene más productos, si no, marcarla como inactiva
-        if (id_caja_origen) {
-          // Verificar si hay más stock en esta caja
-          const { data: stockRestanteCaja, error: errorStockCaja } = await db
+        const disponibleFila = fila.cantidad || 0;
+        if (disponibleFila <= 0) continue;
+
+        const quitar = Math.min(disponibleFila, restante);
+        const nuevaCantidadFila = disponibleFila - quitar;
+
+        console.log(`↘️ [APROBAR] Fila ${fila.id_stock} - cantidad: ${disponibleFila} → ${nuevaCantidadFila} (quitando ${quitar})`);
+
+        if (nuevaCantidadFila <= 0) {
+          const { error: errorDelete } = await db
+              .from('stock')
+              .delete()
+            .eq('id_stock', fila.id_stock);
+
+          if (errorDelete) {
+            console.error(`❌ Error al eliminar fila de stock ${fila.id_stock}:`, errorDelete);
+            throw errorDelete;
+          }
+            } else {
+          const { error: errorUpdate } = await db
             .from('stock')
-            .select('id_stock')
-            .eq('id_caja', id_caja_origen)
-            .gt('cantidad', 0);
-          
-          if (!errorStockCaja && (!stockRestanteCaja || stockRestanteCaja.length === 0)) {
-            // No hay más stock en la caja, marcarla como inactiva
+            .update({
+              cantidad: nuevaCantidadFila,
+              updated_at: new Date().toISOString()
+            })
+            .eq('id_stock', fila.id_stock);
+
+          if (errorUpdate) {
+            console.error(`❌ Error al actualizar fila de stock ${fila.id_stock}:`, errorUpdate);
+            throw errorUpdate;
+          }
+        }
+
+        restante -= quitar;
+      }
+
+      if (restante > 0) {
+        console.error('⚠️ [APROBAR] Inconsistencia en la resta de stock: no se pudo consumir toda la cantidad requerida', {
+          id_producto,
+          id_ubicacion_origen,
+          id_caja_origen,
+          cantidadSolicitada: cantidad,
+          restante,
+          stockFilas: stockGeneralFilas
+        });
+        throw new Error('No se pudo completar la salida por falta de stock disponible (inconsistencia de datos)');
+      }
+
+      // Verificar si la caja queda vacía (solo si es stock en caja)
+      if (id_caja_origen) {
+        const { data: stockRestanteCaja, error: errorStockCaja } = await db
+          .from('stock')
+          .select('id_stock')
+          .eq('id_caja', id_caja_origen)
+          .gt('cantidad', 0);
+
+        if (!errorStockCaja && (!stockRestanteCaja || stockRestanteCaja.length === 0)) {
             const { error: errorUpdateCaja } = await db
               .from('cajas')
               .update({ 
@@ -993,29 +1054,11 @@ async function aprobarMovimiento(pais: string, movimiento: Movimiento): Promise<
             if (errorUpdateCaja) {
               console.error('⚠️ Error al marcar caja como inactiva:', errorUpdateCaja);
             } else {
-              console.log(`🔴 Caja ${id_caja_origen} marcada como inactiva (sin stock)`);
-            }
-          } else {
-            console.log(`📦 Caja ${id_caja_origen} aún tiene productos, permanece activa`);
+            console.log(`🔴 Caja ${id_caja_origen} marcada como inactiva (sin stock)`);
           }
+        } else {
+          console.log(`📦 Caja ${id_caja_origen} aún tiene productos, permanece activa`);
         }
-      } else {
-        // Actualizar la cantidad restante
-        const { error: errorUpdate } = await db
-          .from('stock')
-          .update({ 
-            cantidad: nuevaCantidad,
-            updated_at: new Date().toISOString()
-          })
-          .eq('id_stock', stockGeneral.id_stock);
-
-        if (errorUpdate) {
-          console.error(`❌ Error al actualizar stock:`, errorUpdate);
-          throw errorUpdate;
-        }
-        
-        const cajaInfo = id_caja_origen ? ` de caja ${id_caja_origen}` : ' suelto';
-        console.log(`✅ Stock${cajaInfo} actualizado: ${stockGeneral.cantidad} → ${nuevaCantidad} (ID: ${stockGeneral.id_stock})`);
       }
 
       console.log(`🎉 Movimiento ejecutado: ${cantidad} unidades eliminadas del stock`);
@@ -1040,6 +1083,7 @@ async function aprobarTraslado(pais: string, movimiento: Movimiento): Promise<vo
     
     const {
       id_producto,
+      cantidad,
       id_ubicacion_origen,
       id_ubicacion_destino,
       id_caja_origen
@@ -1105,27 +1149,141 @@ async function aprobarTraslado(pais: string, movimiento: Movimiento): Promise<vo
 
       console.log(`🎉 Caja completa trasladada exitosamente`);
     } else {
-      // PASO 2: Si es SUELTO, cambiar ubicación (NO restar/sumar, solo mover)
-      console.log(`🏷️ Trasladando stock SUELTO`);
-      
-      // 2.1. Actualizar ubicación del stock suelto
-      const { error: errorUpdateSuelto } = await db
+      // PASO 2: SUELTO → TRASLADO PARCIAL POR CANTIDAD
+      // Mover SOLO "cantidad" piezas desde origen a destino, dejando el resto en origen
+      console.log(`🏷️ Trasladando stock SUELTO (parcial). Cantidad a mover: ${cantidad}`);
+
+      // 2.1. Obtener todas las filas de stock suelto en la ubicación de origen
+      const { data: filasOrigen, error: errorOrigen } = await db
         .from('stock')
-        .update({ 
-          id_ubicacion: id_ubicacion_destino,
-          updated_at: new Date().toISOString()
-        })
+        .select('id_stock, cantidad')
         .eq('id_producto', id_producto)
         .eq('id_ubicacion', id_ubicacion_origen)
         .eq('tipo', 'general')
         .is('id_caja', null);
 
-      if (errorUpdateSuelto) {
-        // Si falla, probablemente ya existe stock en destino - entonces no hacer nada
-        console.log(`⚠️ No se pudo actualizar stock suelto: ${errorUpdateSuelto.message}`);
-        console.log(`📝 Verificar manualmente si ya existe stock en destino`);
+      if (errorOrigen) {
+        console.error('❌ Error al buscar stock suelto en origen para traslado:', errorOrigen);
+        throw new Error('No se pudo obtener el stock suelto en la ubicación de origen');
+      }
+
+      if (!filasOrigen || filasOrigen.length === 0) {
+        throw new Error(`No hay stock suelto disponible para el producto ${id_producto} en la ubicación ${id_ubicacion_origen}`);
+      }
+
+      const totalSueltoOrigen = filasOrigen.reduce(
+        (sum: number, row: any) => sum + (row?.cantidad || 0),
+        0
+      );
+
+      console.log(`📊 Stock suelto total en origen para producto ${id_producto}: ${totalSueltoOrigen} unidades`);
+
+      if (totalSueltoOrigen < cantidad) {
+        throw new Error(`Stock insuficiente para traslado. Disponible en origen: ${totalSueltoOrigen}, Requerido: ${cantidad}`);
+      }
+
+      // 2.2. Restar la cantidad a trasladar de las filas de origen (distribuyendo)
+      let restante = cantidad;
+
+      for (const fila of filasOrigen) {
+        if (restante <= 0) break;
+
+        const disponibleFila = fila.cantidad || 0;
+        if (disponibleFila <= 0) continue;
+
+        const quitar = Math.min(disponibleFila, restante);
+        const nuevaCantidadFila = disponibleFila - quitar;
+
+        console.log(`↘️ [TRASLADO SUELTO] Origen fila ${fila.id_stock}: ${disponibleFila} → ${nuevaCantidadFila} (moviendo ${quitar})`);
+
+        if (nuevaCantidadFila <= 0) {
+          const { error: errorDelete } = await db
+            .from('stock')
+            .delete()
+            .eq('id_stock', fila.id_stock);
+
+          if (errorDelete) {
+            console.error(`❌ Error al eliminar fila de stock suelto en origen ${fila.id_stock}:`, errorDelete);
+            throw errorDelete;
+          }
+        } else {
+          const { error: errorUpdateFila } = await db
+        .from('stock')
+        .update({ 
+              cantidad: nuevaCantidadFila,
+          updated_at: new Date().toISOString()
+        })
+            .eq('id_stock', fila.id_stock);
+
+          if (errorUpdateFila) {
+            console.error(`❌ Error al actualizar fila de stock suelto en origen ${fila.id_stock}:`, errorUpdateFila);
+            throw errorUpdateFila;
+          }
+        }
+
+        restante -= quitar;
+      }
+
+      if (restante > 0) {
+        console.error('⚠️ [TRASLADO SUELTO] Inconsistencia: no se pudo consumir toda la cantidad a trasladar', {
+          id_producto,
+          id_ubicacion_origen,
+          id_ubicacion_destino,
+          cantidadSolicitada: cantidad,
+          restante,
+          filasOrigen
+        });
+        throw new Error('No se pudo completar el traslado por falta de stock suelto disponible (inconsistencia de datos)');
+      }
+
+      // 2.3. Sumar la cantidad trasladada al stock suelto en la ubicación destino
+      const { data: stockDestino, error: errorDestino } = await db
+        .from('stock')
+        .select('*')
+        .eq('id_producto', id_producto)
+        .eq('id_ubicacion', id_ubicacion_destino)
+        .eq('tipo', 'general')
+        .is('id_caja', null)
+        .maybeSingle();
+
+      if (errorDestino) {
+        console.error('❌ Error al buscar stock suelto en destino para traslado:', errorDestino);
+        throw new Error('No se pudo obtener el stock suelto en la ubicación de destino');
+      }
+
+      if (stockDestino) {
+        const nuevaCantidadDestino = (stockDestino.cantidad || 0) + cantidad;
+        const { error: errorUpdateDestino } = await db
+          .from('stock')
+          .update({
+            cantidad: nuevaCantidadDestino,
+            updated_at: new Date().toISOString()
+          })
+          .eq('id_stock', stockDestino.id_stock);
+
+        if (errorUpdateDestino) {
+          console.error('❌ Error al actualizar stock suelto en destino:', errorUpdateDestino);
+          throw new Error('No se pudo actualizar el stock suelto en la ubicación de destino');
+        }
+
+        console.log(`✅ [TRASLADO SUELTO] Destino actualizado: ${stockDestino.cantidad} → ${nuevaCantidadDestino} en ubicación ${id_ubicacion_destino}`);
       } else {
-        console.log(`✅ Stock suelto actualizado a ubicación ${id_ubicacion_destino}`);
+        const { error: errorInsertDestino } = await db
+          .from('stock')
+          .insert([{
+            id_producto,
+            id_ubicacion: id_ubicacion_destino,
+            id_caja: null,
+            tipo: 'general',
+            cantidad
+          }]);
+
+        if (errorInsertDestino) {
+          console.error('❌ Error al crear stock suelto en destino:', errorInsertDestino);
+          throw new Error('No se pudo crear el stock suelto en la ubicación de destino');
+        }
+
+        console.log(`✅ [TRASLADO SUELTO] Creado nuevo registro de stock suelto en ubicación ${id_ubicacion_destino} con ${cantidad} unidades`);
       }
     }
 
@@ -1326,6 +1484,9 @@ async function manejarAjuste(pais: string, movimiento: Movimiento): Promise<void
     case 'vaciar_caja_abastecimiento':
       await manejarVaciarCajaAbastecimiento(pais, movimiento);
       break;
+    case 'editar_stock_directo':
+      await manejarEdicionDirectaStock(pais, movimiento);
+      break;
     default:
       throw new Error(`Tipo de ajuste "${tipo_ajuste}" no implementado`);
   }
@@ -1377,6 +1538,31 @@ async function manejarCambioTipoStock(pais: string, movimiento: Movimiento): Pro
   }
 }
 
+// ==========================================
+// AJUSTE: EDICIÓN DIRECTA DE STOCK.GENERAL (MODO HISTÓRICO / TOGGLE)
+// IMPORTANTE: ESTE AJUSTE **NO MODIFICA STOCK**.
+// Solo registra en el historial que el usuario activó/desactivó
+// el modo de edición directa de stock en la UI de inventario.
+// La lógica de desbloquear/bloquear botones se maneja en el frontend.
+// ==========================================
+async function manejarEdicionDirectaStock(pais: string, movimiento: Movimiento): Promise<void> {
+  try {
+    console.log('🧮 [EDITAR_STOCK_DIRECTO] Ajuste registrado (sin cambios en stock)', {
+      id_movimiento: movimiento.id_movimiento,
+      id_producto: movimiento.id_producto,
+      id_ubicacion_origen: movimiento.id_ubicacion_origen,
+      id_caja_origen: movimiento.id_caja_origen,
+      cantidad: movimiento.cantidad,
+      creado_por: movimiento.creado_por
+    });
+
+    // No tocar la tabla de stock aquí. Solo historial.
+    return;
+  } catch (error) {
+    console.error('❌ Error en ajuste de edición directa de stock:', error);
+    throw error;
+  }
+}
 // ==========================================
 // LIBERAR PRODUCTOS DE CAJA (pasar de caja a sueltos)
 // ==========================================

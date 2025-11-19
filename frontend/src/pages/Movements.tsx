@@ -418,7 +418,8 @@ export function Movements() {
         'liberar_productos': '⚙️ Liberar Productos',
         'meter_productos': '⚙️ Meter Productos',
         'cambiar_tipo': '⚙️ Cambiar Tipo (Merma)',
-        'vaciar_caja_abastecimiento': '⚙️ Vaciar Caja por Abastecimiento'
+        'vaciar_caja_abastecimiento': '⚙️ Vaciar Caja por Abastecimiento',
+        'editar_stock_directo': '⚙️ Editar Cantidad en Stock'
       };
       return ajustesLabels[tipoAjuste] || `⚙️ Ajuste - ${tipoAjuste}`;
     }
@@ -596,6 +597,10 @@ export function Movements() {
       vaciar_caja_abastecimiento: {
         title: 'Vaciar Caja por Abastecimiento',
         description: 'Vacía completamente una caja, elimina todo su contenido y la marca como inactiva. Útil para abastecer puntos de venta. Se ejecuta automáticamente sin aprobación.'
+      },
+      editar_stock_directo: {
+        title: 'Editar Cantidad en Stock',
+        description: 'Activa el modo de edición manual de cantidades en la vista de Stock Individual. Solo sirve como historial/toggle, no mueve stock automáticamente.'
       }
     };
 
@@ -1687,6 +1692,7 @@ export function Movements() {
                         <option value="meter_productos">📥 Meter Productos a Caja</option>
                         <option value="cambiar_tipo">🏷️ Cambiar Tipo de Stock (Merma)</option>
                         <option value="vaciar_caja_abastecimiento">🗑️ Vaciar Caja por Abastecimiento</option>
+                        <option value="editar_stock_directo">✏️ Editar Cantidad en Stock (modo edición)</option>
                       </select>
                     </div>
                   </div>
@@ -2080,7 +2086,7 @@ export function Movements() {
                           Contenido de la caja:
                         </p>
                         {cajaEncontrada.productos?.map((prod: ProductoEnCaja, idx: number) => (
-                          <div key={idx} style={{
+                          <div key={prod.id_producto ?? idx} style={{
                             padding: '8px',
                             borderBottom: idx < (cajaEncontrada.productos?.length || 0) - 1 ? '1px solid #e5e7eb' : 'none',
                             display: 'flex',
@@ -2120,7 +2126,12 @@ export function Movements() {
                             ubicacion_nombre: cajaEncontrada.ubicacion_nombre,
                             caja_codigo: cajaEncontrada.codigo_caja,
                             caja_id: cajaEncontrada.id_caja,
-                            tipo_stock: (prod.tipo === 'reserva' || prod.tipo === 'damaged' ? prod.tipo : 'general') as 'general' | 'reserva' | 'damaged'
+                            tipo_stock: (prod.tipo === 'reserva' || prod.tipo === 'damaged' ? prod.tipo : 'general') as 'general' | 'reserva' | 'damaged',
+                            // ✅ Importante: incluir id_producto para que el backend lo reciba bien
+                            id_producto: prod.id_producto,
+                            // Opcional: reflejar stock actual en la caja
+                            stock_actual: prod.cantidad,
+                            disponibilidad_futura: 0 // Se vacía la caja → quedará en 0
                           }));
 
                           setTempItems(nuevosItems);
@@ -2461,9 +2472,9 @@ export function Movements() {
                                       return ub.cajas && ub.cajas.length > 0;
                                     })
                                     .slice(0, 3) // Mostrar solo 3 primeras
-                                    .map((ubicacion, index) => (
+                                    .map((ubicacion) => (
                                       <div 
-                                        key={index} 
+                                        key={`${ubicacion.id_ubicacion}-${tipoIngreso}`} 
                                         className={`stock-ubicacion ${ubicacion.es_bodega_oficina ? 'recomendada' : ''}`}
                                       >
                                         <div className="stock-ubicacion-header">

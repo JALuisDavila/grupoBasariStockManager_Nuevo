@@ -645,7 +645,8 @@ export type TipoAjuste =
   | 'liberar_productos'
   | 'meter_productos'
   | 'cambiar_tipo'
-  | 'vaciar_caja_abastecimiento';  // NUEVO - Vaciar caja sin aprobación
+  | 'vaciar_caja_abastecimiento'  // Vaciar caja sin aprobación
+  | 'editar_stock_directo';       // Editar cantidad directa en stock.general (solo creador)
 
 // Estados del movimiento
 export type EstadoMovimiento = 'pendiente' | 'aprobado' | 'rechazado';

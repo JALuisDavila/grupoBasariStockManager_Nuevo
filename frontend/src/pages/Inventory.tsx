@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Button } from '../components/Button';
 import { Input } from '../components/Input';
 import {
@@ -252,6 +252,57 @@ export function Inventory() {
 
   const stats = calculateStats();
 
+  // ==========================================
+  // FILTROS PARA STOCK GENERAL (DASHBOARD)
+  // ==========================================
+  const filteredStockGeneral = useMemo(() => {
+    let data = [...stockGeneral];
+
+    // Búsqueda por SKU / EAN / descripción (incluye últimos dígitos)
+    if (searchTerm) {
+      const term = searchTerm.toLowerCase();
+      data = data.filter((item) => {
+        const sku = (item as any).sku?.toLowerCase() || '';
+        const ean = (item as any).ean?.toLowerCase() || '';
+        const descripcion = (item as any).descripcion?.toLowerCase() || '';
+
+        return (
+          sku.includes(term) ||
+          ean.includes(term) ||
+          descripcion.includes(term)
+        );
+      });
+    }
+
+    // Filtro por marca
+    if (marcaFilter !== 'all') {
+      data = data.filter((item) =>
+        (item as any).marca?.toLowerCase() === marcaFilter.toLowerCase()
+      );
+    }
+
+    // Filtro por modelo (opcional también para general)
+    if (modeloFilter) {
+      data = data.filter((item) =>
+        (item as any).modelo?.toLowerCase().includes(modeloFilter.toLowerCase())
+      );
+    }
+
+    // Filtro por nivel de stock (usando stock_total)
+    if (stockLevelFilter !== 'all') {
+      data = data.filter((item) => {
+        const cantidad = (item as any).stock_total || 0;
+        if (stockLevelFilter === 'high') return cantidad > 45;
+        if (stockLevelFilter === 'medium') return cantidad >= 5 && cantidad <= 45;
+        if (stockLevelFilter === 'low') return cantidad >= 1 && cantidad <= 4;
+        if (stockLevelFilter === 'empty') return cantidad === 0;
+        return true;
+      });
+    }
+
+    return data;
+  }, [stockGeneral, searchTerm, marcaFilter, modeloFilter, stockLevelFilter]);
+
   // Renderizar tabla de resumen de ubicaciones (Vista General)
   const renderResumenUbicaciones = () => {
     return (
@@ -341,7 +392,7 @@ export function Inventory() {
               </tr>
             </thead>
             <tbody>
-              {stockGeneral.map((item, index) => {
+              {filteredStockGeneral.map((item, index) => {
                 const producto = item as InventoryItem & { ean?: string; modelo?: string; total_cajas?: number; total_sueltos?: number };
                 return (
                   <tr key={`product-${producto.id_producto}-${index}`}>
@@ -624,67 +675,77 @@ export function Inventory() {
         {/* Botones de navegación por ubicación */}
         {renderUbicacionButtons()}
 
-        {/* Filtros (solo para vistas que no sean general) */}
-        {activeView !== 'general' && (
-          <div className="inventory-filters">
-            {/* Buscar SKU/EAN */}
-            <div className="filter-group">
-              <label>🔍 Buscar SKU/EAN</label>
-              <Input
-                type="text"
-                value={searchTerm}
-                onChange={setSearchTerm}
-                placeholder={activeView === 'individual' ? "SKU o EAN..." : "SKU, nombre..."}
-              />
-            </div>
+        {/* Filtros (disponibles también en Dashboard para la tabla de stock general) */}
+        <div className="inventory-filters">
+          {/* Buscar SKU/EAN */}
+          <div className="filter-group">
+            <label>🔍 Buscar SKU/EAN</label>
+            <Input
+              type="text"
+              value={searchTerm}
+              onChange={setSearchTerm}
+              placeholder={activeView === 'individual' ? "SKU o EAN..." : "SKU, EAN o nombre..."}
+            />
+          </div>
 
-            {/* Filtros específicos para vista INDIVIDUAL */}
-            {activeView === 'individual' && (
-              <>
-                <div className="filter-group">
-                  <label>🏷️ Marca</label>
-                  <select
-                    value={marcaFilter}
-                    onChange={(e) => setMarcaFilter(e.target.value)}
-                    className="filter-select"
-                  >
-                    <option value="all">Todas</option>
-                    {[...new Set(stockIndividual.map(item => item.marca).filter(Boolean))].map(marca => (
+          {/* Marca: aplica para vista individual y dashboard (stock general) */}
+          {(activeView === 'individual' || activeView === 'general') && (
+            <div className="filter-group">
+              <label>🏷️ Marca</label>
+              <select
+                value={marcaFilter}
+                onChange={(e) => setMarcaFilter(e.target.value)}
+                className="filter-select"
+              >
+                <option value="all">Todas</option>
+                {activeView === 'individual'
+                  ? [...new Set(stockIndividual.map(item => item.marca).filter(Boolean))].map(marca => (
                       <option key={marca} value={marca?.toLowerCase()}>
                         {marca}
                       </option>
+                    ))
+                  : [...new Set(stockGeneral.map(item => (item as any).marca).filter(Boolean))].map(marca => (
+                      <option key={marca as string} value={(marca as string).toLowerCase()}>
+                        {marca as string}
+                      </option>
                     ))}
-                  </select>
-                </div>
+              </select>
+            </div>
+          )}
 
-                <div className="filter-group">
-                  <label>📦 Modelo</label>
-                  <Input
-                    type="text"
-                    value={modeloFilter}
-                    onChange={setModeloFilter}
-                    placeholder="Modelo del producto..."
-                  />
-                </div>
+          {/* Modelo: útil en vistas por producto (individual y general) */}
+          {(activeView === 'individual' || activeView === 'general') && (
+            <div className="filter-group">
+              <label>📦 Modelo</label>
+              <Input
+                type="text"
+                value={modeloFilter}
+                onChange={setModeloFilter}
+                placeholder="Modelo del producto..."
+              />
+            </div>
+          )}
 
-                <div className="filter-group">
-                  <label>📊 Nivel de Stock</label>
-                  <select
-                    value={stockLevelFilter}
-                    onChange={(e) => setStockLevelFilter(e.target.value)}
-                    className="filter-select"
-                  >
-                    <option value="all">Todos los niveles</option>
-                    <option value="high">Alto (&gt; 45)</option>
-                    <option value="medium">Medio (5-45)</option>
-                    <option value="low">Bajo (1-4)</option>
-                    <option value="empty">Sin stock (0)</option>
-                  </select>
-                </div>
-              </>
-            )}
+          {/* Nivel de stock: se aplica en vista individual y en stock general */}
+          {(activeView === 'individual' || activeView === 'general') && (
+            <div className="filter-group">
+              <label>📊 Nivel de Stock</label>
+              <select
+                value={stockLevelFilter}
+                onChange={(e) => setStockLevelFilter(e.target.value)}
+                className="filter-select"
+              >
+                <option value="all">Todos los niveles</option>
+                <option value="high">Alto (&gt; 45)</option>
+                <option value="medium">Medio (5-45)</option>
+                <option value="low">Bajo (1-4)</option>
+                <option value="empty">Sin stock (0)</option>
+              </select>
+            </div>
+          )}
 
-            {/* Tipo de stock (para ambas vistas) */}
+          {/* Tipo de stock: solo para vistas que manejan tipos (no dashboard general) */}
+          {activeView !== 'general' && (
             <div className="filter-group">
               <label>🏷️ Tipo</label>
               <select
@@ -698,18 +759,18 @@ export function Inventory() {
                 <option value="damaged">Dañado</option>
               </select>
             </div>
+          )}
 
-            <div className="filter-group">
-              <label>&nbsp;</label>
-              <Button
-                onClick={clearFilters}
-                variant="secondary"
-              >
-                🗑️ Limpiar Filtros
-              </Button>
-            </div>
+          <div className="filter-group">
+            <label>&nbsp;</label>
+            <Button
+              onClick={clearFilters}
+              variant="secondary"
+            >
+              🗑️ Limpiar Filtros
+            </Button>
           </div>
-        )}
+        </div>
 
         {/* Lista de inventario */}
         <div className="inventory-list">
