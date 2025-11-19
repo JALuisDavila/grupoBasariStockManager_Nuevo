@@ -127,6 +127,11 @@ export function Inventory() {
       }
     } else if (activeView === 'individual') {
       filtered = [...stockIndividual];
+      
+      // ✅ Filtro por ubicación seleccionada (CRÍTICO: debe ser PRECISO)
+      if (selectedUbicacionId !== null) {
+        filtered = (filtered as StockIndividual[]).filter(item => item.id_ubicacion === selectedUbicacionId);
+      }
     }
 
     // Filtro de búsqueda (aplica a todas las vistas excepto general)
@@ -377,7 +382,7 @@ export function Inventory() {
         <table>
           <thead>
             <tr>
-              <th>Ubicación</th>
+              <th>📍 Ubicación</th>
               <th>SKU</th>
               <th>Producto</th>
               <th>Cantidad</th>
@@ -389,7 +394,9 @@ export function Inventory() {
             {(filteredData as StockByLocation[]).map((item, index) => (
               <tr key={`location-${item.id_producto}-${item.id_ubicacion}-${item.tipo}-${index}`}>
                 <td>
-                  <span className="location-badge">{item.ubicacion}</span>
+                  <span className="location-badge" title={`ID: ${item.id_ubicacion}`}>
+                    📍 {item.ubicacion}
+                  </span>
                 </td>
                 <td className="sku-cell">{item.sku}</td>
                 <td className="product-cell">{item.descripcion}</td>
@@ -416,6 +423,7 @@ export function Inventory() {
               <th>Descripción</th>
               <th>Modelo</th>
               <th>Marca</th>
+              <th>📍 Ubicación</th>
               <th>Num. Caja</th>
               <th>Estado</th>
               <th>Tipo</th>
@@ -424,12 +432,17 @@ export function Inventory() {
           </thead>
           <tbody>
             {(filteredData as StockIndividual[]).map((item, index) => (
-              <tr key={`individual-${item.id_stock}-${index}`}>
+              <tr key={`individual-${item.id_stock}-${item.id_ubicacion}-${index}`}>
                 <td className="sku-cell">{item.sku}</td>
                 <td className="sku-cell">{item.ean || '-'}</td>
                 <td className="product-cell">{item.descripcion}</td>
                 <td>{item.modelo || '-'}</td>
                 <td>{item.marca || '-'}</td>
+                <td>
+                  <span className="location-badge" title={`ID: ${item.id_ubicacion}`}>
+                    📍 {item.ubicacion}
+                  </span>
+                </td>
                 <td className="sku-cell">
                   {item.codigo_caja ? (
                     <span className="box-badge">{item.codigo_caja}</span>

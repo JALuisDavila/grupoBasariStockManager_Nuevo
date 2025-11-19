@@ -5,6 +5,7 @@ import type {
     EstadisticasPrecio,
     CreateHistorialPrecioData
 } from '../types/products';
+import type { AxiosError } from 'axios';
 
 // Tipo generico de respuesta API
 interface ApiResponse<T> {
@@ -22,7 +23,7 @@ interface ApiResponse<T> {
  * Crear nuevo precio
 */
 
-export async function crearPrecio(data: any): Promise<ApiResponse<HistorialPrecio>> {
+export async function crearPrecio(data: CreateHistorialPrecioData): Promise<ApiResponse<HistorialPrecio>> {
     try {
         const response = await apiClient.post('/finanzas/precios', data);
         return response as unknown as ApiResponse<HistorialPrecio>;
@@ -138,7 +139,7 @@ export async function obtenerEstadisticasFinancieras(): Promise<ApiResponse<Esta
         const userData = JSON.parse(authUser);
         if (userData?.id) headers['X-User-Id'] = userData.id;
         if (userData?.email) headers['X-User-Email'] = userData.email;
-      } catch (e) {
+      } catch {
         // Ignorar errores de parsing
       }
     }
@@ -149,24 +150,63 @@ export async function obtenerEstadisticasFinancieras(): Promise<ApiResponse<Esta
     });
     
     return response.data as ApiResponse<EstadisticasFinancieras>;
-  } catch (error: any) {
-    console.error('Error al obtener estadísticas financieras:', error);
+  } catch (error: unknown) {
+    // Mejor manejo de errores con más detalles
+    const axiosError = error as AxiosError<ApiResponse<EstadisticasFinancieras>>;
     
     // Si el error ya tiene la estructura correcta, retornarlo
     if (error && typeof error === 'object' && 'success' in error) {
       return error as ApiResponse<EstadisticasFinancieras>;
     }
     
-    // Si tiene response.data (error de Axios), extraer el mensaje
-    if (error?.response?.data) {
-      return error.response.data as ApiResponse<EstadisticasFinancieras>;
+    // Si es un error de Axios, manejar según el tipo
+    if (axios.isAxiosError(axiosError)) {
+      const errorCode = axiosError.code;
+      const errorMessage = axiosError.message || '';
+      
+      console.error('Error al obtener estadísticas financieras:', {
+        message: errorMessage,
+        response: axiosError.response?.data,
+        status: axiosError.response?.status,
+        code: errorCode,
+        config: axiosError.config?.url
+      });
+      
+      // Si tiene response.data (error del servidor), extraer el mensaje
+      if (axiosError.response?.data) {
+        const errorData = axiosError.response.data as ApiResponse<EstadisticasFinancieras>;
+        return {
+          success: false,
+          message: errorData?.message || `Error ${axiosError.response.status}: ${axiosError.response.statusText}`,
+          error: errorData?.error || 'API_ERROR'
+        } as ApiResponse<EstadisticasFinancieras>;
+      }
+      
+      // Error de red o timeout
+      if (errorCode === 'ECONNABORTED' || errorMessage.includes('timeout')) {
+        return {
+          success: false,
+          message: 'La solicitud tardó demasiado. Intenta de nuevo más tarde.',
+          error: 'TIMEOUT_ERROR'
+        } as ApiResponse<EstadisticasFinancieras>;
+      }
+      
+      // Error de conexión
+      if (errorCode === 'ERR_NETWORK' || errorMessage.includes('Network Error')) {
+        return {
+          success: false,
+          message: 'Error de conexión con el servidor. Verifica tu conexión a internet.',
+          error: 'NETWORK_ERROR'
+        } as ApiResponse<EstadisticasFinancieras>;
+      }
     }
     
     // Si no, crear una estructura consistente
+    const errorMessage = axiosError instanceof Error ? axiosError.message : 'Error desconocido';
     return {
       success: false,
-      message: error?.message || 'Error al obtener estadísticas financieras',
-      error: error?.error || (error instanceof Error ? error.message : 'Error desconocido')
-    };
+      message: errorMessage || 'Error al obtener estadísticas financieras',
+      error: errorMessage
+    } as ApiResponse<EstadisticasFinancieras>;
   }
 }

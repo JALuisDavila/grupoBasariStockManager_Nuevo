@@ -1,0 +1,52 @@
+# ==========================================
+# VARIABLES DE ENTORNO - FRONTEND
+# Copia este contenido a tu archivo .env en la carpeta frontend/
+# ==========================================
+
+# ==========================================
+# OBLIGATORIAS - SUPABASE AUTH (CLIENTE) - BD DE MÉXICO
+# ==========================================
+# IMPORTANTE: Los usuarios están CENTRALIZADOS en la BD de MÉXICO
+# Por eso VITE_SUPABASE_URL debe ser la URL de la BD de MÉXICO (misma que SUPABASE_URL del backend)
+# 
+# El frontend usa Supabase Auth directamente para:
+# - Autenticación de usuarios (login/logout)
+# - Detección de sesión activa (online/offline/idle)
+# - Obtener usuario actual que creó movimientos/registros
+
+# URL de tu proyecto Supabase MÉXICO (BD principal - usuarios centralizados)
+# Ejemplo: https://tmdiahjgbupgcdgljvaj.supabase.co
+# La encuentras en: Supabase Dashboard → Settings → API → Project URL
+# DEBE ser la MISMA URL que SUPABASE_URL del backend
+VITE_SUPABASE_URL=https://tu-proyecto-mexico.supabase.co
+
+# Anon Key de Supabase MÉXICO (clave pública - segura para frontend)
+# La encuentras en: Supabase Dashboard → Settings → API → anon/public key
+# Esta key es pública y segura para usar en el frontend
+# DEBE ser la anon key de la BD de MÉXICO (donde están los usuarios)
+VITE_SUPABASE_ANON_KEY=tu-anon-key-de-mexico-aqui
+
+# ==========================================
+# OBLIGATORIA - BACKEND API URL
+# ==========================================
+
+# URL del backend API
+# En desarrollo local, usa: http://localhost:5000/api
+# En producción, Netlify usa automáticamente: https://grupobasaristockmanager-nuevo.onrender.com/api
+# Si no la configuras, el código usará la URL por defecto de Render
+VITE_API_URL=http://localhost:5000/api
+
+# ==========================================
+# NOTAS
+# ==========================================
+# 1. NUNCA subas el archivo .env al repositorio
+# 2. En producción (Netlify), configura TODAS las variables en:
+#    Netlify → Tu Sitio → Site settings → Environment variables
+# 3. El login ES por Supabase Auth (frontend)
+#    El backend solo acompaña/valida, NO hace la autenticación principal
+# 4. Para obtener las keys de Supabase:
+#    - Ve a tu Dashboard de Supabase
+#    - Settings → API
+#    - Copia Project URL → VITE_SUPABASE_URL
+#    - Copia anon/public key → VITE_SUPABASE_ANON_KEY
+

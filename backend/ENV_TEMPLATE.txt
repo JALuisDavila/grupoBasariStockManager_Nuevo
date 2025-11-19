@@ -1,0 +1,42 @@
+# ==========================================
+# VARIABLES DE ENTORNO - BACKEND
+# Copia este contenido a tu archivo .env en la carpeta backend/
+# ==========================================
+
+# ==========================================
+# OBLIGATORIAS - SUPABASE MÉXICO (Principal)
+# ==========================================
+# URL de tu proyecto Supabase México
+# Ejemplo: https://abcdefghijklmnop.supabase.co
+SUPABASE_URL=tu-url-de-supabase-mexico.supabase.co
+
+# Service Role Key de Supabase México (para operaciones admin)
+# IMPORTANTE: Esta key tiene permisos totales, NO la compartas
+# La encuentras en: Supabase Dashboard → Settings → API → service_role key
+SUPABASE_SERVICE_ROLE_KEY=tu-service-role-key-de-mexico-aqui
+
+# ==========================================
+# OBLIGATORIAS - SUPABASE COLOMBIA
+# ==========================================
+# URL de tu proyecto Supabase Colombia
+# Ejemplo: https://abcdefghijklmnop.supabase.co
+SUPABASE_COLOMBIA_URL=tu-url-de-supabase-colombia.supabase.co
+
+# Service Role Key de Supabase Colombia
+SUPABASE_COLOMBIA_SERVICE_ROLE_KEY=tu-service-role-key-de-colombia-aqui
+
+# ==========================================
+# OPCIONALES (tienen valores por defecto)
+# ==========================================
+
+# Puerto del servidor (default: 5000)
+# En Render.com se asigna automáticamente, no necesitas ponerlo
+PORT=5000
+
+# URLs del frontend permitidas para CORS (separadas por comas)
+# Si solo tienes una URL, usa FRONTEND_URL en su lugar
+FRONTEND_URLS=http://localhost:5173,https://grupobasaristock.basariworld.co
+
+# O si prefieres usar una sola URL:
+# FRONTEND_URL=https://grupobasaristock.basariworld.co
+

@@ -189,10 +189,53 @@ export class FinanzasService {
         stockPorProducto.set(item.id_producto, current + item.cantidad);
       });
 
-      // 3. Obtener los precios actuales de cada producto
+      // 3. Obtener los precios actuales de TODOS los productos en UNA SOLA query (OPTIMIZADO)
       const productIds = Array.from(stockPorProducto.keys());
       
-      // Para cada producto, obtener su precio más reciente
+      // Si no hay productos, retornar valores por defecto
+      if (productIds.length === 0) {
+        return {
+          valor_total_inventario: 0,
+          total_productos_con_precio: 0,
+          total_productos_sin_precio: 0,
+          promedio_precio_productos: 0,
+          total_piezas_inventario: 0,
+          valor_promedio_por_pieza: 0,
+          productos_alto_valor: 0
+        };
+      }
+
+      // OPTIMIZACIÓN: Obtener el precio más reciente de todos los productos en una sola query
+      // Usar RPC o una query optimizada con DISTINCT ON
+      // Primero, obtener todos los precios más recientes usando una query con window function
+      // Como Supabase no soporta directamente DISTINCT ON en queries simples,
+      // obtenemos todos los precios ordenados y los procesamos en memoria
+      const { data: allPreciosData, error: preciosError } = await db
+        .from('historial_precios')
+        .select('id_producto, precio, fecha_registro')
+        .in('id_producto', productIds)
+        .order('fecha_registro', { ascending: false });
+
+      if (preciosError) {
+        console.error('Error al obtener precios:', preciosError);
+        throw preciosError;
+      }
+
+      // Agrupar por producto y quedarse solo con el precio más reciente (primero en la lista ordenada)
+      const precioMasRecientePorProducto = new Map<number, number>();
+      
+      if (allPreciosData && allPreciosData.length > 0) {
+        // Como ya están ordenados por fecha_registro DESC, el primer precio de cada producto es el más reciente
+        const productosVistos = new Set<number>();
+        allPreciosData.forEach((precioItem: any) => {
+          if (!productosVistos.has(precioItem.id_producto) && precioItem.precio) {
+            precioMasRecientePorProducto.set(precioItem.id_producto, precioItem.precio);
+            productosVistos.add(precioItem.id_producto);
+          }
+        });
+      }
+
+      // 4. Calcular estadísticas procesando los datos en memoria (mucho más rápido)
       let valorTotalInventario = 0;
       let productosConPrecio = 0;
       let productosSinPrecio = 0;
@@ -200,21 +243,11 @@ export class FinanzasService {
       let productosAltoValor = 0;
       let totalPiezas = 0;
 
-      for (const idProducto of productIds) {
-        const stock = stockPorProducto.get(idProducto) || 0;
+      for (const [idProducto, stock] of stockPorProducto.entries()) {
         totalPiezas += stock;
+        const precio = precioMasRecientePorProducto.get(idProducto);
 
-        // Obtener el precio más reciente de este producto
-        const { data: precioData } = await db
-          .from('historial_precios')
-          .select('precio')
-          .eq('id_producto', idProducto)
-          .order('fecha_registro', { ascending: false })
-          .limit(1)
-          .single();
-
-        if (precioData && precioData.precio) {
-          const precio = precioData.precio;
+        if (precio && precio > 0) {
           const valorProducto = stock * precio;
           valorTotalInventario += valorProducto;
           productosConPrecio++;
