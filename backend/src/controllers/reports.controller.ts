@@ -61,10 +61,11 @@ export async function downloadStockRawReportController(req: Request, res: Respon
     const result = await generateStockRawDumpReport(userPais);
 
     if (!result.success || !result.data) {
+      const errorDetail = 'error' in result ? result.error : undefined;
       res.status(400).json({
         success: false,
         message: result.message,
-        error: result.error
+        error: errorDetail
       });
       return;
     }

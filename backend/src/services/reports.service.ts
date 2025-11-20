@@ -65,19 +65,28 @@ export async function generateStockRawDumpReport(pais: string): Promise<ApiRespo
 
     const [productosData, ubicacionesData, cajasData] = await Promise.all([
       productoIds.length > 0
-        ? db.from('productos').select('id_producto, sku, descripcion').in('id_cliente', productoIds as any)
-        : Promise.resolve({ data: [] }),
+        ? db
+            .from('productos')
+            .select('id_producto, sku, descripcion')
+            .in('id_producto', productoIds as any)
+        : Promise.resolve({ data: [] as any[] }),
       ubicacionIds.length > 0
-        ? db.from('ubicaciones').select('id_ubicacion, nombre')
-        : Promise.resolve({ data: [] }),
+        ? db
+            .from('ubicaciones')
+            .select('id_ubicacion, nombre')
+            .in('id_ubicacion', ubicacionIds as any)
+        : Promise.resolve({ data: [] as any[] }),
       cajaIds.length > 0
-        ? db.from('cajas').select('id_caja, codigo_caja')
-        : Promise.resolve({ data: [] })
+        ? db
+            .from('cajas')
+            .select('id_caja, codigo_caja')
+            .in('id_caja', cajaIds as any)
+        : Promise.resolve({ data: [] as any[] })
     ]);
 
     const productosMap = new Map((productosData.data || []).map((p: any) => [p.id_producto, p]));
     const ubicacionesMap = new Map((ubicacionesData.data || []).map((u: any) => [u.id_ubicacion, u.nombre]));
-    const cajasMap = new Map((c: any) => [c.id_caja, c.codigo_caja]);
+    const cajasMap = new Map((cajasData.data || []).map((c: any) => [c.id_caja, c.codigo_caja]));
 
     // 3. Crear archivo Excel sencillo (sin afectar otros reportes)
     const workbook = new ExcelJS.Workbook();
@@ -130,7 +139,7 @@ export async function generateStockRawDumpReport(pais: string): Promise<ApiRespo
     }
 
     // Ajustar anchos de columna básicos
-    worksheet.columns.forEach((column) => {
+    worksheet.columns?.forEach((column) => {
       let maxLength = 10;
       column.eachCell({ includeEmpty: false }, (cell) => {
         const value = cell.value as string;
@@ -141,7 +150,7 @@ export async function generateStockRawDumpReport(pais: string): Promise<ApiRespo
       column.width = Math.min(maxLength + 2, 40);
     });
 
-    const buffer = (await workbook.xlsx.writeBuffer()) as Buffer;
+    const buffer = (await workbook.xlsx.writeBuffer()) as unknown as Buffer;
 
     console.log('✅ [REPORTS] Respaldo RAW de stock generado correctamente');
 
