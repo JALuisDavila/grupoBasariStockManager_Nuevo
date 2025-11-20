@@ -13,6 +13,8 @@ import { Button } from '../components/Button';
 import { Input } from '../components/Input';
 import { Sidebar } from '../components/Sidebar';
 import { Navbar } from '../components/Navbar';
+import { useCountry } from '../hooks/useCountry';
+import { descargarRespaldoStockRaw, resetStockColombia } from '../api/admin.api';
 import '../styles/AdminPanel.css';
 import '../styles/DashboardHome.css';
 
@@ -64,6 +66,7 @@ interface WelcomeModalData {
 export function AdminPanel() {
   const navigate = useNavigate();
   const { authenticatedUser } = useAuth();
+  const { paisSeleccionado } = useCountry();
 
   const [requests, setRequests] = useState<PendingRequest[]>([]);
   const [confirmedUsers, setConfirmedUsers] = useState<ConfirmedUser[]>([]);
@@ -94,6 +97,12 @@ export function AdminPanel() {
     acceso_finanzas: false
   });
   const [isEditing, setIsEditing] = useState(false);
+
+  // Estado para reset de stock Colombia
+  const [isResettingStock, setIsResettingStock] = useState(false);
+  const [showResetModal, setShowResetModal] = useState(false);
+  const [resetConfirmText, setResetConfirmText] = useState('');
+  const RESET_MAGIC_PHRASE = 'RESETEAR_TODO_EL_STOCK_COLOMBIA';
 
   // Verificar que el usuario sea admin
   useEffect(() => {
@@ -492,7 +501,47 @@ Grupo Basari de Américas
         <div className="dashboard-content">
           <div className="dashboard-header">
             <h1 className="dashboard-title">Panel de Administración</h1>
-            <p className="dashboard-subtitle">Gestiona usuarios y solicitudes de acceso</p>
+            <p className="dashboard-subtitle">Gestiona usuarios, solicitudes de acceso y operaciones administrativas críticas</p>
+
+            {/* Bloque especial para operaciones críticas solo cuando el país es COLOMBIA */}
+            {paisSeleccionado === 'colombia' && (
+              <div className="admin-critical-actions">
+                <div className="critical-card">
+                  <h3>⚠️ Operación Crítica: Reset TOTAL de Stock COLOMBIA</h3>
+                  <p>
+                    1) Primero descarga un respaldo completo de la tabla <code>stock</code> de COLOMBIA en Excel.
+                    2) Luego, si estás 100% seguro, puedes poner TODAS las cantidades de stock en 0.
+                  </p>
+                  <div className="critical-actions-buttons">
+                    <Button
+                      variant="secondary"
+                      onClick={async () => {
+                        try {
+                          await descargarRespaldoStockRaw();
+                          alert('✅ Respaldo de stock descargado. Revisa el archivo antes de continuar.');
+                        } catch (error: any) {
+                          alert(error?.message || 'Error al descargar el respaldo de stock');
+                        }
+                      }}
+                    >
+                      📥 Descargar Respaldo Stock COLOMBIA
+                    </Button>
+                    <Button
+                      variant="danger"
+                      onClick={() => {
+                        setResetConfirmText('');
+                        setShowResetModal(true);
+                      }}
+                    >
+                      🧨 Resetear TODO el Stock COLOMBIA a 0
+                    </Button>
+                  </div>
+                  <p className="critical-warning">
+                    Esta acción solo está disponible para administradores y afecta exclusivamente a la base de datos de COLOMBIA.
+                  </p>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Pestañas */}
@@ -632,6 +681,81 @@ Grupo Basari de Américas
           </div>
         </div>
       </div>
+
+      {/* Modal de reset de stock COLOMBIA */}
+      {showResetModal && (
+        <div className="modal-overlay" onClick={() => !isResettingStock && setShowResetModal(false)}>
+          <div className="modal-content critical-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3>⚠️ Reset TOTAL de Stock COLOMBIA</h3>
+              {!isResettingStock && (
+                <button
+                  className="modal-close"
+                  onClick={() => setShowResetModal(false)}
+                >
+                  ×
+                </button>
+              )}
+            </div>
+            <div className="modal-body">
+              <p style={{ color: '#991b1b', fontWeight: 600, marginBottom: '8px' }}>
+                Esta acción pondrá en <strong>0</strong> la cantidad de <strong>TODOS</strong> los registros de stock
+                en la base de datos de <strong>COLOMBIA</strong> (tipos: general, reserva, damaged).
+              </p>
+              <p style={{ marginBottom: '8px' }}>
+                Asegúrate de haber descargado y guardado el archivo de respaldo de stock antes de continuar.
+              </p>
+              <p style={{ marginBottom: '8px' }}>
+                Para confirmar, escribe exactamente la siguiente frase:
+              </p>
+              <pre style={{ background: '#111827', color: '#fef3c7', padding: '8px', borderRadius: '4px', fontSize: '0.8rem' }}>
+                {RESET_MAGIC_PHRASE}
+              </pre>
+              <Input
+                label="Frase de confirmación"
+                type="text"
+                value={resetConfirmText}
+                onChange={setResetConfirmText}
+                placeholder="Escribe aquí la frase exacta para habilitar el reset..."
+              />
+            </div>
+            <div className="modal-footer">
+              <Button
+                variant="secondary"
+                onClick={() => !isResettingStock && setShowResetModal(false)}
+                disabled={isResettingStock}
+              >
+                Cancelar
+              </Button>
+              <Button
+                variant="danger"
+                onClick={async () => {
+                  if (resetConfirmText !== RESET_MAGIC_PHRASE) {
+                    alert('La frase de confirmación no coincide. Verifica y vuelve a intentarlo.');
+                    return;
+                  }
+                  if (!window.confirm('¿Seguro que quieres poner TODO el stock de COLOMBIA en 0? Esta acción no se puede deshacer.')) {
+                    return;
+                  }
+                  try {
+                    setIsResettingStock(true);
+                    const result = await resetStockColombia();
+                    alert(result.message || 'Stock de COLOMBIA reseteado correctamente.');
+                    setShowResetModal(false);
+                  } catch (error: any) {
+                    alert(error?.message || 'Error al resetear el stock de COLOMBIA');
+                  } finally {
+                    setIsResettingStock(false);
+                  }
+                }}
+                disabled={isResettingStock || resetConfirmText !== RESET_MAGIC_PHRASE}
+              >
+                {isResettingStock ? 'Reseteando...' : '🧨 Confirmar Reset Total COLOMBIA'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modal de Aprobación */}
       {selectedRequest && (

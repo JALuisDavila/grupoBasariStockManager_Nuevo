@@ -1,5 +1,5 @@
 import { Request, Response } from 'express';
-import { generateStockReport, generateIndividualReport, generateMovementsReport } from '../services/reports.service.js';
+import { generateStockReport, generateIndividualReport, generateMovementsReport, generateStockRawDumpReport } from '../services/reports.service.js';
 
 // ==========================================
 // CONTROLADOR DE REPORTES
@@ -43,6 +43,47 @@ export async function downloadStockReportController(req: Request, res: Response)
     res.status(500).json({
       success: false,
       message: 'Error al generar reporte de stock',
+      error: error instanceof Error ? error.message : 'Error desconocido'
+    });
+  }
+}
+
+/**
+ * GET /api/reports/stock/raw
+ * Generar y descargar un respaldo RAW de la tabla de stock (todas las filas)
+ * Útil como respaldo previo a operaciones masivas (ej. reset de stock en Colombia)
+ */
+export async function downloadStockRawReportController(req: Request, res: Response): Promise<void> {
+  try {
+    const userPais = (req.headers['x-user-pais'] as string) || 'mexico';
+    console.log('📊 [CONTROLLER] Petición de reporte RAW de stock recibida', { pais: userPais });
+
+    const result = await generateStockRawDumpReport(userPais);
+
+    if (!result.success || !result.data) {
+      res.status(400).json({
+        success: false,
+        message: result.message,
+        error: result.error
+      });
+      return;
+    }
+
+    const fecha = new Date().toISOString().split('T')[0];
+    const fileName = `stock-raw-${userPais}-${fecha}.xlsx`;
+
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    res.setHeader('Content-Length', result.data.length);
+
+    res.send(Buffer.from(result.data));
+
+    console.log('✅ [CONTROLLER] Reporte RAW de stock enviado exitosamente');
+  } catch (error) {
+    console.error('❌ [CONTROLLER] Error al generar reporte RAW de stock:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Error al generar reporte RAW de stock',
       error: error instanceof Error ? error.message : 'Error desconocido'
     });
   }

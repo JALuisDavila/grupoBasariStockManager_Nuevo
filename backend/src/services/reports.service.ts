@@ -30,6 +30,136 @@ function getColorByStock(stock: number): { fill: string; fontColor: string } {
 }
 
 /**
+ * Genera un respaldo completo de la tabla de stock (detalle por fila)
+ * Incluye: id_stock, id_producto, sku, descripción, ubicación, caja, tipo, cantidad, timestamps
+ * Se usa como respaldo previo a operaciones masivas (ej. reset de stock en Colombia)
+ */
+export async function generateStockRawDumpReport(pais: string): Promise<ApiResponse<Buffer>> {
+  try {
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+
+    console.log('📊 [REPORTS] Generando respaldo RAW de tabla stock...', { pais: paisNormalizado });
+
+    // 1. Obtener todas las filas de stock del país
+    const { data: stockData, error: stockError } = await db
+      .from('stock')
+      .select('id_stock, id_producto, id_ubicacion, id_caja, cantidad, tipo, created_at, updated_at');
+
+    if (stockError) {
+      console.error('❌ [REPORTS] Error al obtener stock:', stockError);
+      return {
+        success: false,
+        message: 'Error al obtener datos de stock',
+        error: stockError.message
+      };
+    }
+
+    const filas = stockData || [];
+    console.log(`✅ [REPORTS] Respaldo RAW: ${filas.length} filas de stock obtenidas para ${paisNormalizado}`);
+
+    // 2. Obtener datos relacionados para mostrar información legible
+    const productoIds = Array.from(new Set(filas.map((s: any) => s.id_producto).filter(Boolean)));
+    const ubicacionIds = Array.from(new Set(filas.map((s: any) => s.id_ubicacion).filter(Boolean)));
+    const cajaIds = Array.from(new Set(filas.map((s: any) => s.id_caja).filter(Boolean)));
+
+    const [productosData, ubicacionesData, cajasData] = await Promise.all([
+      productoIds.length > 0
+        ? db.from('productos').select('id_producto, sku, descripcion').in('id_cliente', productoIds as any)
+        : Promise.resolve({ data: [] }),
+      ubicacionIds.length > 0
+        ? db.from('ubicaciones').select('id_ubicacion, nombre')
+        : Promise.resolve({ data: [] }),
+      cajaIds.length > 0
+        ? db.from('cajas').select('id_caja, codigo_caja')
+        : Promise.resolve({ data: [] })
+    ]);
+
+    const productosMap = new Map((productosData.data || []).map((p: any) => [p.id_producto, p]));
+    const ubicacionesMap = new Map((ubicacionesData.data || []).map((u: any) => [u.id_ubicacion, u.nombre]));
+    const cajasMap = new Map((c: any) => [c.id_caja, c.codigo_caja]);
+
+    // 3. Crear archivo Excel sencillo (sin afectar otros reportes)
+    const workbook = new ExcelJS.Workbook();
+    const worksheet = workbook.addWorksheet('Stock RAW');
+
+    // Encabezados
+    const headers = [
+      'id_stock',
+      'id_producto',
+      'sku',
+      'descripcion',
+      'id_ubicacion',
+      'ubicacion',
+      'id_caja',
+      'codigo_caja',
+      'tipo',
+      'cantidad',
+      'created_at',
+      'updated_at',
+      'pais_respaldo'
+    ];
+
+    worksheet.addRow(headers);
+
+    // Estilos básicos para headers
+    const headerRow = worksheet.getRow(1);
+    headerRow.font = { bold: true };
+
+    // Filas de datos
+    for (const s of filas) {
+      const prod = productosMap.get(s.id_producto);
+      const ubicacionNombre = ubicacionesMap.get(s.id_ubicacion) || '';
+      const codigoCaja = s.id_caja ? (cajasMap.get(s.id_caja) || '') : '';
+
+      worksheet.addRow([
+        s.id_stock,
+        s.id_producto,
+        prod?.sku || null,
+        prod?.descripcion || null,
+        s.id_ubicacion,
+        ubicacionNombre,
+        s.id_caja,
+        codigoCaja,
+        s.tipo,
+        s.cantidad,
+        s.created_at,
+        s.updated_at,
+        paisNormalizado
+      ]);
+    }
+
+    // Ajustar anchos de columna básicos
+    worksheet.columns.forEach((column) => {
+      let maxLength = 10;
+      column.eachCell({ includeEmpty: false }, (cell) => {
+        const value = cell.value as string;
+        if (value && value.toString().length > maxLength) {
+          maxLength = value.toString().length;
+        }
+      });
+      column.width = Math.min(maxLength + 2, 40);
+    });
+
+    const buffer = (await workbook.xlsx.writeBuffer()) as Buffer;
+
+    console.log('✅ [REPORTS] Respaldo RAW de stock generado correctamente');
+
+    return {
+      success: true,
+      message: 'Reporte de respaldo de stock generado correctamente',
+      data: buffer
+    };
+  } catch (error) {
+    console.error('❌ [REPORTS] Error al generar reporte RAW de stock:', error);
+    return {
+      success: false,
+      message: 'Error al generar el reporte de respaldo de stock',
+      error: error instanceof Error ? error.message : 'Error desconocido'
+    };
+  }
+}
+/**
  * Generar reporte de stock general en Excel
  */
 export async function generateStockReport(pais: string): Promise<ApiResponse<Buffer>> {
