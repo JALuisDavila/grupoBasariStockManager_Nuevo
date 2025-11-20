@@ -139,14 +139,20 @@ export async function generateStockRawDumpReport(pais: string): Promise<ApiRespo
     }
 
     // Ajustar anchos de columna básicos
-    worksheet.columns?.forEach((column) => {
+    (worksheet.columns || []).forEach((col) => {
+      const column: any = col;
+      if (!column) return;
+
       let maxLength = 10;
-      column.eachCell({ includeEmpty: false }, (cell) => {
-        const value = cell.value as string;
-        if (value && value.toString().length > maxLength) {
-          maxLength = value.toString().length;
-        }
-      });
+      if (typeof column.eachCell === 'function') {
+        column.eachCell({ includeEmpty: false }, (cell: any) => {
+          const value = cell.value as string;
+          if (value && value.toString().length > maxLength) {
+            maxLength = value.toString().length;
+          }
+        });
+      }
+
       column.width = Math.min(maxLength + 2, 40);
     });
 
