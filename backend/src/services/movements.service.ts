@@ -1760,10 +1760,10 @@ async function manejarIngresoMercancia(pais: string, movimiento: Movimiento): Pr
       tipo_stock_destino
     } = movimiento;
 
-    // Obtener el código de caja del movimiento desde la tabla movimientos
+    // Obtener datos completos del movimiento desde la tabla movimientos
     const { data: movimientoCompleto, error: errorMovimiento } = await db
       .from('movimientos')
-      .select('caja_destino_codigo')
+      .select('caja_destino_codigo, id_caja_destino')
       .eq('id_movimiento', movimiento.id_movimiento)
       .single();
 
@@ -1784,8 +1784,9 @@ async function manejarIngresoMercancia(pais: string, movimiento: Movimiento): Pr
       throw new Error(`Producto con ID ${id_producto} no encontrado`);
     }
 
-    // Si es una caja, usar la caja temporal que ya se creó al guardar como pendiente
-    let id_caja_final = movimiento.id_caja_destino;
+    // Si es una caja, usar la caja que ya se creó/vinculó en la tabla movimientos
+    // Preferimos el valor más reciente de BD (movimientoCompleto) sobre el objeto en memoria
+    let id_caja_final = movimientoCompleto?.id_caja_destino ?? movimiento.id_caja_destino ?? null;
     
     if (id_caja_final) {
       console.log(`✅ Usando caja existente: ${id_caja_final}`);
