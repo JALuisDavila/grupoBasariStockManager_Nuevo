@@ -189,7 +189,7 @@ export async function createAcceptedUser(
  */
 export async function authenticateUser(
   loginData: LoginRequestBody
-): Promise<ApiResponse<{ usuario: PerfilCompleto }>> {
+): Promise<ApiResponse<{ usuario: PerfilCompleto; session: any }>> {
   try {
     console.log('🔍 [DEBUG] Intentando login para:', loginData.email);
     
@@ -277,7 +277,9 @@ export async function authenticateUser(
       success: true,
       message: 'Login exitoso',
       data: {
-        usuario: perfilCompleto as PerfilCompleto
+        usuario: perfilCompleto as PerfilCompleto,
+        // Enviar la sesión de Supabase Auth al frontend para que pueda usar RLS
+        session: authData.session
       }
     };
 
@@ -286,51 +288,6 @@ export async function authenticateUser(
     return {
       success: false,
       message: 'Error al autenticar usuario',
-      error: errorMessage
-    };
-  }
-}
-
-/**
- * Actualizar estado de sesión
- */
-export async function updateSessionStatus(
-  userId: string,
-  sessionData: UpdateSessionData
-): Promise<ApiResponse<void>> {
-  try {
-    console.log('🔍 [DEBUG updateSessionStatus] userId:', userId);
-    console.log('🔍 [DEBUG updateSessionStatus] sessionData:', sessionData);
-    
-    // Remover userId del sessionData si viene en el body (no es un campo de la tabla)
-    const { userId: _, ...cleanSessionData } = sessionData as any;
-    
-    console.log('🔍 [DEBUG updateSessionStatus] cleanSessionData:', cleanSessionData);
-    
-    const { data, error } = await supabase
-      .from('perfiles')
-      .update(cleanSessionData)
-      .eq('id', userId)
-      .select()
-      .single();
-
-    if (error) {
-      console.error('❌ [DEBUG updateSessionStatus] Error:', error);
-      throw new Error(error.message);
-    }
-
-    console.log('✅ [DEBUG updateSessionStatus] Actualizado:', data);
-
-    return {
-      success: true,
-      message: 'Estado de sesión actualizado'
-    };
-
-  } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : 'Error desconocido';
-    return {
-      success: false,
-      message: 'Error al actualizar estado de sesión',
       error: errorMessage
     };
   }

@@ -7,6 +7,7 @@ import { useValidation } from '../hooks/useValidation';
 import { useAuth } from '../hooks/useAuth';
 import { useTheme } from '../contexts/themeContext';
 import { loginUser } from '../api/auth.api';
+import { supabase } from '../config/supabase';
 import { getOrCreateConfigUsuario } from '../api/config.api';
 import type { LoginForm } from '../types/auth';
 import '../styles/Login.css';
@@ -51,6 +52,7 @@ export function Login() {
 
       if (result.success && result.data) {
         const usuario = result.data.usuario;
+        const session = (result.data as any).session;
         
         setAuthenticatedUser({
           id: usuario.id,
@@ -70,6 +72,18 @@ export function Login() {
           tiempo_activo: usuario.tiempo_activo,
           acceso_finanzas: usuario.acceso_finanzas || false
         });
+
+        // Establecer sesión de Supabase Auth en el cliente para poder usar RLS
+        if (session?.access_token && session?.refresh_token) {
+          try {
+            await supabase.auth.setSession({
+              access_token: session.access_token,
+              refresh_token: session.refresh_token
+            });
+          } catch (err) {
+            console.error('Error al establecer sesión de Supabase en el cliente:', err);
+          }
+        }
 
         // Cargar tema desde la BD
         try {
