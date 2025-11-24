@@ -45,6 +45,8 @@ export interface StockIndividual {
   estado_caja: string | null;
   tipo: string;
   cantidad: number;
+  id_proveedor_origen: number | null;
+  proveedor_origen_nombre: string | null;
 }
 
 export interface StockByBox {

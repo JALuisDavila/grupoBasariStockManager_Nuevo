@@ -288,6 +288,7 @@ export async function getStockIndividualPorUbicacion(pais: string, idUbicacion?:
         id_producto,
         id_ubicacion,
         id_caja,
+        id_proveedor_origen,
         cantidad,
         tipo,
         productos:id_producto (
@@ -298,7 +299,8 @@ export async function getStockIndividualPorUbicacion(pais: string, idUbicacion?:
           marcas:id_marca (nombre)
         ),
         ubicaciones:id_ubicacion (nombre),
-        cajas:id_caja (codigo_caja, estatus)
+        cajas:id_caja (codigo_caja, estatus),
+        proveedor_origen:proveedores!id_proveedor_origen(nombre)
       `);
 
     // Si se especifica ubicación, filtrar
@@ -328,7 +330,9 @@ export async function getStockIndividualPorUbicacion(pais: string, idUbicacion?:
       codigo_caja: item.cajas?.codigo_caja || null,
       estado_caja: item.cajas?.estatus || null,
       tipo: item.tipo,
-      cantidad: item.cantidad
+      cantidad: item.cantidad,
+      id_proveedor_origen: item.id_proveedor_origen || null,
+      proveedor_origen_nombre: item.proveedor_origen?.nombre || null
     }));
 
     return result;

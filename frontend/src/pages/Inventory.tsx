@@ -45,6 +45,18 @@ export function Inventory() {
   // Ubicación seleccionada para vista "Por Ubicación" e "Individual"
   const [selectedUbicacionId, setSelectedUbicacionId] = useState<number | null>(null);
 
+  // Función helper para obtener sufijo visual del proveedor
+  const getProveedorSuffix = (proveedorNombre: string | null): string => {
+    if (!proveedorNombre) return '';
+    const nombreUpper = proveedorNombre.toUpperCase();
+    // Mapeo de proveedores comunes a sus sufijos
+    if (nombreUpper.includes('SYSCOM')) return '_S';
+    if (nombreUpper.includes('ELEKTRA')) return '_E';
+    if (nombreUpper.includes('STEREN')) return '_ST';
+    // Si no coincide con ninguno conocido, usar primeras 2 letras
+    return `_${nombreUpper.substring(0, 2)}`;
+  };
+
   const loadInventoryData = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -478,48 +490,67 @@ export function Inventory() {
               <th>Num. Caja</th>
               <th>Estado</th>
               <th>Tipo</th>
+              <th>Proveedor Origen</th>
               <th>Cantidad</th>
             </tr>
           </thead>
           <tbody>
-            {(filteredData as StockIndividual[]).map((item, index) => (
-              <tr key={`individual-${item.id_stock}-${item.id_ubicacion}-${index}`}>
-                <td className="sku-cell">{item.sku}</td>
-                <td className="sku-cell">{item.ean || '-'}</td>
-                <td className="product-cell">{item.descripcion}</td>
-                <td>{item.modelo || '-'}</td>
-                <td>{item.marca || '-'}</td>
-                <td>
-                  <span className="location-badge" title={`ID: ${item.id_ubicacion}`}>
-                    📍 {item.ubicacion}
-                  </span>
-                </td>
-                <td className="sku-cell">
-                  {item.codigo_caja ? (
-                    <span className="box-badge">{item.codigo_caja}</span>
-                  ) : (
-                    <span className="loose-badge">suelto</span>
-                  )}
-                </td>
-                <td className="text-center">
-                  {item.estado_caja ? (
-                    <span className={`status-badge status-${item.estado_caja}`}>
-                      {item.estado_caja}
+            {(filteredData as StockIndividual[]).map((item, index) => {
+              const proveedorSuffix = getProveedorSuffix(item.proveedor_origen_nombre);
+              const skuDisplay = item.proveedor_origen_nombre 
+                ? `${item.sku}${proveedorSuffix}` 
+                : item.sku;
+              
+              return (
+                <tr key={`individual-${item.id_stock}-${item.id_ubicacion}-${index}`}>
+                  <td className="sku-cell" title={item.sku}>
+                    {skuDisplay}
+                  </td>
+                  <td className="sku-cell">{item.ean || '-'}</td>
+                  <td className="product-cell">{item.descripcion}</td>
+                  <td>{item.modelo || '-'}</td>
+                  <td>{item.marca || '-'}</td>
+                  <td>
+                    <span className="location-badge" title={`ID: ${item.id_ubicacion}`}>
+                      📍 {item.ubicacion}
                     </span>
-                  ) : (
-                    <span className="text-muted">-</span>
-                  )}
-                </td>
-                <td>
-                  <span className={`type-badge type-${item.tipo}`}>{item.tipo}</span>
-                </td>
-                <td className="stock-cell">
-                  <span className={`stock-value ${getStockClass(item.cantidad)}`}>
-                    {item.cantidad}
-                  </span>
-                </td>
-              </tr>
-            ))}
+                  </td>
+                  <td className="sku-cell">
+                    {item.codigo_caja ? (
+                      <span className="box-badge">{item.codigo_caja}</span>
+                    ) : (
+                      <span className="loose-badge">suelto</span>
+                    )}
+                  </td>
+                  <td className="text-center">
+                    {item.estado_caja ? (
+                      <span className={`status-badge status-${item.estado_caja}`}>
+                        {item.estado_caja}
+                      </span>
+                    ) : (
+                      <span className="text-muted">-</span>
+                    )}
+                  </td>
+                  <td>
+                    <span className={`type-badge type-${item.tipo}`}>{item.tipo}</span>
+                  </td>
+                  <td className="text-center">
+                    {item.proveedor_origen_nombre ? (
+                      <span className="supplier-badge" title={`ID: ${item.id_proveedor_origen}`}>
+                        {item.proveedor_origen_nombre}
+                      </span>
+                    ) : (
+                      <span className="text-muted">-</span>
+                    )}
+                  </td>
+                  <td className="stock-cell">
+                    <span className={`stock-value ${getStockClass(item.cantidad)}`}>
+                      {item.cantidad}
+                    </span>
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       );

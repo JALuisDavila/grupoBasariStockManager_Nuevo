@@ -1760,10 +1760,10 @@ async function manejarIngresoMercancia(pais: string, movimiento: Movimiento): Pr
       tipo_stock_destino
     } = movimiento;
 
-    // Obtener el código de caja del movimiento desde la tabla movimientos
+    // Obtener el código de caja y el proveedor del movimiento desde la tabla movimientos
     const { data: movimientoCompleto, error: errorMovimiento } = await db
       .from('movimientos')
-      .select('caja_destino_codigo')
+      .select('caja_destino_codigo, id_proveedor')
       .eq('id_movimiento', movimiento.id_movimiento)
       .single();
 
@@ -1772,6 +1772,7 @@ async function manejarIngresoMercancia(pais: string, movimiento: Movimiento): Pr
     }
 
     const caja_destino_codigo = movimientoCompleto?.caja_destino_codigo;
+    const id_proveedor_origen = movimientoCompleto?.id_proveedor || null;
 
     // Validar que el producto existe
     const { data: producto, error: errorProducto } = await db
@@ -1797,7 +1798,8 @@ async function manejarIngresoMercancia(pais: string, movimiento: Movimiento): Pr
       id_ubicacion: id_ubicacion_destino!,
       id_caja: id_caja_final,
       tipo: tipo_stock_destino!,
-      cantidad: +cantidad // Sumar
+      cantidad: +cantidad, // Sumar
+      id_proveedor_origen: id_proveedor_origen // Incluir proveedor origen del movimiento
     });
 
     console.log(`✅ Ingreso de mercancía aplicado: ${cantidad} unidades de ${producto.sku} en ubicación ${id_ubicacion_destino}`);
@@ -1816,12 +1818,13 @@ interface ActualizarStockParams {
   id_caja: number | null;
   tipo: 'general' | 'reserva' | 'damaged';
   cantidad: number; // Positivo para sumar, negativo para restar
+  id_proveedor_origen?: number | null; // Proveedor origen para ingresos de mercancía
 }
 
 async function actualizarStock(pais: string, params: ActualizarStockParams): Promise<void> {
   const paisNormalizado = normalizarPais(pais);
   const db = getSupabaseClient(paisNormalizado);
-  const { id_producto, id_ubicacion, id_caja, tipo, cantidad } = params;
+  const { id_producto, id_ubicacion, id_caja, tipo, cantidad, id_proveedor_origen } = params;
 
   try {
     // Verificar si existe el registro de stock
@@ -1848,12 +1851,19 @@ async function actualizarStock(pais: string, params: ActualizarStockParams): Pro
         throw new Error(`Stock insuficiente. Disponible: ${stockExistente.cantidad}, Requerido: ${Math.abs(cantidad)}`);
       }
 
+      const updateData: any = { 
+        cantidad: nuevaCantidad,
+        updated_at: new Date().toISOString()
+      };
+      
+      // Si se proporciona id_proveedor_origen y el stock existente no lo tiene, actualizarlo
+      if (id_proveedor_origen !== undefined && !stockExistente.id_proveedor_origen) {
+        updateData.id_proveedor_origen = id_proveedor_origen;
+      }
+      
       const { error: errorUpdate } = await db
         .from('stock')
-        .update({ 
-          cantidad: nuevaCantidad,
-          updated_at: new Date().toISOString()
-        })
+        .update(updateData)
         .eq('id_stock', stockExistente.id_stock);
 
       if (errorUpdate) throw errorUpdate;
@@ -1863,15 +1873,22 @@ async function actualizarStock(pais: string, params: ActualizarStockParams): Pro
         throw new Error('No se puede restar stock de un registro que no existe');
       }
 
+      const insertData: any = {
+        id_producto,
+        id_ubicacion,
+        id_caja,
+        tipo,
+        cantidad
+      };
+      
+      // Incluir id_proveedor_origen si se proporciona
+      if (id_proveedor_origen !== undefined) {
+        insertData.id_proveedor_origen = id_proveedor_origen;
+      }
+      
       const { error: errorInsert } = await db
         .from('stock')
-        .insert([{
-          id_producto,
-          id_ubicacion,
-          id_caja,
-          tipo,
-          cantidad
-        }]);
+        .insert([insertData]);
 
       if (errorInsert) throw errorInsert;
     }
