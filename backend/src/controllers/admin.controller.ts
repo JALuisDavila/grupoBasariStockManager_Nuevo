@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { getPendingRequests, rejectSolicitud } from '../services/auth.service.js';
 import { createAcceptedUser, getActiveUsers, updateUser } from '../services/user.service.js';
+import { getSupabaseClient, normalizarPais } from '../utils/db-selector.js';
 import type { CreateUsuarioAceptadoData, UserRole, UserCountry } from '../types/index.js';
 
 // ==========================================
@@ -349,6 +350,59 @@ export async function updateUserController(req: Request, res: Response): Promise
     res.status(500).json({
       success: false,
       message: 'Error interno del servidor',
+      error: error instanceof Error ? error.message : 'Error desconocido'
+    });
+  }
+}
+
+/**
+ * POST /api/admin/reset-stock-colombia
+ * Resetear TODA la tabla de stock de COLOMBIA a cantidad = 0 (general, reserva, damaged)
+ * Súper operación administrativa, protegida por verifyAdminRole
+ */
+export async function resetStockColombiaController(req: Request, res: Response): Promise<void> {
+  try {
+    const adminUserId = req.headers['x-user-id'] as string | undefined;
+    const adminEmail = (req as any).userEmail as string | undefined;
+
+    console.log('⚠️ [ADMIN] Solicitud de RESET TOTAL de stock en COLOMBIA', {
+      adminUserId,
+      adminEmail
+    });
+
+    // Forzar país COLOMBIA, ignorando headers de país para máxima seguridad
+    const paisObjetivo = normalizarPais('colombia');
+    const db = getSupabaseClient(paisObjetivo);
+
+    // Ejecutar un único UPDATE atómico: todas las filas de stock → cantidad = 0
+    const { error } = await db
+      .from('stock')
+      .update({
+        cantidad: 0,
+        updated_at: new Date().toISOString()
+      });
+
+    if (error) {
+      console.error('❌ [ADMIN] Error al resetear stock de COLOMBIA:', error);
+      res.status(500).json({
+        success: false,
+        message: 'Error al resetear el stock de COLOMBIA',
+        error: error.message || 'ERROR_RESET_STOCK'
+      });
+      return;
+    }
+
+    console.log('✅ [ADMIN] RESET TOTAL de stock en COLOMBIA completado correctamente');
+
+    res.status(200).json({
+      success: true,
+      message: 'Todo el stock de COLOMBIA fue puesto en 0 correctamente (general, reserva, damaged).'
+    });
+  } catch (error) {
+    console.error('❌ [ADMIN] Error inesperado en resetStockColombiaController:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Error interno al resetear el stock de COLOMBIA',
       error: error instanceof Error ? error.message : 'Error desconocido'
     });
   }

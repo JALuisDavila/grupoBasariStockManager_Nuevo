@@ -3,7 +3,8 @@ import {
   getPendingRequests_Controller,
   approveUser,
   rejectUser,
-  updateUserController
+  updateUserController,
+  resetStockColombiaController
 } from '../controllers/admin.controller.js';
 import { getActiveUsers } from '../services/user.service.js';
 import { verifyAdminRole } from '../middlewares/auth.middleware.js';
@@ -30,6 +31,9 @@ router.post('/reject-user', verifyAdminRole, rejectUser);
 
 // PATCH /api/admin/update-user - Actualizar usuario existente
 router.patch('/update-user', verifyAdminRole, updateUserController);
+
+// POST /api/admin/reset-stock-colombia - Resetear TODO el stock de COLOMBIA a 0
+router.post('/reset-stock-colombia', verifyAdminRole, resetStockColombiaController);
 
 // GET /api/admin/confirmed-users - Obtener usuarios confirmados
 router.get('/confirmed-users', verifyAdminRole, async (req, res) => {

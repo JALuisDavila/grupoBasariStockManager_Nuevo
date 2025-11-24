@@ -71,7 +71,9 @@ export async function validarArchivoImportacion(file: File): Promise<ApiResponse
     const response = await apiClient.post('/bulk-import/validate', formData, {
       headers: {
         'Content-Type': 'multipart/form-data'
-      }
+      },
+      // La validación puede tardar más (lectura de Excel + consultas a BD)
+      timeout: 60000
     });
 
     return response as ApiResponse<ValidationResult>;
@@ -94,10 +96,17 @@ export async function procesarImportacionMasiva(
   tipoMovimiento: string
 ): Promise<ApiResponse<any>> {
   try {
-    const response = await apiClient.post('/bulk-import/process', {
-      items,
-      tipo_movimiento: tipoMovimiento
-    });
+    const response = await apiClient.post(
+      '/bulk-import/process',
+      {
+        items,
+        tipo_movimiento: tipoMovimiento
+      },
+      {
+        // Procesar y crear muchos movimientos también puede tardar
+        timeout: 120000
+      }
+    );
 
     return response as ApiResponse<any>;
 

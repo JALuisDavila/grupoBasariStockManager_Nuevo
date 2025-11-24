@@ -4,8 +4,7 @@ import {
   canAccessAdminPanel,
   canAccessFinanzasMenu,
   canAccessReportesMenu,
-  canAccessCatalogMenus,
-  canManageBoxes
+  canAccessCatalogMenus
 } from '../utils/permissions';
 import './Sidebar.css';
 
@@ -30,7 +29,6 @@ const navItems: NavItem[] = [
   { id: 'proveedores', label: 'Proveedores', icon: '🏢', path: '/dashboard/suppliers' },
   { id: 'movimientos', label: 'Movimientos', icon: '🔄', path: '/dashboard/movements' },
   { id: 'inventory', label: 'Inventario', icon: '📦', path: '/dashboard/inventory'},
-  { id: 'cajas', label: 'Cajas', icon: '📦', path: '/dashboard/boxes'},
   { id: 'finanzas', label: 'Finanzas', icon: '💰', path: '/dashboard/finanzas' },
   { id: 'reportes', label: 'Reportes', icon: '📈', path: '/dashboard/reports' },
   { id: 'usuarios', label: 'Usuarios', icon: '👥', path: '/admin', adminOnly: true },
@@ -69,11 +67,6 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
     if (item.id === 'reportes') {
       // Solo admins y analista_reporte
       return canAccessReportesMenu(userRole);
-    }
-    
-    if (item.id === 'cajas') {
-      // Solo admins (global/regional) y gestor_inventario
-      return canManageBoxes(userRole);
     }
     
     // Productos, Categorías y Proveedores - EXCLUYE aprobador_movimientos
