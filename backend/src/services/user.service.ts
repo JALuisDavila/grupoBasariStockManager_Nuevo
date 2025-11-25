@@ -456,3 +456,52 @@ export async function updateUserProfile(
     };
   }
 }
+
+/**
+ * Actualizar estado de sesión del usuario
+ */
+export async function updateSessionStatus(
+  userId: string,
+  updateData: UpdateSessionData
+): Promise<ApiResponse<Perfil>> {
+  try {
+    const updates: any = {};
+
+    if (updateData.estado_sesion !== undefined) {
+      updates.estado_sesion = updateData.estado_sesion;
+    }
+    if (updateData.ultima_conexion !== undefined) {
+      updates.ultima_conexion = updateData.ultima_conexion;
+    }
+    if (updateData.tiempo_activo !== undefined) {
+      updates.tiempo_activo = updateData.tiempo_activo;
+    }
+
+    const { data, error } = await supabase
+      .from('perfiles')
+      .update(updates)
+      .eq('id', userId)
+      .select()
+      .single();
+
+    if (error) {
+      console.error('❌ [updateSessionStatus] Error:', error);
+      throw new Error(error.message);
+    }
+
+    return {
+      success: true,
+      message: 'Estado de sesión actualizado',
+      data: data as Perfil
+    };
+
+  } catch (error) {
+    const errorMessage = error instanceof Error ? error.message : 'Error desconocido';
+    console.error('❌ [updateSessionStatus] Error catch:', error);
+    return {
+      success: false,
+      message: 'Error al actualizar estado de sesión',
+      error: errorMessage
+    };
+  }
+}
