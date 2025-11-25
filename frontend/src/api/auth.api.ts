@@ -43,7 +43,7 @@ interface UsuarioAceptado {
   created_at: string;
   created_by: string;
   is_active: boolean;
-  estado_sesion: 'online' | 'offline' | 'idle';
+  estado_sesion: 'online' | 'offline' | 'idle' | 'offline_inactividad';
   ultima_conexion: string;
   tiempo_activo: string;
   acceso_finanzas?: boolean; // Campo opcional para compatibilidad

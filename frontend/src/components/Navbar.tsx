@@ -156,7 +156,7 @@ export function Navbar(props: NavbarProps) {
                   <div 
                     key={user.id}
                     className="online-user-avatar"
-                    title={`${user.nombre_completo}\n${user.email}\nEstado: ${user.estado_sesion}`}
+                    title={`${user.nombre_completo}\n${user.email}\nEstado: ${user.estado_sesion === 'offline_inactividad' ? 'Offline por inactividad' : user.estado_sesion}`}
                   >
                     <img 
                       src={user.avatar_url || grupoBasariLogo} 
@@ -203,6 +203,7 @@ export function Navbar(props: NavbarProps) {
                       <div className={`panel-user-status status-${user.estado_sesion}`}>
                         {user.estado_sesion === 'online' && '🟢'}
                         {user.estado_sesion === 'idle' && '🟡'}
+                        {user.estado_sesion === 'offline_inactividad' && '⚪'}
                       </div>
                     </div>
                   ))}

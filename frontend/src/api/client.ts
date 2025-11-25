@@ -10,13 +10,20 @@ import { getApiUrl } from '../utils/apiConfig';
 // Obtener URL del backend desde helper centralizado
 const API_URL = getApiUrl();
 
+// Log en desarrollo para verificar la URL
+if (import.meta.env.DEV) {
+  console.log('🔗 [API CLIENT] URL del backend:', API_URL);
+}
+
 // Crear instancia de Axios con configuración base
 export const apiClient = axios.create({
   baseURL: API_URL,
   headers: {
     'Content-Type': 'application/json',
   },
-  timeout: 10000, // 10 segundos
+  timeout: 30000, // 30 segundos
+  // Agregar configuración adicional para desarrollo
+  validateStatus: (status) => status < 500, // No lanzar error para códigos < 500
 });
 
 // Interceptor para agregar headers automáticamente
