@@ -4,18 +4,16 @@ import { Input } from '../components/Input';
 import {
   getStockGeneral,
   getResumenUbicaciones,
-  getStockPorUbicacion,
   getStockIndividualPorUbicacion,
   type ResumenUbicacion,
   type InventoryItem,
-  type StockIndividual,
-  type StockByLocation
+  type StockIndividual
 } from '../api/inventory.api';
 import { useCountry } from '../hooks/useCountry';
 import '../styles/Inventory.css';
 import '../styles/DashboardHome.css';
 
-type ViewType = 'general' | 'location' | 'individual';
+type ViewType = 'general' | 'individual';
 
 export function Inventory() {
   const { paisSeleccionado, puedeEscribir } = useCountry();
@@ -29,11 +27,10 @@ export function Inventory() {
   // Datos para cada vista
   const [stockGeneral, setStockGeneral] = useState<InventoryItem[]>([]);
   const [resumenUbicaciones, setResumenUbicaciones] = useState<ResumenUbicacion[]>([]);
-  const [stockByLocation, setStockByLocation] = useState<StockByLocation[]>([]);
   const [stockIndividual, setStockIndividual] = useState<StockIndividual[]>([]);
   
   // Datos filtrados
-  const [filteredData, setFilteredData] = useState<(ResumenUbicacion | StockByLocation | StockIndividual)[]>([]);
+  const [filteredData, setFilteredData] = useState<(ResumenUbicacion | StockIndividual)[]>([]);
   
   // Estados de filtros
   const [searchTerm, setSearchTerm] = useState('');
@@ -41,16 +38,29 @@ export function Inventory() {
   const [modeloFilter, setModeloFilter] = useState('');
   const [typeFilter, setTypeFilter] = useState('all');
   const [stockLevelFilter, setStockLevelFilter] = useState('all'); // all, high, medium, low, empty
+  const [codigoCajaFilter, setCodigoCajaFilter] = useState('');
+  const [proveedorFilter, setProveedorFilter] = useState('all');
   
   // Ubicación seleccionada para vista "Por Ubicación" e "Individual"
   const [selectedUbicacionId, setSelectedUbicacionId] = useState<number | null>(null);
+  const [locationShortcutOffset, setLocationShortcutOffset] = useState(0);
 
   // Función helper para obtener sufijo visual del proveedor
-  const getProveedorSuffix = (proveedorNombre: string | null): string => {
+  const getProveedorSuffix = (
+    proveedorNombre: string | null,
+    idProveedorOrigen: number | null | undefined
+  ): string => {
+    // ✅ Si el proveedor origen es 1, NO se agrega ningún sufijo
+    if (idProveedorOrigen === 1) return '';
+
+    const nombreUpper = (proveedorNombre || '').toUpperCase();
+
+    // ✅ Syscom: cuando el id es 2 o el nombre contiene "SYSCOM" → usar _S
+    if (idProveedorOrigen === 2 || nombreUpper.includes('SYSCOM')) return '_S';
+
     if (!proveedorNombre) return '';
-    const nombreUpper = proveedorNombre.toUpperCase();
-    // Mapeo de proveedores comunes a sus sufijos
-    if (nombreUpper.includes('SYSCOM')) return '_S';
+
+    // Mapeo de otros proveedores comunes a sus sufijos
     if (nombreUpper.includes('ELEKTRA')) return '_E';
     if (nombreUpper.includes('STEREN')) return '_ST';
     // Si no coincide con ninguno conocido, usar primeras 2 letras
@@ -79,14 +89,6 @@ export function Inventory() {
         
         if (!responseGeneral.success || !responseResumen.success) {
           setError('Error al cargar el inventario general');
-        }
-      } else if (activeView === 'location') {
-        const response = await getStockPorUbicacion();
-        if (response.success) {
-          setStockByLocation(response.data);
-          setFilteredData(response.data);
-        } else {
-          setError('Error al cargar stock por ubicación');
         }
       } else if (activeView === 'individual') {
         const response = await getStockIndividualPorUbicacion(selectedUbicacionId || undefined);
@@ -125,18 +127,11 @@ export function Inventory() {
 
 
   const applyFilters = useCallback(() => {
-    let filtered: (ResumenUbicacion | StockByLocation | StockIndividual)[] = [];
+    let filtered: (ResumenUbicacion | StockIndividual)[] = [];
     
     // Obtener datos según la vista activa
     if (activeView === 'general') {
       filtered = [...resumenUbicaciones]; // Mostrar resumen de ubicaciones
-    } else if (activeView === 'location') {
-      filtered = [...stockByLocation];
-      
-      // Filtro por ubicación seleccionada
-      if (selectedUbicacionId !== null) {
-        filtered = (filtered as StockByLocation[]).filter(item => item.id_ubicacion === selectedUbicacionId);
-      }
     } else if (activeView === 'individual') {
       filtered = [...stockIndividual];
       
@@ -146,20 +141,30 @@ export function Inventory() {
       }
     }
 
-    // Filtro de búsqueda (aplica a todas las vistas excepto general)
-    if (searchTerm && activeView !== 'general') {
+    // Filtro de búsqueda (aplica solo a vista individual)
+    if (searchTerm && activeView === 'individual') {
       filtered = filtered.filter(item => {
         const hasSearchableFields = 'sku' in item || 'descripcion' in item;
         if (!hasSearchableFields) return false;
-        
-        const sku = 'sku' in item ? item.sku : '';
-        const ean = 'ean' in item ? item.ean : '';
-        const descripcion = 'descripcion' in item ? item.descripcion : '';
-        
+        const normalize = (value: unknown) =>
+          (value ?? '')
+            .toString()
+            .replace(/[\s-]/g, '')
+            .toLowerCase();
+
+        const rawSku = 'sku' in item ? (item as any).sku : '';
+        const rawEan = 'ean' in item ? (item as any).ean : '';
+        const rawDescripcion = 'descripcion' in item ? (item as any).descripcion : '';
+
+        const sku = normalize(rawSku);
+        const ean = normalize(rawEan);
+        const descripcion = normalize(rawDescripcion);
+        const term = normalize(searchTerm);
+
         return (
-          sku?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-          ean?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-          descripcion?.toLowerCase().includes(searchTerm.toLowerCase())
+          sku.includes(term) ||
+          ean.includes(term) ||
+          descripcion.includes(term)
         );
       });
     }
@@ -178,28 +183,84 @@ export function Inventory() {
       );
     }
 
-    // Filtro por tipo de stock
-    if (typeFilter !== 'all' && activeView !== 'general') {
+    // Filtro por tipo de stock (solo vistas con tipo)
+    if (typeFilter !== 'all' && activeView === 'individual') {
       filtered = filtered.filter(item => {
         const tipo = 'tipo' in item ? item.tipo : '';
         return tipo === typeFilter;
       });
     }
 
-    // Filtro por nivel de stock (solo para vista individual)
-    if (stockLevelFilter !== 'all' && activeView === 'individual') {
-      filtered = (filtered as StockIndividual[]).filter(item => {
-        const cantidad = item.cantidad;
-        if (stockLevelFilter === 'high') return cantidad > 45;
-        if (stockLevelFilter === 'medium') return cantidad >= 5 && cantidad <= 45;
-        if (stockLevelFilter === 'low') return cantidad >= 1 && cantidad <= 4;
-        if (stockLevelFilter === 'empty') return cantidad === 0;
-        return true;
+    // Filtros específicos y orden para vista individual
+    if (activeView === 'individual') {
+      let individualFiltered = filtered as StockIndividual[];
+
+      // Filtro por nivel de stock
+      if (stockLevelFilter !== 'all') {
+        individualFiltered = individualFiltered.filter(item => {
+          const cantidad = item.cantidad;
+          if (stockLevelFilter === 'high') return cantidad > 45;
+          if (stockLevelFilter === 'medium') return cantidad >= 5 && cantidad <= 45;
+          if (stockLevelFilter === 'low') return cantidad >= 1 && cantidad <= 4;
+          if (stockLevelFilter === 'empty') return cantidad === 0;
+          return true;
+        });
+      }
+
+      // Filtro por número de caja (codigo_caja)
+      if (codigoCajaFilter) {
+        const term = codigoCajaFilter.trim().toLowerCase();
+        individualFiltered = individualFiltered.filter(item =>
+          (item.codigo_caja || '').toLowerCase().includes(term)
+        );
+      }
+
+      // Filtro por proveedor origen
+      if (proveedorFilter !== 'all') {
+        const proveedorTerm = proveedorFilter.toLowerCase();
+        individualFiltered = individualFiltered.filter(item =>
+          (item.proveedor_origen_nombre || '').toLowerCase() === proveedorTerm
+        );
+      }
+
+      // Orden: primero sueltos (sin caja) y luego cajas por número de caja (menor a mayor)
+      const sortedIndividual = [...individualFiltered].sort((a, b) => {
+        const aLoose = a.codigo_caja === null;
+        const bLoose = b.codigo_caja === null;
+
+        if (aLoose && !bLoose) return -1;
+        if (!aLoose && bLoose) return 1;
+        if (aLoose && bLoose) return 0;
+
+        const aNum = parseInt(a.codigo_caja || '0', 10);
+        const bNum = parseInt(b.codigo_caja || '0', 10);
+
+        if (!Number.isNaN(aNum) && !Number.isNaN(bNum)) {
+          return aNum - bNum;
+        }
+
+        return (a.codigo_caja || '').localeCompare(b.codigo_caja || '');
       });
+
+      setFilteredData(sortedIndividual);
+      return;
     }
 
+    // Vista general (resumen ubicaciones)
     setFilteredData(filtered);
-  }, [searchTerm, marcaFilter, modeloFilter, typeFilter, stockLevelFilter, selectedUbicacionId, activeView, resumenUbicaciones, stockByLocation, stockIndividual]);
+  }, [
+    searchTerm,
+    marcaFilter,
+    modeloFilter,
+    typeFilter,
+    stockLevelFilter,
+    codigoCajaFilter,
+    proveedorFilter,
+    selectedUbicacionId,
+    activeView,
+    resumenUbicaciones,
+    stockIndividual
+  ]);
 
   // Aplicar filtros cuando cambien las dependencias
   useEffect(() => {
@@ -214,6 +275,8 @@ export function Inventory() {
     setTypeFilter('all');
     setStockLevelFilter('all');
     setSelectedUbicacionId(null);
+     setCodigoCajaFilter('');
+     setProveedorFilter('all');
   };
 
   // Calcular estadísticas según la vista activa
@@ -232,17 +295,6 @@ export function Inventory() {
         value3: totalCajas,
         label4: 'Piezas Sueltas',
         value4: totalSueltos
-      };
-    } else if (activeView === 'location') {
-      return {
-        label1: 'Registros',
-        value1: stockByLocation.length,
-        label2: 'Total Stock',
-        value2: stockByLocation.reduce((sum, item) => sum + item.cantidad_en_ubicacion, 0),
-        label3: 'Ubicaciones',
-        value3: new Set(stockByLocation.map(item => item.ubicacion)).size,
-        label4: 'Cajas',
-        value4: stockByLocation.reduce((sum, item) => sum + item.num_cajas, 0)
       };
     } else {
       // Vista individual
@@ -263,6 +315,75 @@ export function Inventory() {
   };
 
   const stats = calculateStats();
+
+  // Atajos de teclado: cambiar entre vistas y navegar ubicaciones
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const tagName = target?.tagName;
+      const isEditable =
+        tagName === 'INPUT' ||
+        tagName === 'TEXTAREA' ||
+        tagName === 'SELECT' ||
+        target?.isContentEditable;
+
+      if (isEditable) return;
+
+      // Tab (sin modificadores): alternar rápido entre Stock General y Stock Individual
+      if (event.key === 'Tab' && !event.ctrlKey && !event.altKey && !event.metaKey) {
+        event.preventDefault();
+        setActiveView(prev => (prev === 'general' ? 'individual' : 'general'));
+        setSelectedUbicacionId(null);
+        return;
+      }
+
+      // Atajos F1..F12 solo aplican en vista individual
+      if (activeView !== 'individual') return;
+
+      // Alt + F1 / Alt + F2: cambiar de página de atajos de ubicaciones (bloques de 11)
+      if (event.altKey && event.key === 'F1') {
+        event.preventDefault();
+        setLocationShortcutOffset(prev => Math.max(0, prev - 11));
+        return;
+      }
+
+      if (event.altKey && event.key === 'F2') {
+        event.preventDefault();
+        setLocationShortcutOffset(prev => {
+          const maxOffset = Math.max(0, resumenUbicaciones.length - 11);
+          const next = prev + 11;
+          return next > maxOffset ? maxOffset : next;
+        });
+        return;
+      }
+
+      if (event.altKey) return; // otros Alt+Fx: no interceptar
+
+      // F1: ver todas las ubicaciones
+      if (event.key === 'F1') {
+        event.preventDefault();
+        setSelectedUbicacionId(null);
+        return;
+      }
+
+      // F2..F12: asignar ubicaciones según índice
+      const match = /^F(\d+)$/.exec(event.key);
+      if (!match) return;
+
+      const fnNumber = parseInt(match[1], 10);
+      if (fnNumber < 2 || fnNumber > 12) return;
+
+      const index = locationShortcutOffset + (fnNumber - 2);
+      if (index < 0 || index >= resumenUbicaciones.length) return;
+
+      event.preventDefault();
+      const ubicacion = resumenUbicaciones[index];
+      setSelectedUbicacionId(ubicacion.id_ubicacion);
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [activeView, resumenUbicaciones, locationShortcutOffset]);
 
   // ==========================================
   // FILTROS PARA STOCK GENERAL (DASHBOARD)
@@ -318,14 +439,14 @@ export function Inventory() {
   // Renderizar tabla de resumen de ubicaciones (Vista General)
   const renderResumenUbicaciones = () => {
     return (
-      <div className="ubicaciones-grid">
+      <div className="ubicaciones-grid compact-grid">
         {(filteredData as ResumenUbicacion[]).map((ubicacion) => (
           <div 
             key={ubicacion.id_ubicacion} 
-            className="ubicacion-card"
+            className="ubicacion-card compact-card"
             onClick={() => {
               setSelectedUbicacionId(ubicacion.id_ubicacion);
-              setActiveView('location');
+              setActiveView('individual');
             }}
           >
             <div className="ubicacion-card-header">
@@ -388,6 +509,75 @@ export function Inventory() {
           <h2 className="section-title">📊 Stock General por Producto</h2>
           <span className="section-count">{stockGeneral.length} productos</span>
         </div>
+
+        {/* Filtros específicos para Stock General */}
+        <div className="inventory-filters inventory-filters-general">
+          {/* Buscar SKU/EAN/Descripción */}
+          <div className="filter-group">
+            <label>🔍 Buscar SKU/EAN/Descripción</label>
+            <Input
+              type="text"
+              value={searchTerm}
+              onChange={setSearchTerm}
+              placeholder="SKU, EAN o descripción..."
+            />
+          </div>
+
+          {/* Marca */}
+          <div className="filter-group">
+            <label>🏷️ Marca</label>
+            <select
+              value={marcaFilter}
+              onChange={(e) => setMarcaFilter(e.target.value)}
+              className="filter-select"
+            >
+              <option value="all">Todas</option>
+              {[...new Set(stockGeneral.map(item => (item as any).marca).filter(Boolean))].map(marca => (
+                <option key={marca as string} value={(marca as string).toLowerCase()}>
+                  {marca as string}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Modelo */}
+          <div className="filter-group">
+            <label>📦 Modelo</label>
+            <Input
+              type="text"
+              value={modeloFilter}
+              onChange={setModeloFilter}
+              placeholder="Modelo del producto..."
+            />
+          </div>
+
+          {/* Nivel de stock */}
+          <div className="filter-group">
+            <label>📊 Nivel de Stock</label>
+            <select
+              value={stockLevelFilter}
+              onChange={(e) => setStockLevelFilter(e.target.value)}
+              className="filter-select"
+            >
+              <option value="all">Todos los niveles</option>
+              <option value="high">Alto (&gt; 45)</option>
+              <option value="medium">Medio (5-45)</option>
+              <option value="low">Bajo (1-4)</option>
+              <option value="empty">Sin stock (0)</option>
+            </select>
+          </div>
+
+          <div className="filter-group">
+            <label>&nbsp;</label>
+            <Button
+              onClick={clearFilters}
+              variant="secondary"
+            >
+              🗑️ Limpiar Filtros
+            </Button>
+          </div>
+        </div>
+
         <div className="inventory-table">
           <table>
             <thead>
@@ -440,41 +630,6 @@ export function Inventory() {
           {renderTablaStockGeneral()}
         </>
       );
-    } else if (activeView === 'location') {
-      return (
-        <table>
-          <thead>
-            <tr>
-              <th>📍 Ubicación</th>
-              <th>SKU</th>
-              <th>Producto</th>
-              <th>Cantidad</th>
-              <th>Cajas</th>
-              <th>Tipo</th>
-            </tr>
-          </thead>
-          <tbody>
-            {(filteredData as StockByLocation[]).map((item, index) => (
-              <tr key={`location-${item.id_producto}-${item.id_ubicacion}-${item.tipo}-${index}`}>
-                <td>
-                  <span className="location-badge" title={`ID: ${item.id_ubicacion}`}>
-                    📍 {item.ubicacion}
-                  </span>
-                </td>
-                <td className="sku-cell">{item.sku}</td>
-                <td className="product-cell">{item.descripcion}</td>
-                <td className="stock-cell">
-                  <span className={`stock-value ${getStockClass(item.cantidad_en_ubicacion)}`}>{item.cantidad_en_ubicacion}</span>
-                </td>
-                <td className="text-center">{item.num_cajas}</td>
-                <td>
-                  <span className={`type-badge type-${item.tipo}`}>{item.tipo}</span>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      );
     } else {
       // Vista individual por ubicación
       return (
@@ -496,7 +651,10 @@ export function Inventory() {
           </thead>
           <tbody>
             {(filteredData as StockIndividual[]).map((item, index) => {
-              const proveedorSuffix = getProveedorSuffix(item.proveedor_origen_nombre);
+              const proveedorSuffix = getProveedorSuffix(
+                item.proveedor_origen_nombre,
+                item.id_proveedor_origen
+              );
               const skuDisplay = item.proveedor_origen_nombre 
                 ? `${item.sku}${proveedorSuffix}` 
                 : item.sku;
@@ -559,7 +717,7 @@ export function Inventory() {
 
   // Renderizar botones de ubicación para navegación rápida
   const renderUbicacionButtons = () => {
-    if ((activeView !== 'location' && activeView !== 'individual') || resumenUbicaciones.length === 0) return null;
+    if (activeView !== 'individual' || resumenUbicaciones.length === 0) return null;
 
     return (
       <div className="ubicacion-buttons">
@@ -573,22 +731,32 @@ export function Inventory() {
           }}
         >
           📍 Todas las Ubicaciones
+          <span className="shortcut-hint">F1</span>
         </button>
-        {resumenUbicaciones.map((ubicacion) => (
-          <button
-            key={ubicacion.id_ubicacion}
-            className={`ubicacion-btn ${selectedUbicacionId === ubicacion.id_ubicacion ? 'active' : ''}`}
-            onClick={() => {
-              setSelectedUbicacionId(ubicacion.id_ubicacion);
-              if (activeView === 'individual') {
-                loadInventoryData();
-              }
-            }}
-          >
-            📍 {ubicacion.nombre}
-            <span className="ubicacion-btn-count">{ubicacion.total_piezas}</span>
-          </button>
-        ))}
+        {resumenUbicaciones.map((ubicacion, index) => {
+          const shortcutIndex = index - locationShortcutOffset;
+          const hasShortcut = shortcutIndex >= 0 && shortcutIndex <= 10;
+          const fnNumber = hasShortcut ? shortcutIndex + 2 : null;
+
+          return (
+            <button
+              key={ubicacion.id_ubicacion}
+              className={`ubicacion-btn ${selectedUbicacionId === ubicacion.id_ubicacion ? 'active' : ''}`}
+              onClick={() => {
+                setSelectedUbicacionId(ubicacion.id_ubicacion);
+                if (activeView === 'individual') {
+                  loadInventoryData();
+                }
+              }}
+            >
+              📍 {ubicacion.nombre}
+              <span className="ubicacion-btn-count">{ubicacion.total_piezas}</span>
+              {hasShortcut && fnNumber && (
+                <span className="shortcut-hint">F{fnNumber}</span>
+              )}
+            </button>
+          );
+        })}
       </div>
     );
   };
@@ -649,16 +817,7 @@ export function Inventory() {
               clearFilters();
             }}
           >
-            📊 Dashboard
-          </button>
-          <button
-            className={`inventory-tab ${activeView === 'location' ? 'active' : ''}`}
-            onClick={() => {
-              setActiveView('location');
-              clearFilters();
-            }}
-          >
-            📍 Por Ubicación (Agrupado)
+            📊 Stock General
           </button>
           <button
             className={`inventory-tab ${activeView === 'individual' ? 'active' : ''}`}
@@ -703,24 +862,24 @@ export function Inventory() {
           </div>
         </div>
 
-        {/* Botones de navegación por ubicación */}
+        {/* Botones de navegación por ubicación (solo vista individual) */}
         {renderUbicacionButtons()}
 
-        {/* Filtros (disponibles también en Dashboard para la tabla de stock general) */}
-        <div className="inventory-filters">
-          {/* Buscar SKU/EAN */}
-          <div className="filter-group">
-            <label>🔍 Buscar SKU/EAN</label>
-            <Input
-              type="text"
-              value={searchTerm}
-              onChange={setSearchTerm}
-              placeholder={activeView === 'individual' ? "SKU o EAN..." : "SKU, EAN o nombre..."}
-            />
-          </div>
+        {/* Filtros específicos para Stock Individual por Ubicación */}
+        {activeView === 'individual' && (
+          <div className="inventory-filters inventory-filters-individual">
+            {/* Buscar SKU/EAN/Descripción */}
+            <div className="filter-group">
+              <label>🔍 Buscar SKU/EAN/Descripción</label>
+              <Input
+                type="text"
+                value={searchTerm}
+                onChange={setSearchTerm}
+                placeholder="SKU, EAN (incluye últimos dígitos) o descripción..."
+              />
+            </div>
 
-          {/* Marca: aplica para vista individual y dashboard (stock general) */}
-          {(activeView === 'individual' || activeView === 'general') && (
+            {/* Marca */}
             <div className="filter-group">
               <label>🏷️ Marca</label>
               <select
@@ -729,23 +888,15 @@ export function Inventory() {
                 className="filter-select"
               >
                 <option value="all">Todas</option>
-                {activeView === 'individual'
-                  ? [...new Set(stockIndividual.map(item => item.marca).filter(Boolean))].map(marca => (
-                      <option key={marca} value={marca?.toLowerCase()}>
-                        {marca}
-                      </option>
-                    ))
-                  : [...new Set(stockGeneral.map(item => (item as any).marca).filter(Boolean))].map(marca => (
-                      <option key={marca as string} value={(marca as string).toLowerCase()}>
-                        {marca as string}
-                      </option>
-                    ))}
+                {[...new Set(stockIndividual.map(item => item.marca).filter(Boolean))].map(marca => (
+                  <option key={marca} value={marca?.toLowerCase()}>
+                    {marca}
+                  </option>
+                ))}
               </select>
             </div>
-          )}
 
-          {/* Modelo: útil en vistas por producto (individual y general) */}
-          {(activeView === 'individual' || activeView === 'general') && (
+            {/* Modelo */}
             <div className="filter-group">
               <label>📦 Modelo</label>
               <Input
@@ -755,10 +906,8 @@ export function Inventory() {
                 placeholder="Modelo del producto..."
               />
             </div>
-          )}
 
-          {/* Nivel de stock: se aplica en vista individual y en stock general */}
-          {(activeView === 'individual' || activeView === 'general') && (
+            {/* Nivel de stock */}
             <div className="filter-group">
               <label>📊 Nivel de Stock</label>
               <select
@@ -773,10 +922,8 @@ export function Inventory() {
                 <option value="empty">Sin stock (0)</option>
               </select>
             </div>
-          )}
 
-          {/* Tipo de stock: solo para vistas que manejan tipos (no dashboard general) */}
-          {activeView !== 'general' && (
+            {/* Tipo de stock */}
             <div className="filter-group">
               <label>🏷️ Tipo</label>
               <select
@@ -790,30 +937,55 @@ export function Inventory() {
                 <option value="damaged">Dañado</option>
               </select>
             </div>
-          )}
 
-          <div className="filter-group">
-            <label>&nbsp;</label>
-            <Button
-              onClick={clearFilters}
-              variant="secondary"
-            >
-              🗑️ Limpiar Filtros
-            </Button>
+            {/* Número de caja (codigo_caja) */}
+            <div className="filter-group">
+              <label>🧱 Num. de caja</label>
+              <Input
+                type="text"
+                value={codigoCajaFilter}
+                onChange={setCodigoCajaFilter}
+                placeholder="Código de caja..."
+              />
+            </div>
+
+            {/* Proveedor Origen */}
+            <div className="filter-group">
+              <label>🚚 Proveedor Origen</label>
+              <select
+                value={proveedorFilter}
+                onChange={(e) => setProveedorFilter(e.target.value)}
+                className="filter-select"
+              >
+                <option value="all">Todos</option>
+                {[...new Set(stockIndividual.map(item => item.proveedor_origen_nombre).filter(Boolean))].map(proveedor => (
+                  <option key={proveedor as string} value={(proveedor as string).toLowerCase()}>
+                    {proveedor as string}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="filter-group">
+              <label>&nbsp;</label>
+              <Button
+                onClick={clearFilters}
+                variant="secondary"
+              >
+                🗑️ Limpiar Filtros
+              </Button>
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Lista de inventario */}
         <div className="inventory-list">
           {activeView !== 'general' && (
             <div className="inventory-table-header">
               <h2 className="list-title">
-                {activeView === 'location' && (selectedUbicacionId ? 
-                  `Stock en ${resumenUbicaciones.find(u => u.id_ubicacion === selectedUbicacionId)?.nombre || 'Ubicación'}` : 
-                  'Stock por Ubicación (Agrupado)')}
-                {activeView === 'individual' && (selectedUbicacionId ?
-                  `Stock Individual - ${resumenUbicaciones.find(u => u.id_ubicacion === selectedUbicacionId)?.nombre || 'Ubicación'}` :
-                  'Stock Individual - Todas las Ubicaciones')}
+                {selectedUbicacionId
+                  ? `Stock Individual - ${resumenUbicaciones.find(u => u.id_ubicacion === selectedUbicacionId)?.nombre || 'Ubicación'}`
+                  : 'Stock Individual - Todas las Ubicaciones'}
               </h2>
               <span className="list-count">{filteredData.length} registros</span>
             </div>
