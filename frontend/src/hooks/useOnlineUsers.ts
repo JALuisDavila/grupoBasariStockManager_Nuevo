@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { getBaseApiUrl } from '../utils/apiConfig';
+import { supabase } from '../config/supabase';
 
 export interface OnlineUser {
   id: string;
@@ -73,12 +74,30 @@ export function useOnlineUsers() {
   };
 
   useEffect(() => {
+    // Carga inicial desde el backend (mantiene la lógica de roles y país)
     fetchOnlineUsers();
-    
-    // Actualizar cada 30 segundos
-    const interval = setInterval(fetchOnlineUsers, 30000);
-    
-    return () => clearInterval(interval);
+
+    // Suscripción a Supabase Realtime sobre la tabla perfiles
+    // Cada vez que cambie un perfil (por ejemplo, estado_sesion) volvemos a consultar
+    const channel = supabase
+      .channel('online-users-perfiles')
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'perfiles'
+        },
+        () => {
+          // Recalcular lista de usuarios activos cuando haya cambios
+          fetchOnlineUsers();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
   }, []);
 
   return { onlineUsers, loading, error, refresh: fetchOnlineUsers };

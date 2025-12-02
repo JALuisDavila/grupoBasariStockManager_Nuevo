@@ -1,12 +1,14 @@
 import { useEffect, useRef } from 'react';
 import { useAuth } from './useAuth';
-import { apiClient } from '../api/client';
-import { getBaseApiUrl } from '../utils/apiConfig';
+import { supabase } from '../config/supabase';
 
 // ==========================================
 // HOOK: SEGUIMIENTO AUTOMÁTICO DE SESIÓN
 // Detecta actividad del usuario y actualiza estado en tiempo real
 // ==========================================
+
+// 2 horas en milisegundos → para "offline por inactividad"
+const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
 
 export function useSessionTracker() {
   const { authenticatedUser } = useAuth();
@@ -15,7 +17,7 @@ export function useSessionTracker() {
   const isVisibleRef = useRef<boolean>(true);
   const currentStatusRef = useRef<'online' | 'offline' | 'idle'>('online');
 
-  // Actualizar estado de sesión en el backend
+  // Actualizar estado de sesión directamente en Supabase (tabla perfiles, vía RLS)
   const updateSessionStatus = async (status: 'online' | 'offline' | 'idle', force = false) => {
     if (!authenticatedUser?.id) return;
 
@@ -28,31 +30,27 @@ export function useSessionTracker() {
       // Calcular tiempo de actividad
       const tiempoActivo = calcularTiempoActivo(lastActivityRef.current);
 
-      // Usar apiClient para incluir automáticamente headers como x-user-pais
-      await apiClient.put('/user/update-session', {
-        estado_sesion: status,
-        ultima_conexion: new Date().toISOString(),
-        tiempo_activo: tiempoActivo,
-        userId: authenticatedUser.id
-      }, {
-        headers: {
-          'x-user-id': authenticatedUser.id
-        }
-      });
+      await supabase
+        .from('perfiles')
+        .update({
+          estado_sesion: status,
+          ultima_conexion: new Date().toISOString(),
+          tiempo_activo: tiempoActivo
+        })
+        .eq('id', authenticatedUser.id);
     } catch (error) {
       console.error('Error al actualizar estado de sesión:', error);
     }
   };
 
-  // Calcular tiempo de actividad en formato PostgreSQL interval
+  // Calcular tiempo de actividad en formato "horas:minutos:segundos"
   const calcularTiempoActivo = (inicio: number): string => {
     const ahora = Date.now();
     const segundos = Math.floor((ahora - inicio) / 1000);
     const horas = Math.floor(segundos / 3600);
     const minutos = Math.floor((segundos % 3600) / 60);
     const segs = segundos % 60;
-    
-    // Formato PostgreSQL: 'X hours Y minutes Z seconds'
+
     return `${horas}:${minutos}:${segs}`;
   };
 
@@ -60,11 +58,15 @@ export function useSessionTracker() {
   const handleActivity = () => {
     const now = Date.now();
     const timeSinceLastActivity = now - lastActivityRef.current;
-    
+
     lastActivityRef.current = now;
-    
-    // Si el usuario estaba idle y ahora hay actividad → Actualizar inmediatamente
-    if (currentStatusRef.current === 'idle' && isVisibleRef.current && authenticatedUser) {
+
+    // Si el usuario estaba idle u offline (por inactividad) y ahora hay actividad → ONLINE inmediato
+    if (
+      (currentStatusRef.current === 'idle' || currentStatusRef.current === 'offline') &&
+      isVisibleRef.current &&
+      authenticatedUser
+    ) {
       updateSessionStatus('online');
     }
     // Si han pasado más de 3 segundos desde la última actividad → Actualizar
@@ -85,7 +87,7 @@ export function useSessionTracker() {
         lastActivityRef.current = Date.now();
         updateSessionStatus('online');
       } else {
-        // Usuario cambió de pestaña → Actualizar a idle
+        // Usuario cambió de pestaña → Pasamos a idle (la sesión sigue abierta)
         updateSessionStatus('idle');
       }
     }
@@ -110,20 +112,9 @@ export function useSessionTracker() {
   // Detectar cuando el usuario va a cerrar
   const handleBeforeUnload = () => {
     if (authenticatedUser) {
-      // Usar sendBeacon para garantizar que la petición se envíe antes de cerrar
-      // (sendBeacon no puede usar apiClient, debe usar fetch/beacon directo)
-      const baseUrl = getBaseApiUrl();
-      const apiUrl = `${baseUrl}/api`;
-      
-      navigator.sendBeacon(
-        `${apiUrl}/user/update-session`,
-        JSON.stringify({
-          estado_sesion: 'offline',
-          ultima_conexion: new Date().toISOString(),
-          tiempo_activo: calcularTiempoActivo(lastActivityRef.current),
-          userId: authenticatedUser.id
-        })
-      );
+      // Mejor esfuerzo: marcar offline antes de cerrar pestaña
+      // (no es garantizado, pero evitamos depender del backend)
+      updateSessionStatus('offline', true);
     }
   };
 
@@ -132,7 +123,7 @@ export function useSessionTracker() {
 
     // Inicializar estado como online
     lastActivityRef.current = Date.now();
-    updateSessionStatus('online');
+    updateSessionStatus('online', true);
 
     // Event listeners para detectar actividad
     const events = ['mousedown', 'mousemove', 'keypress', 'scroll', 'touchstart'];
@@ -142,51 +133,59 @@ export function useSessionTracker() {
 
     // Detectar cambios de visibilidad (tab visible/oculta)
     document.addEventListener('visibilitychange', handleVisibilityChange);
-    
+
     // Detectar cuando la ventana obtiene/pierde el foco
     window.addEventListener('focus', handleWindowFocus);
     window.addEventListener('blur', handleWindowBlur);
-    
+
     // Detectar antes de cerrar
     window.addEventListener('beforeunload', handleBeforeUnload);
 
-    // Heartbeat cada 10 segundos para mantener al usuario como "online" (más responsivo)
+    // Heartbeat cada 10 segundos:
+    // - Mantener ONLINE si hay actividad reciente
+    // - Pasar a IDLE si lleva un rato sin actividad
+    // - Pasar a OFFLINE por inactividad si superó las 2 horas sin ninguna señal
     intervalRef.current = setInterval(() => {
       const timeSinceLastActivity = Date.now() - lastActivityRef.current;
-      
-      // Si la pestaña está visible Y hay actividad reciente (menos de 1 min) → ONLINE
+
+      // 1) Si ya pasaron más de 2 horas sin actividad → OFFLINE por inactividad
+      if (timeSinceLastActivity >= TWO_HOURS_MS) {
+        // Importante: esto NO cierra la sesión, solo marca al usuario como offline
+        updateSessionStatus('offline');
+        return;
+      }
+
+      // 2) Si la pestaña está visible Y hay actividad reciente (menos de 1 min) → ONLINE
       if (isVisibleRef.current && timeSinceLastActivity < 60000) {
         updateSessionStatus('online');
-      } 
-      // Si no hay actividad por más de 2 min y está visible → IDLE
+      }
+      // 3) Si no hay actividad por más de 2 min y está visible → IDLE
       else if (isVisibleRef.current && timeSinceLastActivity > 120000) {
         updateSessionStatus('idle');
       }
       // Si la pestaña NO está visible, el estado ya se actualizó en handleVisibilityChange
-    }, 10000); // Reducido de 30s a 10s para mayor responsividad
+    }, 10000);
 
-      // Limpieza
-      return () => {
-        events.forEach(event => {
-          document.removeEventListener(event, handleActivity);
-        });
-        document.removeEventListener('visibilitychange', handleVisibilityChange);
-        window.removeEventListener('focus', handleWindowFocus);
-        window.removeEventListener('blur', handleWindowBlur);
-        window.removeEventListener('beforeunload', handleBeforeUnload);
-        
-        if (intervalRef.current) {
-          clearInterval(intervalRef.current);
-        }
+    // Limpieza
+    return () => {
+      events.forEach(event => {
+        document.removeEventListener(event, handleActivity);
+      });
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('focus', handleWindowFocus);
+      window.removeEventListener('blur', handleWindowBlur);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
 
-        // NO actualizar a offline aquí si el usuario ya hizo logout
-        // El logout() ya actualiza el estado a offline antes de limpiar authenticatedUser
-        // Solo actualizar si el componente se desmonta por otra razón (navegación, etc.)
-        // pero authenticatedUser todavía existe (no fue logout explícito)
-        // Nota: En la mayoría de los casos, si authenticatedUser existe aquí, 
-        // significa que el usuario navegó a otra página, no que hizo logout
-        // El logout ya maneja la actualización a offline
-      };
-    }, [authenticatedUser]);
-  }
+      if (intervalRef.current) {
+        clearInterval(intervalRef.current);
+      }
+
+      // NO actualizar a offline aquí si el usuario ya hizo logout
+      // El logout() ya actualiza el estado a offline antes de limpiar authenticatedUser
+      // Solo actualizar si el componente se desmonta por otra razón (navegación, etc.)
+      // pero authenticatedUser todavía existe (no fue logout explícito)
+    };
+  }, [authenticatedUser]);
+}
+
 

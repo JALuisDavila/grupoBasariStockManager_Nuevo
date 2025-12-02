@@ -1,7 +1,7 @@
 import { Request, Response } from 'express';
-import { authenticateUser, createAcceptedUser, updateSessionStatus, getActiveUsers, updateUserProfile } from '../services/user.service.js';
+import { authenticateUser, createAcceptedUser, getActiveUsers, updateUserProfile } from '../services/user.service.js';
 import { uploadAvatar, deleteAvatar } from '../services/storage.service.js';
-import type { LoginRequestBody, CreateUsuarioAceptadoData, UpdateSessionData } from '../types/index.js';
+import type { LoginRequestBody, CreateUsuarioAceptadoData } from '../types/index.js';
 
 // ==========================================
 // CONTROLADOR DE USUARIOS
@@ -122,43 +122,6 @@ export async function approveUser(req: Request, res: Response): Promise<void> {
     }
 
   } catch (error) {
-    res.status(500).json({
-      success: false,
-      message: 'Error interno del servidor',
-      error: error instanceof Error ? error.message : 'Error desconocido'
-    });
-  }
-}
-
-/**
- * PUT /api/user/update-session
- * Actualizar estado de sesión
- */
-export async function updateSession(req: Request, res: Response): Promise<void> {
-  try {
-    console.log('🔍 [DEBUG updateSession] Request recibida');
-    console.log('🔍 [DEBUG updateSession] Headers:', req.headers);
-    console.log('🔍 [DEBUG updateSession] Body:', req.body);
-    
-    const userId = req.headers['x-user-id'] || req.body?.userId || (req as any).userId;
-    const sessionData: UpdateSessionData = req.body;
-
-    console.log('🔍 [DEBUG updateSession] userId extraído:', userId);
-
-    if (!userId) {
-      console.log('❌ [DEBUG updateSession] No userId');
-      res.status(401).json({
-        success: false,
-        message: 'Usuario no autenticado'
-      });
-      return;
-    }
-
-    const result = await updateSessionStatus(userId as string, sessionData);
-    res.status(200).json(result);
-
-  } catch (error) {
-    console.error('❌ [DEBUG updateSession] Error:', error);
     res.status(500).json({
       success: false,
       message: 'Error interno del servidor',

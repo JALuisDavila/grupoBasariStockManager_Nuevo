@@ -49,8 +49,16 @@ interface UsuarioAceptado {
   acceso_finanzas?: boolean; // Campo opcional para compatibilidad
 }
 
+interface LoginSession {
+  access_token: string;
+  refresh_token: string;
+  expires_in?: number;
+  token_type?: string;
+}
+
 interface LoginResponse {
   usuario: UsuarioAceptado;
+  session?: LoginSession;
 }
 
 // ==========================================

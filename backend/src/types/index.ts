@@ -351,7 +351,8 @@ export interface LoginResponse {
   message: string;
   data?: {
     usuario: PerfilCompleto;  // Incluye email y provider desde auth.users
-    token?: string; // Si usas JWT para sesiones
+    token?: string;           // Si usas JWT para sesiones (opcional)
+    session?: any;            // Sesión de Supabase Auth (access_token, refresh_token, etc.)
   };
 }
 

@@ -1,8 +1,9 @@
+/* eslint-disable react-refresh/only-export-components */
 import { createContext, useState, useEffect } from 'react';
 import type { ReactNode } from 'react';
 import { getUserData, saveUserData, clearUserData, saveUserStatus } from '../utils/storage';
 import type { AuthenticatedUser as AuthenticatedUserType } from '../types/auth';
-import { apiClient } from '../api/client';
+import { supabase } from '../config/supabase';
 
 // ==========================================
 // CONTEXT DE AUTENTICACIÓN
@@ -65,7 +66,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     if (authUserData) {
       try {
         setAuthenticatedUserState(JSON.parse(authUserData));
-      } catch (error) {
+      } catch {
         sessionStorage.removeItem('authenticated_user');
       }
     }
@@ -100,38 +101,38 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
   // Función para cerrar sesión
   const logout = async () => {
-    // Actualizar estado a offline antes de cerrar sesión
+    // Actualizar estado a offline en Supabase antes de cerrar sesión
     if (authenticatedUser) {
       try {
-        // Calcular tiempo de actividad antes de cerrar
-        const tiempoActivo = '0 seconds'; // Se calcula en el backend si es necesario
-        
-        // Usar apiClient para incluir automáticamente headers como x-user-pais
-        await apiClient.put('/user/update-session', {
-          estado_sesion: 'offline',
-          ultima_conexion: new Date().toISOString(),
-          tiempo_activo: tiempoActivo,
-          userId: authenticatedUser.id
-        }, {
-          headers: {
-            'x-user-id': authenticatedUser.id
-          }
-        });
-        
-        console.log('✅ Estado de sesión actualizado a offline');
+        await supabase
+          .from('perfiles')
+          .update({
+            estado_sesion: 'offline',
+            ultima_conexion: new Date().toISOString()
+          })
+          .eq('id', authenticatedUser.id);
+
+        console.log('✅ Estado de sesión actualizado a offline (Supabase)');
       } catch (error) {
-        console.error('Error al actualizar estado de sesión:', error);
+        console.error('Error al actualizar estado de sesión en Supabase:', error);
         // Continuar con el logout incluso si falla la actualización
       }
+
+      try {
+        // Cerrar sesión de Supabase Auth en el cliente
+        await supabase.auth.signOut();
+      } catch (error) {
+        console.error('Error al cerrar sesión de Supabase Auth:', error);
+      }
     }
-    
+
     // Limpiar estados locales
     setUserState(null);
     setAuthenticatedUserState(null);
     clearUserData();
     // Limpiar sessionStorage (sesión independiente por pestaña)
     sessionStorage.removeItem('authenticated_user');
-    
+
     console.log('✅ Sesión cerrada correctamente');
   };
 
