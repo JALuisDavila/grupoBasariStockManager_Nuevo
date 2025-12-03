@@ -111,6 +111,8 @@ export interface CreateMovimientosLoteData {
   id_proveedor?: number | null;
   id_canal?: number | null;
   numero_envio_full?: string | null;
+  // Motivo general del movimiento (ej: motivo del traslado entre bodegas)
+  motivo?: string | null;
   items: ItemMovimientoTemporal[];
   creado_por: string;
 }

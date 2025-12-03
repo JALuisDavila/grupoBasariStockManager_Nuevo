@@ -6,7 +6,7 @@ import { BulkApprovalModal } from '../components/BulkApprovalModal';
 import { BulkImportModal } from '../components/BulkImportModal';
 import '../styles/Movements.css';
 import '../styles/DashboardHome.css';
-import { getAllMovimientos, autoAddItem, autoAddSaleItem, type AutoAddItemRequest, type AutoAddSaleItemRequest } from '../api/movements.api';
+import { getAllMovimientos, autoAddItem, autoAddSaleItem, type AutoAddItemRequest, type AutoAddSaleItemRequest, type TipoMovimiento as ApiTipoMovimiento, type MovimientoResponse, type CreateMovimientosResponse } from '../api/movements.api';
 import { getAllSuppliers } from '../api/suppliers.api';
 import { apiClient } from '../api/client';
 import { useAuth } from '../hooks/useAuth';
@@ -184,6 +184,8 @@ export function Movements() {
   const [proveedorId, setProveedorId] = useState('');
   const [canalId, setCanalId] = useState(''); // Canal seleccionado
   const [numeroEnvioFull, setNumeroEnvioFull] = useState(''); // Número de envío Full
+  // Motivo general del movimiento (se usa principalmente en traslado entre bodegas)
+  const [motivoMovimiento, setMotivoMovimiento] = useState('');
   const [tipoIngreso, setTipoIngreso] = useState<TipoIngreso>('suelto');
   
   // Campos del item actual
@@ -246,10 +248,10 @@ export function Movements() {
   const [showModalCajaMixtaSalida, setShowModalCajaMixtaSalida] = useState(false);
   const [cajaMixtaData, setCajaMixtaData] = useState<{ caja: CajaBusqueda; productos: ProductoEnCaja[] } | null>(null);
   const [productosSeleccionadosCajaMixta, setProductosSeleccionadosCajaMixta] = useState<Map<number, { seleccionado: boolean; cantidad: number; maxCantidad: number }>>(new Map());
-  // Variables para escaneo de cantidad en cajas (se usarán en futura implementación)
-  const [_cantidadEscaneadaCaja, setCantidadEscaneadaCaja] = useState(0);
-  const [_skuEscaneadoCaja, setSkuEscaneadoCaja] = useState('');
-  const [_cajaSeleccionadaParaEscaneo, setCajaSeleccionadaParaEscaneo] = useState<{ id_caja: number; codigo_caja: string; cantidad: number; id_ubicacion: number; ubicacion_nombre: string } | null>(null);
+  // Variables para escaneo de cantidad en cajas (por ahora solo usamos los setters)
+  const [, setCantidadEscaneadaCaja] = useState(0);
+  const [, setSkuEscaneadoCaja] = useState('');
+  const [, setCajaSeleccionadaParaEscaneo] = useState<{ id_caja: number; codigo_caja: string; cantidad: number; id_ubicacion: number; ubicacion_nombre: string } | null>(null);
 
   // Estado para modal de aprobación masiva
   const [showBulkApprovalModal, setShowBulkApprovalModal] = useState(false);
@@ -316,7 +318,15 @@ export function Movements() {
     setUbicacionInput(e.target.value);
   }, []);
   
-  const saveMovementPreferences = useCallback((tipoMov: string, prefs: any) => {
+  interface MovementPreferences {
+    proveedor_id?: number;
+    canal_id?: number;
+    ubicacion_id?: number;
+    tipo_ingreso?: TipoIngreso;
+    tipo_stock?: 'general' | 'reserva' | 'damaged';
+  }
+
+  const saveMovementPreferences = useCallback((tipoMov: string, prefs: MovementPreferences) => {
     // Limpiar timeout anterior si existe
     if (savePreferencesTimeoutRef.current) {
       clearTimeout(savePreferencesTimeoutRef.current);
@@ -326,7 +336,9 @@ export function Movements() {
     savePreferencesTimeoutRef.current = window.setTimeout(() => {
       try {
         const existing = localStorage.getItem('movement_preferences');
-        const allPrefs = existing ? JSON.parse(existing) : {};
+        const allPrefs: Record<string, MovementPreferences> = existing
+          ? (JSON.parse(existing) as Record<string, MovementPreferences>)
+          : {};
         allPrefs[tipoMov] = { ...allPrefs[tipoMov], ...prefs };
         localStorage.setItem('movement_preferences', JSON.stringify(allPrefs));
       } catch (error) {
@@ -827,13 +839,10 @@ export function Movements() {
   // AUTO-AGREGAR PARA VENTAS (usando backend)
   // ==========================================
   
-  const autoAgregarVentaSuelto = async (
-    _producto: { id_producto: number; sku: string; ean?: string; descripcion: string },
-    _ubicacion: StockDisponible,
-    _ubicacionId: number
-  ) => {
-    // Esta función ya no se usa directamente, se llama desde buscarProducto para ventas
-    // La lógica está en el backend
+  // Función legacy (ya no se usa, la lógica de ventas está en el backend vía autoAddSaleItem)
+  // Se mantiene por compatibilidad, pero sin parámetros para evitar warnings de variables no usadas
+  const autoAgregarVentaSuelto = async (): Promise<void> => {
+    return;
   };
 
   // ==========================================
@@ -983,7 +992,9 @@ export function Movements() {
           const response = await apiClient.get(`/inventory/search/${sku.trim()}`) as ApiResponse<BusquedaStockResponse>;
           
           if (response && response.success && response.data) {
-            setProductoEncontrado(response.data.producto);
+            const productoDetallado = response.data.producto as Producto & { marca?: string; modelo?: string };
+
+            setProductoEncontrado(productoDetallado);
             setStockDisponible(response.data.stock_disponible);
             setStockGeneral(response.data.stock_total || 0);
             
@@ -994,11 +1005,11 @@ export function Movements() {
               // Hay sueltos en Bodega Oficina, agregar con cantidad 1
               const newItem: MovementItem = {
                 id: Date.now() + Math.random(),
-                sku: response.data.producto.sku,
-                ean: response.data.producto.ean,
-                descripcion: response.data.producto.descripcion,
-                marca: (response.data.producto as any).marca,
-                modelo: (response.data.producto as any).modelo,
+                sku: productoDetallado.sku,
+                ean: productoDetallado.ean,
+                descripcion: productoDetallado.descripcion,
+                marca: productoDetallado.marca,
+                modelo: productoDetallado.modelo,
                 cantidad: 1,
                 ubicacion_id: 4,
                 ubicacion_nombre: bodegaOficina.ubicacion_nombre,
@@ -1007,7 +1018,7 @@ export function Movements() {
                 tipo_stock: 'general',
                 stock_actual: bodegaOficina.cantidad_suelto,
                 disponibilidad_futura: bodegaOficina.cantidad_suelto - 1, // Se recalculará después
-                id_producto: response.data.producto.id_producto
+                id_producto: productoDetallado.id_producto
               };
               
               // Buscar si ya existe un item con el mismo SKU y ubicación (para sumar cantidades)
@@ -1170,7 +1181,7 @@ export function Movements() {
               // Preparar request para backend
               const request: AutoAddItemRequest = {
                 sku: stockResponse.data.producto.sku,
-                tipo_movimiento: tipoMovimiento as any,
+                tipo_movimiento: tipoMovimiento as ApiTipoMovimiento,
                 id_proveedor: esIngresoMercancia ? (proveedorId ? parseInt(proveedorId) : null) : null,
                 id_canal: esDevolucionRetiro ? (canalId ? parseInt(canalId) : null) : null,
                 id_ubicacion: Number(ubicacionInput),
@@ -1362,7 +1373,7 @@ export function Movements() {
         }, 0);
       }
     }
-  }, [modoEscaneo]);
+  }, []);
 
   // Debounce optimizado: 250ms para balance entre responsividad y evitar búsquedas innecesarias
   // Aumentado ligeramente para manejar mejor escáneres muy rápidos
@@ -1505,7 +1516,10 @@ export function Movements() {
     setErrorProducto(null);
     setCantidadInput('');
     setUbicacionInput('');
-    setUbicacionDestinoInput('');
+    // Para traslados entre bodegas, mantener la ubicación destino fija para escanear varias cajas/productos
+    if (tipoMovimiento !== 'traslado_bodegas') {
+      setUbicacionDestinoInput('');
+    }
     setCajaInput('');
     setStockDisponible(null);
     setUbicacionRecomendada(null);
@@ -1649,6 +1663,108 @@ export function Movements() {
         
         // Auto-seleccionar ubicación de la caja
         setUbicacionInput(response.data.caja.id_ubicacion.toString());
+
+        // ==========================================
+        // LÓGICA ESPECIAL PARA TRASLADO ENTRE BODEGAS + CAJA
+        // Mueve la caja completa (incluyendo cajas mixtas) de origen a destino
+        // ==========================================
+        if (tipoMovimiento === 'traslado_bodegas' && tipoIngreso === 'caja' && response.data) {
+          // Validar que exista ubicación de destino
+          if (!ubicacionDestinoInput) {
+            setError('Selecciona primero la ubicación de destino en la sección de Configuración');
+            setLoading(false);
+            return;
+          }
+
+          const idDestino = Number(ubicacionDestinoInput);
+
+          // Validar que origen y destino sean diferentes
+          if (idDestino === response.data.caja.id_ubicacion) {
+            setError('La ubicación de destino debe ser diferente a la de origen');
+            setLoading(false);
+            return;
+          }
+
+          const ubicacionDestino = ubicaciones.find(u => u.id_ubicacion === idDestino);
+          if (!ubicacionDestino) {
+            setError('Ubicación de destino no válida');
+            setLoading(false);
+            return;
+          }
+
+          const caja = response.data.caja;
+          const productosEnCaja = response.data.productos || [];
+
+          if (!caja) {
+            setError('Información de la caja no disponible');
+            setLoading(false);
+            return;
+          }
+
+          if (productosEnCaja.length === 0) {
+            setError('⚠️ La caja está vacía o no tiene productos para trasladar');
+            setLoading(false);
+            return;
+          }
+
+          // Crear items por cada producto en la caja (incluye cajas mixtas)
+          const nuevosItemsCaja: MovementItem[] = productosEnCaja.map((producto, index) => ({
+            id: Date.now() + index,
+            sku: producto.sku,
+            ean: producto.ean,
+            descripcion: producto.descripcion,
+            marca: undefined, // ProductoEnCaja no incluye marca
+            modelo: undefined, // ProductoEnCaja no incluye modelo
+            cantidad: producto.cantidad, // Se mueve toda la cantidad registrada en la caja
+            ubicacion_id: caja.id_ubicacion,
+            ubicacion_nombre: caja.ubicacion_nombre,
+            ubicacion_destino_id: ubicacionDestino.id_ubicacion,
+            ubicacion_destino_nombre: ubicacionDestino.nombre,
+            caja_codigo: caja.codigo_caja,
+            caja_id: caja.id_caja,
+            tipo_stock: 'general',
+            stock_actual: producto.cantidad,
+            disponibilidad_futura: producto.cantidad,
+            id_producto: producto.id_producto
+          }));
+
+          // Mezclar con la lista temporal, sumando cantidades si ya existe el mismo SKU/origen/destino/caja/tipo_stock
+          const itemsActualizados: MovementItem[] = [...tempItems];
+
+          nuevosItemsCaja.forEach((nuevo) => {
+            const existingIndex = itemsActualizados.findIndex(item =>
+              item.sku === nuevo.sku &&
+              item.ubicacion_id === nuevo.ubicacion_id &&
+              item.ubicacion_destino_id === nuevo.ubicacion_destino_id &&
+              item.caja_codigo === nuevo.caja_codigo &&
+              item.tipo_stock === nuevo.tipo_stock
+            );
+
+            if (existingIndex !== -1) {
+              const existente = itemsActualizados[existingIndex];
+              itemsActualizados[existingIndex] = {
+                ...existente,
+                cantidad: existente.cantidad + nuevo.cantidad
+              };
+            } else {
+              itemsActualizados.push(nuevo);
+            }
+          });
+
+          setTempItems(itemsActualizados);
+          setSuccess(`✅ Caja ${caja.codigo_caja} agregada al traslado (${productosEnCaja.length} producto(s))`);
+
+          // Limpiar campos relacionados con la caja (mantener ubicación destino fija)
+          setCajaInput('');
+          setCajaEncontrada(null);
+          setProductosCaja([]);
+          setProductoSeleccionadoCaja(null);
+          setProductoEncontrado(null);
+
+          setLoading(false);
+          setTimeout(() => setSuccess(null), 4000);
+          return; // Salir temprano para no ejecutar la lógica normal
+        }
         
         // ==========================================
         // LÓGICA ESPECIAL PARA SALIDA_FULL Y CONSIGNAS
@@ -1744,7 +1860,7 @@ export function Movements() {
       } else {
         // Si response.success es false, usar el mensaje del response
         const errorMessage = response?.message || 'Caja no encontrada';
-        const errorCode = (response as any)?.error;
+        const errorCode = (response as { error?: string } | undefined)?.error;
         
         if (errorCode === 'NOT_FOUND') {
           setError('❌ Caja no encontrada. Verifica el código de la caja.');
@@ -1760,7 +1876,7 @@ export function Movements() {
       console.error('Error al buscar caja:', error);
       
       // Manejar errores de red o del servidor
-      const errorResponse = (error as any)?.response?.data;
+      const errorResponse = (error as { response?: { data?: { error?: string; message?: string } } } | undefined)?.response?.data;
       if (errorResponse) {
         const errorCode = errorResponse.error;
         if (errorCode === 'NOT_FOUND') {
@@ -2208,6 +2324,12 @@ export function Movements() {
       return;
     }
 
+    // Validar motivo para traslados entre bodegas
+    if (tipoMovimiento === 'traslado_bodegas' && !motivoMovimiento.trim()) {
+      setError('Ingresa el motivo del traslado');
+      return;
+    }
+
     setLoading(true);
 
     try {
@@ -2218,6 +2340,7 @@ export function Movements() {
         id_proveedor: esIngresoMercancia ? parseInt(proveedorId) : null,
         id_canal: (MOVIMIENTOS_SALIDA.includes(tipoMovimiento) || tipoMovimiento === 'devolucion' || tipoMovimiento === 'retiro_full') ? parseInt(canalId) : null,
         numero_envio_full: numeroEnvioFull.trim() || null,
+        motivo: tipoMovimiento === 'traslado_bodegas' ? motivoMovimiento.trim() : null,
         items: tempItems.map(item => {
           // El id_producto ya está guardado en el item cuando se agregó (línea 1205)
           // Si por alguna razón no está, intentar obtenerlo del array de productos como fallback
@@ -2261,17 +2384,18 @@ export function Movements() {
 
       // Llamar al endpoint de movimientos usando apiClient (para que pase por el interceptor)
       // NOTA: apiClient ya retorna response.data directamente (ver interceptor en client.ts)
-      const result = await apiClient.post('/movements/batch', movimientoData);
+      const result = await apiClient.post('/movements/batch', movimientoData) as CreateMovimientosResponse;
 
       console.log('📦 [GUARDAR MOVIMIENTO] Respuesta del backend:', result);
 
-      if (result && (result as any).success) {
+      if (result && result.success) {
         setSuccess('✅ Movimiento guardado como PENDIENTE');
         setTempItems([]);
         setShowForm(false);
         setProveedorId('');
         setCanalId('');
         setNumeroEnvioFull('');
+        setMotivoMovimiento('');
         setTipoMovimiento('ingreso_mercancia');
         setTipoAjuste('');
         setLoading(false);
@@ -2279,23 +2403,23 @@ export function Movements() {
         
         setTimeout(() => setSuccess(null), 3000);
       } else {
-        const errorMessage = (result as any)?.message || 'Error al guardar el movimiento';
+        const errorMessage = result?.message || 'Error al guardar el movimiento';
         console.error('❌ [GUARDAR MOVIMIENTO] Error en respuesta:', errorMessage);
         setError(errorMessage);
         setLoading(false);
       }
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error al guardar movimiento:', error);
       
       // Extraer mensaje de error del backend
       let errorMessage = 'Error al guardar el movimiento';
       
       if (error && typeof error === 'object') {
-        // Si el error viene del interceptor de Axios, ya tiene la estructura correcta
-        if ('message' in error) {
-          errorMessage = error.message;
-        } else if ('response' in error && error.response?.data?.message) {
-          errorMessage = error.response.data.message;
+        const err = error as { message?: string; response?: { data?: { message?: string } } };
+        if (err.message) {
+          errorMessage = err.message;
+        } else if (err.response?.data?.message) {
+          errorMessage = err.response.data.message;
         }
       }
       
@@ -2318,6 +2442,7 @@ export function Movements() {
     setNumeroEnvioFull('');
     setTipoMovimiento('ingreso_mercancia');
     setTipoAjuste('');
+    setMotivoMovimiento('');
     setSkuInput('');
     setCantidadInput('');
     setUbicacionInput('');
@@ -2341,16 +2466,16 @@ export function Movements() {
       const result = await apiClient.patch(`/movements/${movimiento.id_movimiento}`, {
         estado: 'aprobado',
         aprobado_por: authenticatedUser?.id || '' // ID del usuario actual
-      });
+      }) as MovimientoResponse;
 
       console.log('✅ [APROBAR MOVIMIENTO] Respuesta del backend:', result);
 
-      if (result && (result as any).success) {
+      if (result && result.success) {
         setSuccess(`✅ Movimiento #${movimiento.id_movimiento} APROBADO. Stock actualizado.`);
         loadMovements();
         setTimeout(() => setSuccess(null), 3000);
       } else {
-        const errorMessage = (result as any)?.message || 'Error al aprobar el movimiento';
+        const errorMessage = result?.message || 'Error al aprobar el movimiento';
         console.error('❌ [APROBAR MOVIMIENTO] Error en respuesta:', errorMessage);
         setError(errorMessage);
       }
@@ -2384,16 +2509,16 @@ export function Movements() {
 
       // Llamar al endpoint para rechazar usando apiClient
       // NOTA: apiClient ya retorna response.data directamente (ver interceptor en client.ts)
-      const result = await apiClient.patch(`/movements/${movimiento.id_movimiento}`, payload);
+      const result = await apiClient.patch(`/movements/${movimiento.id_movimiento}`, payload) as MovimientoResponse;
 
       console.log('❌ [RECHAZAR MOVIMIENTO] Respuesta del backend:', result);
 
-      if (result && (result as any).success) {
+      if (result && result.success) {
         setSuccess(`✅ Movimiento #${movimiento.id_movimiento} RECHAZADO. Reserva devuelta al stock.`);
         loadMovements();
         setTimeout(() => setSuccess(null), 3000);
       } else {
-        const errorMessage = (result as any)?.message || 'Error al rechazar el movimiento';
+        const errorMessage = result?.message || 'Error al rechazar el movimiento';
         console.error('❌ [RECHAZAR MOVIMIENTO] Error en respuesta:', errorMessage);
         setError(errorMessage);
       }
@@ -2481,9 +2606,10 @@ export function Movements() {
       setSuccess('✅ Reporte descargado exitosamente');
       setTimeout(() => setSuccess(null), 3000);
       
-    } catch (error: any) {
+    } catch (error) {
       console.error('❌ Error al descargar reporte:', error);
-      if (error.response?.status === 400 && error.response?.data?.error === 'NO_DATA') {
+      const err = error as { response?: { status?: number; data?: { error?: string } } };
+      if (err.response?.status === 400 && err.response.data?.error === 'NO_DATA') {
         setError('No hay movimientos aprobados con los filtros seleccionados');
       } else {
         setError('Error al descargar el reporte de movimientos');
@@ -3117,8 +3243,95 @@ export function Movements() {
                 </div>
               )}
 
+              {/* Paso 2: Configuración específica para Traslado entre Bodegas */}
+              {tipoMovimiento === 'traslado_bodegas' && (
+                <div className="form-section" style={{ 
+                  background: isDarkMode ? '#1e293b' : '#f8fafc', 
+                  border: `2px solid ${isDarkMode ? '#475569' : '#e2e8f0'}`, 
+                  borderRadius: '12px', 
+                  padding: '20px',
+                  marginBottom: '20px'
+                }}>
+                  <h3 className="section-title" style={{ color: isDarkMode ? '#e2e8f0' : '#1e293b', marginBottom: '16px' }}>
+                    ⚙️ Configuración del Traslado
+                    <span style={{ 
+                      marginLeft: '8px', 
+                      fontSize: '0.75rem', 
+                      fontWeight: 'normal',
+                      color: isDarkMode ? '#94a3b8' : '#64748b'
+                    }}>
+                      (Esta sección permanece fija hasta guardar)
+                    </span>
+                  </h3>
+                  
+                  <div className="form-row">
+                    {/* Tipo de Traslado */}
+                    <div className="form-group">
+                      <label>Tipo de Traslado *</label>
+                      <div className="radio-group">
+                        <label className="radio-option">
+                          <input
+                            type="radio"
+                            name="tipoIngresoTraslado"
+                            value="suelto"
+                            checked={tipoIngreso === 'suelto'}
+                            onChange={(e) => setTipoIngreso(e.target.value as TipoIngreso)}
+                          />
+                          <span>🏷️ Productos Sueltos</span>
+                        </label>
+                        <label className="radio-option">
+                          <input
+                            type="radio"
+                            name="tipoIngresoTraslado"
+                            value="caja"
+                            checked={tipoIngreso === 'caja'}
+                            onChange={(e) => setTipoIngreso(e.target.value as TipoIngreso)}
+                          />
+                          <span>📦 Caja completa</span>
+                        </label>
+                      </div>
+                    </div>
+
+                    {/* Ubicación destino (solo para traslados) */}
+                    <div className="form-group">
+                      <label>Ubicación Destino *</label>
+                      <select
+                        value={ubicacionDestinoInput}
+                        onChange={(e) => setUbicacionDestinoInput(e.target.value)}
+                        className="form-select"
+                        required
+                      >
+                        <option value="">Selecciona ubicación de destino</option>
+                        {ubicaciones.map(u => (
+                          <option key={u.id_ubicacion} value={u.id_ubicacion}>
+                            {u.nombre}
+                          </option>
+                        ))}
+                      </select>
+                      <small style={{ color: isDarkMode ? '#94a3b8' : '#64748b', marginTop: '4px', display: 'block' }}>
+                        📍 La caja/producto se moverá a esta ubicación
+                      </small>
+                    </div>
+
+                    {/* Motivo del traslado */}
+                    <div className="form-group">
+                      <label>Motivo del Traslado *</label>
+                      <Input
+                        type="text"
+                        value={motivoMovimiento}
+                        onChange={setMotivoMovimiento}
+                        placeholder="Ej: Reubicación por venta, reorganización de bodega, optimización de espacio..."
+                      />
+                      <small style={{ color: isDarkMode ? '#94a3b8' : '#64748b', marginTop: '4px', display: 'block', fontSize: '0.75rem' }}>
+                        ✏️ Describe brevemente por qué se realiza este traslado (quedará registrado en el movimiento)
+                      </small>
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {/* Paso 2: Sección de Configuración Fija (solo para Ingresos de Mercancía, Devoluciones, Retiros, Ventas, Salida Full y Consignas) */}
-              {MOVIMIENTOS_INGRESO_MERCANCIA.includes(tipoMovimiento) || tipoMovimiento === 'devolucion' || tipoMovimiento === 'retiro_full' || tipoMovimiento === 'ventas' || tipoMovimiento === 'salida_full' || tipoMovimiento === 'salida_consigna' || tipoMovimiento === 'salida_consigna_bw' ? (
+              {(MOVIMIENTOS_INGRESO_MERCANCIA.includes(tipoMovimiento) || tipoMovimiento === 'devolucion' || tipoMovimiento === 'retiro_full' || tipoMovimiento === 'ventas' || tipoMovimiento === 'salida_full' || tipoMovimiento === 'salida_consigna' || tipoMovimiento === 'salida_consigna_bw') && (
                 <div className="form-section" style={{ 
                   background: isDarkMode ? '#1e293b' : '#f8fafc', 
                   border: `2px solid ${isDarkMode ? '#475569' : '#e2e8f0'}`, 
@@ -3427,7 +3640,7 @@ export function Movements() {
                     )}
 
                     {/* Ubicación - Automática e inteligente para salida_full/consigna */}
-                    {!((tipoMovimiento === 'salida_full' || tipoMovimiento === 'salida_consigna' || tipoMovimiento === 'salida_consigna_bw') && (tipoIngreso === 'caja' || tipoIngreso === 'suelto')) && !(tipoMovimiento === 'ventas') && (
+                    {!((tipoMovimiento === 'salida_full' || tipoMovimiento === 'salida_consigna' || tipoMovimiento === 'salida_consigna_bw') && (tipoIngreso === 'caja' || tipoIngreso === 'suelto')) && !(tipoMovimiento === 'ventas') && tipoMovimiento !== 'traslado_bodegas' && (
                       <div className="form-group">
                         <label>
                           Ubicación *
@@ -3535,10 +3748,10 @@ export function Movements() {
                     )}
                   </div>
                 </div>
-              ) : null}
+              )}
               
-              {/* Paso 2: Información del proveedor/origen (solo para otros movimientos que no son ingresos/devoluciones/retiros/ventas/salida_full/consignas) */}
-              {tipoMovimiento && tipoMovimiento !== 'ajuste' && !MOVIMIENTOS_INGRESO_MERCANCIA.includes(tipoMovimiento) && tipoMovimiento !== 'devolucion' && tipoMovimiento !== 'retiro_full' && tipoMovimiento !== 'ventas' && tipoMovimiento !== 'salida_full' && tipoMovimiento !== 'salida_consigna' && tipoMovimiento !== 'salida_consigna_bw' && (
+              {/* Paso 2: Información del proveedor/origen (solo para otros movimientos que no son ingresos/devoluciones/retiros/ventas/salida_full/consignas/traslados) */}
+              {tipoMovimiento && tipoMovimiento !== 'ajuste' && !MOVIMIENTOS_INGRESO_MERCANCIA.includes(tipoMovimiento) && tipoMovimiento !== 'devolucion' && tipoMovimiento !== 'retiro_full' && tipoMovimiento !== 'ventas' && tipoMovimiento !== 'salida_full' && tipoMovimiento !== 'salida_consigna' && tipoMovimiento !== 'salida_consigna_bw' && tipoMovimiento !== 'traslado_bodegas' && (
                 <div className="form-section">
                   <h3 className="section-title">2. Información General</h3>
                   
@@ -3917,11 +4130,10 @@ export function Movements() {
                     {(MOVIMIENTOS_INGRESO_MERCANCIA.includes(tipoMovimiento) ||
                       tipoMovimiento === 'devolucion' || 
                       tipoMovimiento === 'retiro_full' ||
-                      tipoMovimiento === 'traslado_bodegas' ||
                       (MOVIMIENTOS_SALIDA.includes(tipoMovimiento) && tipoMovimiento !== 'ventas' && tipoMovimiento !== 'salida_full' && tipoMovimiento !== 'salida_consigna' && tipoMovimiento !== 'salida_consigna_bw')) && (
                       <div className="form-group">
                         <label>
-                          {MOVIMIENTOS_SALIDA.includes(tipoMovimiento) ? 'Tipo de Salida *' : (tipoMovimiento === 'traslado_bodegas' ? 'Tipo de Traslado *' : 'Tipo de Ingreso *')}
+                          {MOVIMIENTOS_SALIDA.includes(tipoMovimiento) ? 'Tipo de Salida *' : 'Tipo de Ingreso *'}
                           {(tipoMovimiento === 'devolucion' || tipoMovimiento === 'retiro_full') && (
                             <span style={{ 
                               marginLeft: '8px', 
@@ -3965,28 +4177,7 @@ export function Movements() {
                       </div>
                     )}
 
-                    {/* Ubicación destino (solo para traslados) */}
-                    {tipoMovimiento === 'traslado_bodegas' && (
-                      <div className="form-group">
-                        <label>Ubicación Destino *</label>
-                        <select
-                          value={ubicacionDestinoInput}
-                          onChange={(e) => setUbicacionDestinoInput(e.target.value)}
-                          className="form-select"
-                          required
-                        >
-                          <option value="">Selecciona ubicación de destino</option>
-                          {ubicaciones.map(u => (
-                            <option key={u.id_ubicacion} value={u.id_ubicacion}>
-                              {u.nombre}
-                            </option>
-                          ))}
-                        </select>
-                        <small style={{ color: isDarkMode ? '#94a3b8' : '#64748b', marginTop: '4px', display: 'block' }}>
-                          📍 La caja/producto se moverá a esta ubicación
-                        </small>
-                      </div>
-                    )}
+                    {/* (Campos de traslado se manejan en un bloque separado cuando tipoMovimiento === 'traslado_bodegas') */}
                   </div>
                 </div>
               )}
@@ -4320,8 +4511,9 @@ export function Movements() {
                         </div>
                       )}
                       
-                      {/* Solo mostrar toggle POS en movimientos de salida con producto encontrado que tenga EAN (NO en traslados) */}
-                      {MOVIMIENTOS_SALIDA.includes(tipoMovimiento) && productoEncontrado && productoEncontrado.ean && (
+                      {/* Solo mostrar toggle POS en movimientos de salida con producto encontrado que tenga EAN 
+                          y en traslados entre bodegas cuando se trabaja con productos sueltos */}
+                      {(MOVIMIENTOS_SALIDA.includes(tipoMovimiento) || (tipoMovimiento === 'traslado_bodegas' && tipoIngreso === 'suelto')) && productoEncontrado && productoEncontrado.ean && (
                         <div style={{ marginBottom: '8px' }}>
                           <button
                             type="button"
@@ -4497,8 +4689,9 @@ export function Movements() {
                               {item.modelo || '-'}
                             </td>
                             <td className="text-center" style={{ position: 'relative' }}>
-                              {/* Cantidad editable para ingresos, devoluciones, retiros, salida_full y consignas */}
-                              {(MOVIMIENTOS_INGRESO_MERCANCIA.includes(tipoMovimiento) || tipoMovimiento === 'devolucion' || tipoMovimiento === 'retiro_full' || tipoMovimiento === 'salida_full' || tipoMovimiento === 'salida_consigna' || tipoMovimiento === 'salida_consigna_bw') ? (
+                              {/* Cantidad editable para ingresos, devoluciones, retiros, salida_full, consignas 
+                                  y traslados entre bodegas cuando se trata de productos sueltos */}
+                              {(MOVIMIENTOS_INGRESO_MERCANCIA.includes(tipoMovimiento) || tipoMovimiento === 'devolucion' || tipoMovimiento === 'retiro_full' || tipoMovimiento === 'salida_full' || tipoMovimiento === 'salida_consigna' || tipoMovimiento === 'salida_consigna_bw' || (tipoMovimiento === 'traslado_bodegas' && !item.caja_codigo)) ? (
                                 <>
                                   <input
                                     type="number"
@@ -5913,12 +6106,8 @@ export function Movements() {
                     {ubicacionSeleccionadaModal.cantidad_suelto > 0 && (
                       <div 
                         onClick={async () => {
-                          // Auto-agregar suelto de esta ubicación
-                          await autoAgregarVentaSuelto(
-                            productoEncontrado,
-                            ubicacionSeleccionadaModal,
-                            ubicacionSeleccionadaModal.id_ubicacion
-                          );
+                          // Auto-agregar suelto de esta ubicación (la lógica real vive en el backend, aquí solo cerramos el modal)
+                          await autoAgregarVentaSuelto();
                           setShowModalOtrasUbicaciones(false);
                           setUbicacionSeleccionadaModal(null);
                           setMostrandoCajasUbicacion(false);

@@ -305,7 +305,16 @@ export async function createMovimientosLote(
     const paisNormalizado = normalizarPais(pais);
     const db = getSupabaseClient(paisNormalizado);
     
-    const { tipo_movimiento, tipo_ajuste, id_proveedor, id_canal, numero_envio_full, items, creado_por } = loteData;
+    const { 
+      tipo_movimiento, 
+      tipo_ajuste, 
+      id_proveedor, 
+      id_canal, 
+      numero_envio_full, 
+      motivo,
+      items, 
+      creado_por 
+    } = loteData;
 
     // Mapear tipos de Colombia a tipos base (para validaciones y lógica)
     const tipoMapeado = mapearTipoMovimiento(tipo_movimiento);
@@ -398,7 +407,7 @@ export async function createMovimientosLote(
         throw new Error(`El producto ${item.producto_sku || 'desconocido'} no tiene ID válido`);
       }
       
-      return {
+      const movimiento: CreateMovimientoData = {
         id_producto: item.id_producto,
         id_ubicacion_origen: item.id_ubicacion_origen || null,
         id_caja_origen: item.id_caja_origen || null,
@@ -412,6 +421,8 @@ export async function createMovimientosLote(
         id_proveedor: id_proveedor || null,
         id_canal: id_canal || null,
         numero_envio_full: numero_envio_full || null,
+        // Aplicar el mismo motivo a todos los movimientos del lote (si viene informado)
+        motivo: motivo || null,
         estado: 'aprobado', // ✅ Cambio: Todos los movimientos se aprueban automáticamente
         creado_por,
         aprobado_por: creado_por, // ✅ Auto-aprobado por el creador
@@ -419,6 +430,8 @@ export async function createMovimientosLote(
         // Guardar el código de caja (solo para destino en ingresos)
         caja_destino_codigo: item.caja_destino_codigo || null
       };
+
+      return movimiento;
     });
 
     // Log para debug de vaciar_caja_abastecimiento
