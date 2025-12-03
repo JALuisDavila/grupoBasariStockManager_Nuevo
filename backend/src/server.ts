@@ -77,6 +77,15 @@ app.use(express.json());
 // RUTAS
 // ==========================================
 
+// Health check endpoint (para mantener el servicio activo en Render.com)
+app.get("/health", (req, res) => {
+  res.status(200).json({ 
+    status: "ok", 
+    timestamp: new Date().toISOString(),
+    uptime: process.uptime()
+  });
+});
+
 // Ruta de prueba (mantener para testing)
 app.get("/api/saludo", (req, res) => {
   res.json({ mensaje: "Hola desde el backend con TypeScript 🚀" });

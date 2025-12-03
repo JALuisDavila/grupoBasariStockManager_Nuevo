@@ -4,6 +4,8 @@
 import { supabase } from '../config/supabase.js';
 import { getSupabaseClient, getSupabaseUsuarios, normalizarPais } from '../utils/db-selector.js';
 import { getUsersDataMap } from '../utils/user-helper.js';
+import { buscarStockProducto, type StockDisponible } from './inventory.service.js';
+import { getProductBySku } from './products.service.js';
 import type {
   Movimiento,
   MovimientoCompleto,
@@ -2390,5 +2392,358 @@ export async function rechazarPendientesPorNumeroEnvioFull(pais: string, numeroE
   } catch (error) {
     console.error(`Error al rechazar pendientes del envío "${numeroEnvioFull}":`, error);
     throw error;
+  }
+}
+
+// ==========================================
+// AUTO-AGREGAR ITEM PARA INGRESOS/DEVOLUCIONES/RETIROS
+// ==========================================
+
+export interface AutoAddItemRequest {
+  sku: string;
+  tipo_movimiento: TipoMovimiento;
+  id_proveedor?: number | null;
+  id_canal?: number | null;
+  id_ubicacion: number;
+  tipo_ingreso: 'suelto' | 'caja';
+  codigo_caja?: string | null;
+  tipo_stock?: 'general' | 'reserva' | 'damaged';
+  items_temporales?: Array<{ sku: string; id_ubicacion: number; codigo_caja?: string | null; tipo_stock: string }>; // Para verificar duplicados
+}
+
+export interface AutoAddItemResponse {
+  success: boolean;
+  message?: string;
+  error?: string;
+  item?: {
+    id_producto: number;
+    sku: string;
+    ean?: string;
+    descripcion: string;
+    marca?: string;
+    modelo?: string;
+    cantidad: number;
+    ubicacion_id: number;
+    ubicacion_nombre: string;
+    caja_codigo: string | null;
+    caja_id: number | null;
+    tipo_stock: 'general' | 'reserva' | 'damaged';
+    stock_actual: number;
+    disponibilidad_futura: number;
+    es_duplicado: boolean; // Si ya existe en la lista temporal
+    cantidad_anterior?: number; // Si es duplicado, cantidad anterior
+  };
+}
+
+export async function autoAddItem(pais: string, request: AutoAddItemRequest): Promise<AutoAddItemResponse> {
+  try {
+    const paisNormalizado = normalizarPais(pais);
+    const db = getSupabaseClient(paisNormalizado);
+    
+    // 1. Validar campos requeridos
+    const MOVIMIENTOS_INGRESO = ['ingreso_mercancia', 'ingreso_china', 'ingreso_mexico_col', 'compra_nacional'];
+    const esIngreso = MOVIMIENTOS_INGRESO.includes(request.tipo_movimiento);
+    const esDevolucionRetiro = request.tipo_movimiento === 'devolucion' || request.tipo_movimiento === 'retiro_full';
+    
+    if (esIngreso && !request.id_proveedor) {
+      return {
+        success: false,
+        error: 'VALIDATION_ERROR',
+        message: 'Selecciona un proveedor primero'
+      };
+    }
+    
+    if (esDevolucionRetiro && !request.id_canal) {
+      return {
+        success: false,
+        error: 'VALIDATION_ERROR',
+        message: 'Selecciona un canal primero'
+      };
+    }
+    
+    if (request.tipo_ingreso === 'caja' && !request.codigo_caja?.trim()) {
+      return {
+        success: false,
+        error: 'VALIDATION_ERROR',
+        message: 'Ingresa el código de caja primero'
+      };
+    }
+    
+    // 2. Buscar producto
+    const stockResponse = await buscarStockProducto(pais, request.sku);
+    if (!stockResponse.success || !stockResponse.data) {
+      return {
+        success: false,
+        error: 'PRODUCT_NOT_FOUND',
+        message: stockResponse.message || 'Producto no encontrado'
+      };
+    }
+    
+    const producto = stockResponse.data.producto;
+    const stockTotal = stockResponse.data.stock_total || 0;
+    
+    // 3. Obtener información completa del producto (marca, modelo) - Solo si es necesario
+    // Optimización: Solo buscar si realmente necesitamos marca/modelo
+    let productoCompleto = null;
+    try {
+      const productoCompletoResponse = await getProductBySku(pais, producto.sku);
+      productoCompleto = productoCompletoResponse.success ? productoCompletoResponse.data : null;
+    } catch (err) {
+      // Si falla, continuar sin marca/modelo (no es crítico)
+      console.warn('No se pudo obtener información completa del producto:', err);
+    }
+    
+    // 4. Validar ubicación
+    const ubicacionEncontrada = stockResponse.data.stock_disponible.find(u => u.id_ubicacion === request.id_ubicacion);
+    if (!ubicacionEncontrada) {
+      return {
+        success: false,
+        error: 'LOCATION_NOT_FOUND',
+        message: 'Ubicación no encontrada o sin stock disponible'
+      };
+    }
+    
+    // 5. Validar stock según tipo de ingreso
+    if (request.tipo_ingreso === 'suelto') {
+      if (ubicacionEncontrada.cantidad_suelto <= 0) {
+        return {
+          success: false,
+          error: 'INSUFFICIENT_STOCK',
+          message: 'No hay stock suelto disponible en esta ubicación'
+        };
+      }
+    } else {
+      // Para cajas, validar que exista la caja o se pueda crear
+      // Por ahora, solo validamos que haya cajas disponibles si es necesario
+    }
+    
+    // 6. Verificar si ya existe en items temporales (para sumar cantidad)
+    const itemsTemporales = request.items_temporales || [];
+    const itemExistente = itemsTemporales.find(item => 
+      item.sku === producto.sku &&
+      item.id_ubicacion === request.id_ubicacion &&
+      item.codigo_caja === (request.codigo_caja || null) &&
+      item.tipo_stock === (request.tipo_stock || 'general')
+    );
+    
+    // 7. Calcular disponibilidad futura (simplificado)
+    const cantidadNueva = 1;
+    const impactoAcumulado = itemsTemporales
+      .filter(item => item.sku === producto.sku)
+      .reduce((acc, item) => {
+        // Para ingresos, suma; para salidas, resta
+        return esIngreso || esDevolucionRetiro ? acc + 1 : acc - 1;
+      }, 0);
+    
+    const disponibilidadFutura = esIngreso || esDevolucionRetiro
+      ? stockTotal + impactoAcumulado + cantidadNueva
+      : stockTotal + impactoAcumulado - cantidadNueva;
+    
+    // 8. Obtener nombre de ubicación
+    const ubicacionNombre = ubicacionEncontrada.ubicacion_nombre;
+    
+    // 9. Preparar respuesta
+    return {
+      success: true,
+      message: itemExistente ? 'Item existente, incrementar cantidad' : 'Item preparado para agregar',
+      item: {
+        id_producto: producto.id_producto,
+        sku: producto.sku,
+        ean: producto.ean,
+        descripcion: producto.descripcion,
+        marca: productoCompleto?.marca_info?.nombre || productoCompleto?.marca,
+        modelo: productoCompleto?.modelo,
+        cantidad: cantidadNueva,
+        ubicacion_id: request.id_ubicacion,
+        ubicacion_nombre: ubicacionNombre,
+        caja_codigo: request.tipo_ingreso === 'caja' ? (request.codigo_caja?.trim().toUpperCase() || null) : null,
+        caja_id: null, // Se asignará al guardar si la caja ya existe
+        tipo_stock: request.tipo_stock || 'general',
+        stock_actual: stockTotal,
+        disponibilidad_futura: disponibilidadFutura,
+        es_duplicado: !!itemExistente,
+        cantidad_anterior: itemExistente ? 1 : undefined // Simplificado, debería venir del frontend
+      }
+    };
+  } catch (error) {
+    console.error('Error en autoAddItem:', error);
+    return {
+      success: false,
+      error: 'INTERNAL_ERROR',
+      message: error instanceof Error ? error.message : 'Error desconocido'
+    };
+  }
+}
+
+// ==========================================
+// AUTO-AGREGAR ITEM PARA VENTAS (con priorización)
+// ==========================================
+export interface AutoAddSaleItemRequest {
+  sku: string;
+  id_canal: number;
+  items_temporales?: Array<{ sku: string; id_ubicacion: number; codigo_caja?: string | null }>; // Para calcular disponibilidad futura
+}
+
+export interface AutoAddSaleItemResponse {
+  success: boolean;
+  message?: string;
+  error?: string;
+  tipo_resultado: 'suelto_agregado' | 'multiple_cajas' | 'otras_ubicaciones' | 'sin_stock';
+  item?: {
+    id_producto: number;
+    sku: string;
+    ean?: string;
+    descripcion: string;
+    marca?: string;
+    modelo?: string;
+    cantidad: number;
+    ubicacion_id: number;
+    ubicacion_nombre: string;
+    caja_codigo: null;
+    caja_id: null;
+    tipo_stock: 'general';
+    stock_actual: number;
+    disponibilidad_futura: number;
+  };
+  cajas_disponibles?: Array<{
+    id_caja: number;
+    codigo_caja: string;
+    cantidad: number;
+  }>;
+  otras_ubicaciones?: StockDisponible[];
+}
+
+export async function autoAddSaleItem(pais: string, request: AutoAddSaleItemRequest): Promise<AutoAddSaleItemResponse> {
+  try {
+    const BODEGA_OFICINA_ID = 4;
+    
+    // 1. Validar canal
+    if (!request.id_canal) {
+      return {
+        success: false,
+        error: 'VALIDATION_ERROR',
+        message: 'Selecciona un canal primero',
+        tipo_resultado: 'sin_stock'
+      };
+    }
+    
+    // 2. Buscar producto y stock
+    const stockResponse = await buscarStockProducto(pais, request.sku);
+    if (!stockResponse.success || !stockResponse.data) {
+      return {
+        success: false,
+        error: 'PRODUCT_NOT_FOUND',
+        message: stockResponse.message || 'Producto no encontrado',
+        tipo_resultado: 'sin_stock'
+      };
+    }
+    
+    const producto = stockResponse.data.producto;
+    const stockTotal = stockResponse.data.stock_total || 0;
+    
+    // 3. Obtener información completa del producto - Solo si es necesario
+    // Optimización: Solo buscar si realmente necesitamos marca/modelo
+    let productoCompleto = null;
+    try {
+      const productoCompletoResponse = await getProductBySku(pais, producto.sku);
+      productoCompleto = productoCompletoResponse.success ? productoCompletoResponse.data : null;
+    } catch (err) {
+      // Si falla, continuar sin marca/modelo (no es crítico)
+      console.warn('No se pudo obtener información completa del producto:', err);
+    }
+    
+    // 4. PRIORIDAD 1: Sueltos en Bodega Oficina (ID 4)
+    const bodegaOficina = stockResponse.data.stock_disponible.find(u => u.id_ubicacion === BODEGA_OFICINA_ID);
+    
+    if (bodegaOficina && bodegaOficina.cantidad_suelto > 0) {
+      // Calcular disponibilidad futura
+      const itemsTemporales = request.items_temporales || [];
+      const impactoAcumulado = itemsTemporales
+        .filter(item => item.sku === producto.sku)
+        .reduce((acc) => acc - 1, 0); // Ventas restan
+      
+      const disponibilidadFutura = stockTotal + impactoAcumulado - 1;
+      
+      return {
+        success: true,
+        message: 'Stock suelto disponible en Bodega Oficina',
+        tipo_resultado: 'suelto_agregado',
+        item: {
+          id_producto: producto.id_producto,
+          sku: producto.sku,
+          ean: producto.ean,
+          descripcion: producto.descripcion,
+          marca: productoCompleto?.marca_info?.nombre || productoCompleto?.marca,
+          modelo: productoCompleto?.modelo,
+          cantidad: 1, // Siempre 1 para ventas (registros separados)
+          ubicacion_id: BODEGA_OFICINA_ID,
+          ubicacion_nombre: bodegaOficina.ubicacion_nombre,
+          caja_codigo: null,
+          caja_id: null,
+          tipo_stock: 'general',
+          stock_actual: stockTotal,
+          disponibilidad_futura: disponibilidadFutura
+        }
+      };
+    }
+    
+    // 5. PRIORIDAD 2: Cajas en Bodega Oficina
+    if (bodegaOficina && bodegaOficina.cajas.length > 0) {
+      if (bodegaOficina.cajas.length > 1) {
+        // Múltiples cajas - retornar lista
+        return {
+          success: true,
+          message: `Producto encontrado en ${bodegaOficina.cajas.length} cajas en Bodega Oficina`,
+          tipo_resultado: 'multiple_cajas',
+          cajas_disponibles: bodegaOficina.cajas.map(caja => ({
+            id_caja: caja.id_caja,
+            codigo_caja: caja.codigo_caja,
+            cantidad: caja.cantidad
+          }))
+        };
+      } else {
+        // Una sola caja - retornar para escaneo de cantidad
+        const caja = bodegaOficina.cajas[0];
+        return {
+          success: true,
+          message: `Producto encontrado en caja ${caja.codigo_caja}. Escanea productos para contar cantidad.`,
+          tipo_resultado: 'multiple_cajas', // Usar mismo tipo para manejar en frontend
+          cajas_disponibles: [{
+            id_caja: caja.id_caja,
+            codigo_caja: caja.codigo_caja,
+            cantidad: caja.cantidad
+          }]
+        };
+      }
+    }
+    
+    // 6. PRIORIDAD 3: Otras ubicaciones
+    const otrasUbicaciones = stockResponse.data.stock_disponible.filter(u => u.id_ubicacion !== BODEGA_OFICINA_ID);
+    const tieneStockOtras = otrasUbicaciones.some(u => u.cantidad_suelto > 0 || u.cajas.length > 0);
+    
+    if (tieneStockOtras) {
+      return {
+        success: true,
+        message: 'No hay stock suelto ni en caja en Bodega Oficina, pero hay más piezas en otras ubicaciones',
+        tipo_resultado: 'otras_ubicaciones',
+        otras_ubicaciones: otrasUbicaciones
+      };
+    }
+    
+    // 7. Sin stock disponible
+    return {
+      success: false,
+      error: 'INSUFFICIENT_STOCK',
+      message: 'No hay stock disponible para este producto en ninguna ubicación',
+      tipo_resultado: 'sin_stock'
+    };
+  } catch (error) {
+    console.error('Error en autoAddSaleItem:', error);
+    return {
+      success: false,
+      error: 'INTERNAL_ERROR',
+      message: error instanceof Error ? error.message : 'Error desconocido',
+      tipo_resultado: 'sin_stock'
+    };
   }
 }

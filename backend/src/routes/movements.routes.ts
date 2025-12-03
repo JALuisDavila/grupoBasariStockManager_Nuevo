@@ -16,7 +16,9 @@ import {
   aprobarPendientesPorTipoController,
   rechazarPendientesPorTipoController,
   aprobarPendientesPorEnvioController,
-  rechazarPendientesPorEnvioController
+  rechazarPendientesPorEnvioController,
+  autoAddItemController,
+  autoAddSaleItemController
 } from '../controllers/movements.controller.js';
 import { validateWritePermission } from '../middlewares/permissions.middleware.js';
 import { verifyAuth } from '../middlewares/auth.middleware.js';
@@ -44,6 +46,12 @@ router.post('/', verifyAuth, validateWritePermission, createMovimientoController
 
 // POST /api/movements/batch - Crear múltiples movimientos (lote)
 router.post('/batch', verifyAuth, validateWritePermission, createMovimientosLoteController);
+
+// POST /api/movements/auto-add-item - Auto-agregar item para ingresos/devoluciones/retiros
+router.post('/auto-add-item', verifyAuth, validateWritePermission, autoAddItemController);
+
+// POST /api/movements/auto-add-sale-item - Auto-agregar item para ventas (con priorización)
+router.post('/auto-add-sale-item', verifyAuth, validateWritePermission, autoAddSaleItemController);
 
 // ==========================================
 // RUTAS DE APROBACIÓN MASIVA

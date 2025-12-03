@@ -926,14 +926,53 @@ export async function buscarStockProducto(pais: string, sku: string): Promise<Ap
       return sum + sueltosTotal + cajasTotal;
     }, 0);
 
-    // 6. Ubicación recomendada (prioridad: Bodega Oficina con sueltos)
-    const ubicacionRecomendada = stockDisponible.find(u => u.es_bodega_oficina && u.cantidad_suelto > 0)
-      || stockDisponible.find(u => u.es_bodega_oficina)
-      || stockDisponible[0];
+    // 6. MEJORA: Ubicación recomendada con lógica inteligente mejorada
+    // Prioridad:
+    // 1. Bodega Oficina con sueltos
+    // 2. Bodega Oficina con cajas (si no hay sueltos)
+    // 3. Otras ubicaciones con sueltos
+    // 4. Otras ubicaciones con cajas
+    let ubicacionRecomendada: StockDisponible | undefined;
+    
+    // Buscar Bodega Oficina con sueltos
+    const oficinaConSueltos = stockDisponible.find(u => u.es_bodega_oficina && u.cantidad_suelto > 0);
+    if (oficinaConSueltos) {
+      ubicacionRecomendada = oficinaConSueltos;
+      console.log('⭐ [INVENTORY] Ubicación recomendada: Bodega Oficina con sueltos');
+    } else {
+      // Si no hay sueltos en oficina, buscar cajas en oficina
+      const oficinaConCajas = stockDisponible.find(u => u.es_bodega_oficina && u.cajas.length > 0);
+      if (oficinaConCajas) {
+        ubicacionRecomendada = oficinaConCajas;
+        console.log('⭐ [INVENTORY] Ubicación recomendada: Bodega Oficina con cajas (no hay sueltos)');
+      } else {
+        // Si no hay nada en oficina, buscar en otras ubicaciones (priorizar sueltos)
+        const otrasUbicacionesConSueltos = stockDisponible.find(u => !u.es_bodega_oficina && u.cantidad_suelto > 0);
+        if (otrasUbicacionesConSueltos) {
+          ubicacionRecomendada = otrasUbicacionesConSueltos;
+          console.log('⭐ [INVENTORY] Ubicación recomendada: Otra ubicación con sueltos (no hay stock en oficina)');
+        } else {
+          // Última opción: otras ubicaciones con cajas
+          const otrasUbicacionesConCajas = stockDisponible.find(u => !u.es_bodega_oficina && u.cajas.length > 0);
+          if (otrasUbicacionesConCajas) {
+            ubicacionRecomendada = otrasUbicacionesConCajas;
+            console.log('⭐ [INVENTORY] Ubicación recomendada: Otra ubicación con cajas (no hay stock en oficina)');
+          } else {
+            // Fallback: primera ubicación disponible
+            ubicacionRecomendada = stockDisponible[0];
+            console.log('⭐ [INVENTORY] Ubicación recomendada: Primera disponible (fallback)');
+          }
+        }
+      }
+    }
 
     console.log('✅ Stock total calculado:', stockTotal);
     console.log('📍 Ubicaciones con stock:', stockDisponible.length);
     console.log('⭐ Ubicación recomendada:', ubicacionRecomendada?.ubicacion_nombre);
+    if (ubicacionRecomendada) {
+      console.log('   - Sueltos:', ubicacionRecomendada.cantidad_suelto);
+      console.log('   - Cajas:', ubicacionRecomendada.cajas.length);
+    }
 
     return {
       success: true,

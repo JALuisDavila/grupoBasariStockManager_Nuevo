@@ -316,3 +316,124 @@ export async function rechazarMovimiento(id: number, aprobadoPor: string, motivo
   });
 }
 
+// ==========================================
+// AUTO-AGREGAR ITEMS (lógica en backend)
+// ==========================================
+
+export interface AutoAddItemRequest {
+  sku: string;
+  tipo_movimiento: TipoMovimiento;
+  id_proveedor?: number | null;
+  id_canal?: number | null;
+  id_ubicacion: number;
+  tipo_ingreso: 'suelto' | 'caja';
+  codigo_caja?: string | null;
+  tipo_stock?: 'general' | 'reserva' | 'damaged';
+  items_temporales?: Array<{ sku: string; id_ubicacion: number; codigo_caja?: string | null; tipo_stock: string }>;
+}
+
+export interface AutoAddItemResponse {
+  success: boolean;
+  message?: string;
+  error?: string;
+  item?: {
+    id_producto: number;
+    sku: string;
+    ean?: string;
+    descripcion: string;
+    marca?: string;
+    modelo?: string;
+    cantidad: number;
+    ubicacion_id: number;
+    ubicacion_nombre: string;
+    caja_codigo: string | null;
+    caja_id: number | null;
+    tipo_stock: 'general' | 'reserva' | 'damaged';
+    stock_actual: number;
+    disponibilidad_futura: number;
+    es_duplicado: boolean;
+    cantidad_anterior?: number;
+  };
+}
+
+export interface AutoAddSaleItemRequest {
+  sku: string;
+  id_canal: number;
+  items_temporales?: Array<{ sku: string; id_ubicacion: number; codigo_caja?: string | null }>;
+}
+
+export interface AutoAddSaleItemResponse {
+  success: boolean;
+  message?: string;
+  error?: string;
+  tipo_resultado: 'suelto_agregado' | 'multiple_cajas' | 'otras_ubicaciones' | 'sin_stock';
+  item?: {
+    id_producto: number;
+    sku: string;
+    ean?: string;
+    descripcion: string;
+    marca?: string;
+    modelo?: string;
+    cantidad: number;
+    ubicacion_id: number;
+    ubicacion_nombre: string;
+    caja_codigo: null;
+    caja_id: null;
+    tipo_stock: 'general';
+    stock_actual: number;
+    disponibilidad_futura: number;
+  };
+  cajas_disponibles?: Array<{
+    id_caja: number;
+    codigo_caja: string;
+    cantidad: number;
+  }>;
+  otras_ubicaciones?: Array<{
+    id_ubicacion: number;
+    ubicacion_nombre: string;
+    cantidad_suelto: number;
+    cajas: Array<{
+      id_caja: number;
+      codigo_caja: string;
+      cantidad: number;
+      tipo: string;
+    }>;
+    es_bodega_oficina: boolean;
+  }>;
+}
+
+/**
+ * Auto-agregar item para ingresos/devoluciones/retiros
+ */
+export async function autoAddItem(request: AutoAddItemRequest): Promise<AutoAddItemResponse> {
+  try {
+    const response = await apiClient.post('/movements/auto-add-item', request);
+    return response as unknown as AutoAddItemResponse;
+  } catch (error: any) {
+    console.error('Error al auto-agregar item:', error);
+    return {
+      success: false,
+      error: 'API_ERROR',
+      message: error?.message || 'Error al procesar auto-agregar item'
+    };
+  }
+}
+
+/**
+ * Auto-agregar item para ventas (con priorización)
+ */
+export async function autoAddSaleItem(request: AutoAddSaleItemRequest): Promise<AutoAddSaleItemResponse> {
+  try {
+    const response = await apiClient.post('/movements/auto-add-sale-item', request);
+    return response as unknown as AutoAddSaleItemResponse;
+  } catch (error: any) {
+    console.error('Error al auto-agregar item de venta:', error);
+    return {
+      success: false,
+      error: 'API_ERROR',
+      message: error?.message || 'Error al procesar auto-agregar item de venta',
+      tipo_resultado: 'sin_stock'
+    };
+  }
+}
+
