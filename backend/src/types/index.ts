@@ -289,7 +289,12 @@ export type UserRole = 'admin_global' | 'admin_regional' | 'gestor_inventario' |
 export type UserCountry = 'mexico' | 'colombia';
 
 // Estados de sesión
-export type SessionStatus = 'online' | 'offline' | 'idle';
+// Estados de sesión
+// - online: Usuario activo
+// - idle: Usuario inactivo pero con sesión abierta
+// - offline_inactividad: Usuario en idle por más de 2 horas (no cierra sesión, solo se oculta del navbar)
+// - offline: Usuario desconectado (cerró sesión, cerró pestaña/navegador, sin internet)
+export type SessionStatus = 'online' | 'offline' | 'idle' | 'offline_inactividad';
 
 // Estructura completa de perfil (reemplaza UsuarioAceptado)
 // El id es el auth_supabase_id (referencia directa a auth.users(id))
@@ -641,8 +646,6 @@ export type TipoMovimiento =
 
 // Tipos de ajuste (solo para tipo_movimiento = 'ajuste')
 export type TipoAjuste =
-  | 'cuadrar_stock'
-  | 'reubicar_caja'
   | 'liberar_productos'
   | 'meter_productos'
   | 'cambiar_tipo'
@@ -797,6 +800,8 @@ export interface CreateMovimientosLoteData {
   id_proveedor?: number | null;
   id_canal?: number | null;
   numero_envio_full?: string | null; // Número de envío Full (Amazon/ML)
+  // Motivo general del movimiento (ej: motivo del traslado entre bodegas)
+  motivo?: string | null;
   items: ItemMovimientoTemporal[];
   creado_por: string;
 }

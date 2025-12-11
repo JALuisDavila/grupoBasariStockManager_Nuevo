@@ -21,18 +21,22 @@ export function canAccessAdminPanel(rol: UserRole | undefined): boolean {
  * ¿Es admin global?
  * Solo admin_global
  */
-export function isAdminGlobal(rol: UserRole | undefined): boolean {
+export function isAdminGlobal(rol: UserRole | string | undefined): boolean {
   if (!rol) return false;
-  return rol === 'admin_global';
+  // Normalizar a minúsculas para comparación
+  const normalizedRol = typeof rol === 'string' ? rol.toLowerCase().trim() : rol;
+  return normalizedRol === 'admin_global';
 }
 
 /**
  * ¿Es admin regional?
  * Solo admin_regional
  */
-export function isAdminRegional(rol: UserRole | undefined): boolean {
+export function isAdminRegional(rol: UserRole | string | undefined): boolean {
   if (!rol) return false;
-  return rol === 'admin_regional';
+  // Normalizar a minúsculas para comparación
+  const normalizedRol = typeof rol === 'string' ? rol.toLowerCase().trim() : rol;
+  return normalizedRol === 'admin_regional';
 }
 
 /**

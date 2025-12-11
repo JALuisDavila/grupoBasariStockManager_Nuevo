@@ -1,7 +1,7 @@
 import { Request, Response } from 'express';
-import { authenticateUser, createAcceptedUser, getActiveUsers, updateUserProfile } from '../services/user.service.js';
+import { authenticateUser, createAcceptedUser, getActiveUsers, updateUserProfile, updateSessionStatus } from '../services/user.service.js';
 import { uploadAvatar, deleteAvatar } from '../services/storage.service.js';
-import type { LoginRequestBody, CreateUsuarioAceptadoData } from '../types/index.js';
+import type { LoginRequestBody, CreateUsuarioAceptadoData, UpdateSessionData } from '../types/index.js';
 
 // ==========================================
 // CONTROLADOR DE USUARIOS
@@ -14,9 +14,6 @@ import type { LoginRequestBody, CreateUsuarioAceptadoData } from '../types/index
  */
 export async function login(req: Request, res: Response): Promise<void> {
   try {
-    console.log('🚀 [DEBUG CONTROLLER] Login request recibida');
-    console.log('📧 [DEBUG CONTROLLER] Body:', req.body);
-    
     const { email, password }: LoginRequestBody = req.body;
 
     // Validar campos requeridos
@@ -238,5 +235,93 @@ export async function uploadAvatarEndpoint(req: Request, res: Response): Promise
       message: 'Error interno del servidor',
       error: error instanceof Error ? error.message : 'Error desconocido'
     });
+  }
+}
+
+/**
+ * PATCH /api/user/update-session-status
+ * Actualizar estado de sesión del usuario (online/offline/idle)
+ */
+export async function updateSessionStatusController(req: Request, res: Response): Promise<void> {
+  try {
+    const userId = req.headers['x-user-id'] as string;
+    const updateData: UpdateSessionData = req.body;
+
+    if (!userId) {
+      res.status(400).json({
+        success: false,
+        message: 'Usuario no autenticado'
+      });
+      return;
+    }
+
+    if (!updateData.estado_sesion) {
+      res.status(400).json({
+        success: false,
+        message: 'estado_sesion es requerido'
+      });
+      return;
+    }
+
+    const result = await updateSessionStatus(userId, updateData);
+
+    if (result.success) {
+      res.status(200).json(result);
+    } else {
+      res.status(500).json(result);
+    }
+
+  } catch (error) {
+    console.error('❌ [updateSessionStatusController] Error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Error interno del servidor',
+      error: error instanceof Error ? error.message : 'Error desconocido'
+    });
+  }
+}
+
+/**
+ * POST /api/user/beacon-offline
+ * Endpoint especial para navigator.sendBeacon() cuando se cierra pestaña/navegador
+ * Acepta userId directamente en el body (sin headers de autenticación)
+ */
+export async function beaconOfflineController(req: Request, res: Response): Promise<void> {
+  try {
+    const { userId } = req.body;
+
+    if (!userId || typeof userId !== 'string') {
+      res.status(400).json({
+        success: false,
+        message: 'userId es requerido'
+      });
+      return;
+    }
+
+    // Validar que sea un UUID válido
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!uuidRegex.test(userId)) {
+      res.status(400).json({
+        success: false,
+        message: 'userId debe ser un UUID válido'
+      });
+      return;
+    }
+
+    // Actualizar estado a offline
+    const result = await updateSessionStatus(userId, {
+      estado_sesion: 'offline',
+      ultima_conexion: new Date().toISOString(),
+      tiempo_activo: '0:0:0'
+    });
+
+    // Para sendBeacon, no necesitamos enviar respuesta detallada
+    // Solo un status 200 es suficiente
+    res.status(200).json({ success: true });
+
+  } catch (error) {
+    console.error('❌ [beaconOfflineController] Error:', error);
+    // Incluso si hay error, responder 200 para que sendBeacon no falle
+    res.status(200).json({ success: false });
   }
 }

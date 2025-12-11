@@ -4,6 +4,7 @@ import { useAuth } from '../hooks/useAuth';
 import { Button } from '../components/Button';
 import { Input } from '../components/Input';
 import { updateProfile, uploadAvatar } from '../api/user.api';
+import { getSessionStatusDisplay } from '../utils/sessionStatus';
 import '../styles/Profile.css';
 import '../styles/DashboardHome.css';
 
@@ -207,16 +208,7 @@ export function Profile() {
   };
 
   const getStatusDisplay = (status: string) => {
-    switch (status?.toLowerCase()) {
-      case 'online':
-        return '🟢 En línea';
-      case 'offline':
-        return '🔴 Desconectado';
-      case 'idle':
-        return '🟡 Inactivo';
-      default:
-        return status || 'N/A';
-    }
+    return getSessionStatusDisplay(status);
   };
 
   if (!authenticatedUser) {

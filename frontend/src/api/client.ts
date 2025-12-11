@@ -7,8 +7,18 @@ import axios, { type InternalAxiosRequestConfig, type AxiosResponse, type AxiosE
 
 import { getApiUrl } from '../utils/apiConfig';
 
+// Extender el tipo para incluir _retry
+interface ExtendedAxiosRequestConfig extends InternalAxiosRequestConfig {
+  _retry?: boolean;
+}
+
 // Obtener URL del backend desde helper centralizado
 const API_URL = getApiUrl();
+
+// Log en desarrollo para verificar la URL
+if (import.meta.env.DEV) {
+  console.log('🔗 [API CLIENT] URL del backend:', API_URL);
+}
 
 // Crear instancia de Axios con configuración base
 export const apiClient = axios.create({
@@ -16,8 +26,47 @@ export const apiClient = axios.create({
   headers: {
     'Content-Type': 'application/json',
   },
-  timeout: 10000, // 10 segundos
+  timeout: 30000, // 30 segundos
+  // Agregar configuración adicional para desarrollo
+  validateStatus: (status) => status < 500, // No lanzar error para códigos < 500
 });
+
+// Función para retry automático (útil para cold start de Render.com)
+async function retryRequest(
+  requestFn: () => Promise<any>,
+  maxRetries: number = 3,
+  delay: number = 1000
+): Promise<any> {
+  let lastError: any;
+  
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      return await requestFn();
+    } catch (error: any) {
+      lastError = error;
+      
+      // Solo hacer retry si es un error de red/timeout y no es el último intento
+      if (attempt < maxRetries && (
+        error?.error === 'NETWORK_ERROR' || 
+        error?.message?.includes('timeout') ||
+        error?.code === 'ECONNABORTED' ||
+        error?.code === 'ERR_NETWORK'
+      )) {
+        const waitTime = delay * (attempt + 1); // Backoff exponencial
+        if (import.meta.env.DEV) {
+          console.log(`🔄 [RETRY] Intento ${attempt + 1}/${maxRetries} falló, reintentando en ${waitTime}ms...`);
+        }
+        await new Promise(resolve => setTimeout(resolve, waitTime));
+        continue;
+      }
+      
+      // Si no es un error de red o es el último intento, lanzar el error
+      throw error;
+    }
+  }
+  
+  throw lastError;
+}
 
 // Interceptor para agregar headers automáticamente
 apiClient.interceptors.request.use(
@@ -57,7 +106,7 @@ apiClient.interceptors.response.use(
     // Retornar solo la data
     return response.data;
   },
-  (error: AxiosError) => {
+  async (error: AxiosError) => {
     // Manejo de errores mejorado
     if (error.response) {
       // El servidor respondió con un error
@@ -68,7 +117,26 @@ apiClient.interceptors.response.use(
       console.log('🔍 [AXIOS ERROR]', error.response.status, errorData);
       return Promise.reject(errorData);
     } else if (error.request) {
-      // La petición se hizo pero no hubo respuesta
+      // La petición se hizo pero no hubo respuesta (posible cold start)
+      // Intentar retry automático solo para errores de red
+      const originalRequest = error.config as ExtendedAxiosRequestConfig;
+      
+      if (originalRequest && !originalRequest._retry) {
+        originalRequest._retry = true;
+        
+        // Retry automático para cold start de Render.com
+        try {
+          return await retryRequest(() => apiClient(originalRequest), 2, 1500);
+        } catch (retryError) {
+          console.error('🔍 [AXIOS ERROR] Sin respuesta del servidor después de retries', error.message);
+          return Promise.reject({
+            success: false,
+            message: 'Error de conexión con el servidor. El servidor puede estar iniciando, intenta de nuevo en unos segundos.',
+            error: 'NETWORK_ERROR'
+          });
+        }
+      }
+      
       console.error('🔍 [AXIOS ERROR] Sin respuesta del servidor', error.message);
       return Promise.reject({
         success: false,

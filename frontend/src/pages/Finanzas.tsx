@@ -80,25 +80,14 @@ export const Finanzas: React.FC = () => {
     try {
       const response = await getAllProducts();
       if (response.success && response.data) {
-        // Cargar estadísticas para todos los productos
-        const productosConStats = await Promise.all(
-          response.data.map(async (product) => {
-            try {
-              const statsResponse = await obtenerEstadisticasPrecio(product.id_producto);
-              return {
-                ...product,
-                estadisticas: statsResponse.success && statsResponse.data ? statsResponse.data : null
-              };
-            } catch {
-              return {
-                ...product,
-                estadisticas: null
-              };
-            }
-          })
-        );
+        // NO cargar estadísticas para todos los productos al inicio (causa muchos 404)
+        // Solo cargar cuando el usuario seleccione un producto
+        const productosSinStats = response.data.map((product) => ({
+          ...product,
+          estadisticas: null as EstadisticasPrecio | null
+        }));
         
-        setProductosConEstadisticas(productosConStats);
+        setProductosConEstadisticas(productosSinStats);
       } else {
         setError(response.message || 'Error al cargar productos');
       }

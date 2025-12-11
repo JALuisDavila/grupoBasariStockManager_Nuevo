@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { useAuth } from './useAuth';
 import { supabase } from '../config/supabase';
+import { getBaseApiUrl } from '../utils/apiConfig';
+import { useOfflineBeacon } from './useOfflineBeacon';
 
 // ==========================================
 // HOOK: SEGUIMIENTO AUTOMÁTICO DE SESIÓN
@@ -15,11 +17,17 @@ export function useSessionTracker() {
   const lastActivityRef = useRef<number>(Date.now());
   const intervalRef = useRef<NodeJS.Timeout | null>(null);
   const isVisibleRef = useRef<boolean>(true);
-  const currentStatusRef = useRef<'online' | 'offline' | 'idle'>('online');
+  const currentStatusRef = useRef<'online' | 'offline' | 'idle' | 'offline_inactividad'>('online');
+  const idleStartTimeRef = useRef<number | null>(null); // Timestamp cuando se puso en idle
+
+  // Activar sendBeacon para detectar cierre de pestaña/navegador
+  useOfflineBeacon(authenticatedUser?.id || null);
 
   // Actualizar estado de sesión directamente en Supabase (tabla perfiles, vía RLS)
-  const updateSessionStatus = async (status: 'online' | 'offline' | 'idle', force = false) => {
-    if (!authenticatedUser?.id) return;
+  const updateSessionStatus = async (status: 'online' | 'offline' | 'idle' | 'offline_inactividad', force = false) => {
+    if (!authenticatedUser?.id) {
+      return;
+    }
 
     // Evitar actualizaciones innecesarias (a menos que sea forzado)
     if (!force && currentStatusRef.current === status) return;
@@ -27,19 +35,61 @@ export function useSessionTracker() {
     currentStatusRef.current = status;
 
     try {
+      // Verificar que haya sesión de Supabase Auth activa
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) {
+        // Intentar usar el backend como fallback
+        await updateStatusViaBackend(status);
+        return;
+      }
+
       // Calcular tiempo de actividad
       const tiempoActivo = calcularTiempoActivo(lastActivityRef.current);
 
-      await supabase
+      const { data, error } = await supabase
         .from('perfiles')
         .update({
           estado_sesion: status,
           ultima_conexion: new Date().toISOString(),
           tiempo_activo: tiempoActivo
         })
-        .eq('id', authenticatedUser.id);
+        .eq('id', authenticatedUser.id)
+        .select();
+
+      if (error) {
+        // Fallback: usar backend
+        await updateStatusViaBackend(status);
+      }
     } catch (error) {
-      console.error('Error al actualizar estado de sesión:', error);
+      // Fallback: usar backend
+      await updateStatusViaBackend(status);
+    }
+  };
+
+  // Función auxiliar para actualizar estado vía backend
+  const updateStatusViaBackend = async (status: 'online' | 'offline' | 'idle' | 'offline_inactividad') => {
+    if (!authenticatedUser?.id) return;
+
+    try {
+      const baseUrl = getBaseApiUrl();
+      const response = await fetch(`${baseUrl}/api/user/update-session-status`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-User-Id': authenticatedUser.id,
+          'X-User-Email': authenticatedUser.email || '',
+        },
+        body: JSON.stringify({
+          estado_sesion: status,
+          ultima_conexion: new Date().toISOString(),
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error(`Backend responded with ${response.status}`);
+      }
+    } catch (error) {
+      // Error silencioso - no exponer información
     }
   };
 
@@ -61,12 +111,16 @@ export function useSessionTracker() {
 
     lastActivityRef.current = now;
 
-    // Si el usuario estaba idle u offline (por inactividad) y ahora hay actividad → ONLINE inmediato
+    // Si el usuario estaba idle, offline_inactividad u offline (por inactividad) y ahora hay actividad → ONLINE inmediato
     if (
-      (currentStatusRef.current === 'idle' || currentStatusRef.current === 'offline') &&
+      (currentStatusRef.current === 'idle' || 
+       currentStatusRef.current === 'offline_inactividad' || 
+       currentStatusRef.current === 'offline') &&
       isVisibleRef.current &&
       authenticatedUser
     ) {
+      // Resetear el tiempo de idle cuando vuelve a online
+      idleStartTimeRef.current = null;
       updateSessionStatus('online');
     }
     // Si han pasado más de 3 segundos desde la última actividad → Actualizar
@@ -88,6 +142,8 @@ export function useSessionTracker() {
         updateSessionStatus('online');
       } else {
         // Usuario cambió de pestaña → Pasamos a idle (la sesión sigue abierta)
+        // Guardar el timestamp cuando se puso en idle
+        idleStartTimeRef.current = Date.now();
         updateSessionStatus('idle');
       }
     }
@@ -109,14 +165,8 @@ export function useSessionTracker() {
     }
   };
 
-  // Detectar cuando el usuario va a cerrar
-  const handleBeforeUnload = () => {
-    if (authenticatedUser) {
-      // Mejor esfuerzo: marcar offline antes de cerrar pestaña
-      // (no es garantizado, pero evitamos depender del backend)
-      updateSessionStatus('offline', true);
-    }
-  };
+  // Nota: El manejo de beforeunload ahora se hace en useOfflineBeacon con sendBeacon
+  // que es más confiable para cierre de pestaña/navegador
 
   useEffect(() => {
     if (!authenticatedUser) return;
@@ -138,29 +188,40 @@ export function useSessionTracker() {
     window.addEventListener('focus', handleWindowFocus);
     window.addEventListener('blur', handleWindowBlur);
 
-    // Detectar antes de cerrar
-    window.addEventListener('beforeunload', handleBeforeUnload);
+    // Nota: El manejo de beforeunload se hace en useOfflineBeacon con sendBeacon
 
     // Heartbeat cada 10 segundos:
     // - Mantener ONLINE si hay actividad reciente
     // - Pasar a IDLE si lleva un rato sin actividad
-    // - Pasar a OFFLINE por inactividad si superó las 2 horas sin ninguna señal
+    // - Pasar a OFFLINE_INACTIVIDAD si lleva más de 2 horas en IDLE
     intervalRef.current = setInterval(() => {
       const timeSinceLastActivity = Date.now() - lastActivityRef.current;
+      const now = Date.now();
 
-      // 1) Si ya pasaron más de 2 horas sin actividad → OFFLINE por inactividad
-      if (timeSinceLastActivity >= TWO_HOURS_MS) {
-        // Importante: esto NO cierra la sesión, solo marca al usuario como offline
-        updateSessionStatus('offline');
-        return;
+      // 1) Si el usuario está en IDLE y ya pasaron más de 2 horas desde que se puso en idle
+      // → Cambiar a OFFLINE_INACTIVIDAD (NO cierra la sesión, solo se oculta del navbar)
+      if (currentStatusRef.current === 'idle' && idleStartTimeRef.current !== null) {
+        const timeInIdle = now - idleStartTimeRef.current;
+        if (timeInIdle >= TWO_HOURS_MS) {
+          updateSessionStatus('offline_inactividad');
+          return;
+        }
       }
 
       // 2) Si la pestaña está visible Y hay actividad reciente (menos de 1 min) → ONLINE
       if (isVisibleRef.current && timeSinceLastActivity < 60000) {
+        // Si estaba en offline_inactividad, resetear el contador de idle
+        if (currentStatusRef.current === 'offline_inactividad') {
+          idleStartTimeRef.current = null;
+        }
         updateSessionStatus('online');
       }
       // 3) Si no hay actividad por más de 2 min y está visible → IDLE
       else if (isVisibleRef.current && timeSinceLastActivity > 120000) {
+        // Si no estaba en idle, guardar el timestamp
+        if (currentStatusRef.current !== 'idle') {
+          idleStartTimeRef.current = Date.now();
+        }
         updateSessionStatus('idle');
       }
       // Si la pestaña NO está visible, el estado ya se actualizó en handleVisibilityChange
@@ -174,16 +235,62 @@ export function useSessionTracker() {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('focus', handleWindowFocus);
       window.removeEventListener('blur', handleWindowBlur);
-      window.removeEventListener('beforeunload', handleBeforeUnload);
+      // Nota: beforeunload se maneja en useOfflineBeacon
 
       if (intervalRef.current) {
         clearInterval(intervalRef.current);
       }
 
-      // NO actualizar a offline aquí si el usuario ya hizo logout
-      // El logout() ya actualiza el estado a offline antes de limpiar authenticatedUser
-      // Solo actualizar si el componente se desmonta por otra razón (navegación, etc.)
-      // pero authenticatedUser todavía existe (no fue logout explícito)
+      // Actualizar a offline cuando el componente se desmonta
+      // Esto cubre: cierre de pestaña, cierre de navegador, logout, navegación
+      if (authenticatedUser?.id) {
+        // Usar una función async sin await para no bloquear la limpieza
+        const userId = authenticatedUser.id;
+        const tiempoActivo = calcularTiempoActivo(lastActivityRef.current);
+        
+        // Intentar actualizar con fetch keepalive (más confiable)
+        const updateOffline = async () => {
+          try {
+            await supabase
+              .from('perfiles')
+              .update({
+                estado_sesion: 'offline',
+                ultima_conexion: new Date().toISOString(),
+                tiempo_activo: tiempoActivo
+              })
+              .eq('id', userId);
+          } catch (error) {
+            // Si falla, intentar con fetch keepalive como último recurso
+            try {
+              const url = `${import.meta.env.VITE_SUPABASE_URL}/rest/v1/perfiles?id=eq.${userId}`;
+              const data = JSON.stringify({
+                estado_sesion: 'offline',
+                ultima_conexion: new Date().toISOString(),
+                tiempo_activo: tiempoActivo
+              });
+              const headers = {
+                'Content-Type': 'application/json',
+                'apikey': import.meta.env.VITE_SUPABASE_ANON_KEY,
+                'Authorization': `Bearer ${import.meta.env.VITE_SUPABASE_ANON_KEY}`,
+                'Prefer': 'return=minimal'
+              };
+              
+              fetch(url, {
+                method: 'PATCH',
+                headers: headers,
+                body: data,
+                keepalive: true
+              }).catch(() => {
+                // Ignorar errores
+              });
+            } catch (e) {
+              // Ignorar errores finales
+            }
+          }
+        };
+        
+        updateOffline();
+      }
     };
   }, [authenticatedUser]);
 }

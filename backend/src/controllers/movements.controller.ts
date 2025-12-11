@@ -16,7 +16,11 @@ import {
   aprobarPendientesPorTipo,
   rechazarPendientesPorTipo,
   aprobarPendientesPorNumeroEnvioFull,
-  rechazarPendientesPorNumeroEnvioFull
+  rechazarPendientesPorNumeroEnvioFull,
+  autoAddItem,
+  autoAddSaleItem,
+  type AutoAddItemRequest,
+  type AutoAddSaleItemRequest
 } from '../services/movements.service.js';
 import type {
   CreateMovimientoData,
@@ -669,6 +673,74 @@ export async function rechazarPendientesPorEnvioController(req: Request, res: Re
     res.status(500).json({
       success: false,
       message: 'Error al rechazar movimientos pendientes por número de envío',
+      error: error instanceof Error ? error.message : 'Error desconocido'
+    });
+  }
+}
+
+// ==========================================
+// POST /api/movements/auto-add-item - Auto-agregar item para ingresos/devoluciones/retiros
+// ==========================================
+export async function autoAddItemController(req: Request, res: Response): Promise<void> {
+  try {
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
+    const request: AutoAddItemRequest = req.body;
+    
+    // Validaciones básicas
+    if (!request.sku || !request.tipo_movimiento || !request.id_ubicacion) {
+      res.status(400).json({
+        success: false,
+        message: 'Faltan campos obligatorios (sku, tipo_movimiento, id_ubicacion)'
+      });
+      return;
+    }
+    
+    const result = await autoAddItem(userPais, request);
+    
+    if (result.success) {
+      res.status(200).json(result);
+    } else {
+      res.status(400).json(result);
+    }
+  } catch (error) {
+    console.error('Error en autoAddItemController:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Error al procesar auto-agregar item',
+      error: error instanceof Error ? error.message : 'Error desconocido'
+    });
+  }
+}
+
+// ==========================================
+// POST /api/movements/auto-add-sale-item - Auto-agregar item para ventas (con priorización)
+// ==========================================
+export async function autoAddSaleItemController(req: Request, res: Response): Promise<void> {
+  try {
+    const userPais = req.headers['x-user-pais'] as string || 'mexico';
+    const request: AutoAddSaleItemRequest = req.body;
+    
+    // Validaciones básicas
+    if (!request.sku || !request.id_canal) {
+      res.status(400).json({
+        success: false,
+        message: 'Faltan campos obligatorios (sku, id_canal)'
+      });
+      return;
+    }
+    
+    const result = await autoAddSaleItem(userPais, request);
+    
+    if (result.success || result.tipo_resultado === 'multiple_cajas' || result.tipo_resultado === 'otras_ubicaciones') {
+      res.status(200).json(result);
+    } else {
+      res.status(400).json(result);
+    }
+  } catch (error) {
+    console.error('Error en autoAddSaleItemController:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Error al procesar auto-agregar item de venta',
       error: error instanceof Error ? error.message : 'Error desconocido'
     });
   }

@@ -24,7 +24,7 @@ export function getSupabaseClient(pais: Pais): SupabaseClient {
     return supabaseColombia;
   }
   
-  // Por defecto: México
+  // Por defecto: México (siempre usa schema 'public')
   return supabase;
 }
 

@@ -21,7 +21,11 @@ export type UserRole = 'admin_global' | 'admin_regional' | 'gestor_inventario' |
 export type UserCountry = 'mexico' | 'colombia';
 
 // Estados de sesión
-export type SessionStatus = 'online' | 'offline' | 'idle';
+// - online: Usuario activo
+// - idle: Usuario inactivo pero con sesión abierta
+// - offline_inactividad: Usuario en idle por más de 2 horas (no cierra sesión, solo se oculta del navbar)
+// - offline: Usuario desconectado (cerró sesión, cerró pestaña/navegador, sin internet)
+export type SessionStatus = 'online' | 'offline' | 'idle' | 'offline_inactividad';
 
 // Usuario autenticado (para el contexto de autenticación)
 export interface AuthenticatedUser {

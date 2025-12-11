@@ -1,11 +1,12 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback, startTransition } from 'react';
+import { useDebounce } from '../hooks/useDebounce';
 import { Button } from '../components/Button';
 import { Input } from '../components/Input';
 import { BulkApprovalModal } from '../components/BulkApprovalModal';
 import { BulkImportModal } from '../components/BulkImportModal';
 import '../styles/Movements.css';
 import '../styles/DashboardHome.css';
-import { getAllMovimientos } from '../api/movements.api';
+import { getAllMovimientos, autoAddItem, autoAddSaleItem, type AutoAddItemRequest, type AutoAddSaleItemRequest, type TipoMovimiento as ApiTipoMovimiento, type MovimientoResponse, type CreateMovimientosResponse } from '../api/movements.api';
 import { getAllSuppliers } from '../api/suppliers.api';
 import { apiClient } from '../api/client';
 import { useAuth } from '../hooks/useAuth';
@@ -22,7 +23,10 @@ import type { ApiResponse } from '../types/auth';
 interface MovementItem {
   id?: number; // ID temporal para la lista
   sku: string;
+  ean?: string; // EAN del producto
   descripcion: string;
+  marca?: string; // Marca del producto
+  modelo?: string; // Modelo del producto
   cantidad: number;
   ubicacion_id: number;
   ubicacion_nombre: string;
@@ -31,9 +35,10 @@ interface MovementItem {
   caja_codigo: string | null; // null = suelto
   caja_id: number | null; // ID numérico de la caja
   tipo_stock: 'general' | 'reserva' | 'damaged';
-  stock_actual?: number; // Stock general actual del producto
+  stock_actual?: number; // Stock general actual del prto
   disponibilidad_futura?: number; // Stock después de aplicar este movimiento y los anteriores en la lista
   id_producto?: number; // ID del producto para cálculos
+  showPlusOne?: boolean; // Para animación +1
 }
 
 interface Movement {
@@ -179,6 +184,8 @@ export function Movements() {
   const [proveedorId, setProveedorId] = useState('');
   const [canalId, setCanalId] = useState(''); // Canal seleccionado
   const [numeroEnvioFull, setNumeroEnvioFull] = useState(''); // Número de envío Full
+  // Motivo general del movimiento (se usa principalmente en traslado entre bodegas)
+  const [motivoMovimiento, setMotivoMovimiento] = useState('');
   const [tipoIngreso, setTipoIngreso] = useState<TipoIngreso>('suelto');
   
   // Campos del item actual
@@ -213,11 +220,38 @@ export function Movements() {
   const [modoEscaneo, setModoEscaneo] = useState(false);
   const [eanEscaneo, setEanEscaneo] = useState('');
   
+  // Estados para autodetección de escáner
+  const lastKeyPressTimeRef = useRef<number>(0);
+  const scannerDetectedRef = useRef<boolean>(false);
+  const modoEscaneoUpdateTimeoutRef = useRef<number | null>(null); // Para evitar múltiples actualizaciones
+  
   // Estados para búsqueda de cajas (Ventas + Caja)
   const [cajaEncontrada, setCajaEncontrada] = useState<CajaBusqueda | null>(null);
   const [productosCaja, setProductosCaja] = useState<ProductoEnCaja[]>([]);
   const [showModalCajaMixta, setShowModalCajaMixta] = useState(false);
   const [productoSeleccionadoCaja, setProductoSeleccionadoCaja] = useState<ProductoEnCaja | null>(null);
+
+  // Estados para modales de ventas (múltiples cajas y otras ubicaciones)
+  const [showModalMultiplesCajas, setShowModalMultiplesCajas] = useState(false);
+  const [cajasDisponibles, setCajasDisponibles] = useState<{ id_caja: number; codigo_caja: string; cantidad: number }[]>([]);
+  const [filtroCodigoCaja, setFiltroCodigoCaja] = useState('');
+  const [showModalOtrasUbicaciones, setShowModalOtrasUbicaciones] = useState(false);
+  const [ubicacionesDisponibles, setUbicacionesDisponibles] = useState<StockDisponible[]>([]);
+  const [ubicacionSeleccionadaModal, setUbicacionSeleccionadaModal] = useState<StockDisponible | null>(null);
+  const [mostrandoCajasUbicacion, setMostrandoCajasUbicacion] = useState(false);
+  
+  // Estados para modal no bloqueante de productos de caja (salida_full/consigna)
+  const [showInfoCaja, setShowInfoCaja] = useState(false);
+  const [infoCajaData, setInfoCajaData] = useState<{ codigo_caja: string; productos: ProductoEnCaja[] } | null>(null);
+  
+  // Estados para modal bloqueante de selección de productos en caja mixta (salida_full/consigna)
+  const [showModalCajaMixtaSalida, setShowModalCajaMixtaSalida] = useState(false);
+  const [cajaMixtaData, setCajaMixtaData] = useState<{ caja: CajaBusqueda; productos: ProductoEnCaja[] } | null>(null);
+  const [productosSeleccionadosCajaMixta, setProductosSeleccionadosCajaMixta] = useState<Map<number, { seleccionado: boolean; cantidad: number; maxCantidad: number }>>(new Map());
+  // Variables para escaneo de cantidad en cajas (por ahora solo usamos los setters)
+  const [, setCantidadEscaneadaCaja] = useState(0);
+  const [, setSkuEscaneadoCaja] = useState('');
+  const [, setCajaSeleccionadaParaEscaneo] = useState<{ id_caja: number; codigo_caja: string; cantidad: number; id_ubicacion: number; ubicacion_nombre: string } | null>(null);
 
   // Estado para modal de aprobación masiva
   const [showBulkApprovalModal, setShowBulkApprovalModal] = useState(false);
@@ -252,11 +286,201 @@ export function Movements() {
   // CARGAR DATOS INICIALES
   // ==========================================
 
+  // ==========================================
+  // SISTEMA DE PREFERENCIAS (localStorage)
+  // ==========================================
+  const getMovementPreferences = (tipoMov: string) => {
+    try {
+      const prefs = localStorage.getItem('movement_preferences');
+      if (prefs) {
+        const parsed = JSON.parse(prefs);
+        return parsed[tipoMov] || {};
+      }
+    } catch (error) {
+      console.error('Error al leer preferencias:', error);
+    }
+    return {};
+  };
+
+  // Ref para evitar guardar preferencias demasiado frecuentemente
+  const savePreferencesTimeoutRef = useRef<number | null>(null);
+  
+  // Handlers optimizados con useCallback para evitar re-crear funciones
+  const handleProveedorChange = useCallback((e: React.ChangeEvent<HTMLSelectElement>) => {
+    setProveedorId(e.target.value);
+  }, []);
+  
+  const handleCanalChange = useCallback((e: React.ChangeEvent<HTMLSelectElement>) => {
+    setCanalId(e.target.value);
+  }, []);
+  
+  const handleUbicacionChange = useCallback((e: React.ChangeEvent<HTMLSelectElement>) => {
+    setUbicacionInput(e.target.value);
+  }, []);
+  
+  interface MovementPreferences {
+    proveedor_id?: number;
+    canal_id?: number;
+    ubicacion_id?: number;
+    tipo_ingreso?: TipoIngreso;
+    tipo_stock?: 'general' | 'reserva' | 'damaged';
+  }
+
+  const saveMovementPreferences = useCallback((tipoMov: string, prefs: MovementPreferences) => {
+    // Limpiar timeout anterior si existe
+    if (savePreferencesTimeoutRef.current) {
+      clearTimeout(savePreferencesTimeoutRef.current);
+    }
+    
+    // Guardar con debounce de 1 segundo para evitar escrituras excesivas
+    savePreferencesTimeoutRef.current = window.setTimeout(() => {
+      try {
+        const existing = localStorage.getItem('movement_preferences');
+        const allPrefs: Record<string, MovementPreferences> = existing
+          ? (JSON.parse(existing) as Record<string, MovementPreferences>)
+          : {};
+        allPrefs[tipoMov] = { ...allPrefs[tipoMov], ...prefs };
+        localStorage.setItem('movement_preferences', JSON.stringify(allPrefs));
+      } catch (error) {
+        console.error('Error al guardar preferencias:', error);
+      }
+    }, 1000);
+  }, []);
+
   useEffect(() => {
     loadMovements();
     loadCatalogs();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Atajo de teclado para abrir formulario (Ctrl+Shift+M / Cmd+Shift+M)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      // Solo si no está en un input, textarea o select
+      const target = e.target as HTMLElement;
+      if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT') {
+        return;
+      }
+      
+      // Ctrl+Shift+M (Windows) o Cmd+Shift+M (Mac) para abrir formulario
+      const isMac = navigator.platform.toUpperCase().indexOf('MAC') >= 0;
+      const modifierKey = isMac ? e.metaKey : e.ctrlKey;
+      
+      if ((e.key === 'm' || e.key === 'M') && modifierKey && e.shiftKey) {
+        if (!showForm && canCreateMovements(authenticatedUser?.rol)) {
+          e.preventDefault();
+          setShowForm(true);
+          // Auto-focus en el select de tipo de movimiento después de un pequeño delay
+          setTimeout(() => {
+            const selectElement = document.querySelector('select[value=""]') as HTMLSelectElement;
+            if (selectElement) {
+              selectElement.focus();
+            }
+          }, 100);
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [showForm, authenticatedUser]);
+
+  // Memoizar búsquedas frecuentes en catálogos para evitar recalcular en cada render
+  const bodegaOficinaMemo = useMemo(() => {
+    return ubicaciones.find(u => u.id_ubicacion === 4);
+  }, [ubicaciones]);
+  
+  // Memoizar mapas de catálogos para búsquedas O(1) en lugar de O(n)
+  const proveedoresMap = useMemo(() => {
+    const map = new Map<number, typeof proveedores[0]>();
+    proveedores.forEach(p => map.set(p.id_proveedor, p));
+    return map;
+  }, [proveedores]);
+  
+  const canalesMap = useMemo(() => {
+    const map = new Map<number, typeof canales[0]>();
+    canales.forEach(c => map.set(c.id_canal, c));
+    return map;
+  }, [canales]);
+  
+  const ubicacionesMap = useMemo(() => {
+    const map = new Map<number, typeof ubicaciones[0]>();
+    ubicaciones.forEach(u => map.set(u.id_ubicacion, u));
+    return map;
+  }, [ubicaciones]);
+
+  // Auto-cargar preferencias cuando cambia el tipo de movimiento
+  // OPTIMIZADO: Usa React.startTransition y mapas memoizados para búsquedas O(1)
+  useEffect(() => {
+    // Solo ejecutar si el formulario está abierto y hay un tipo de movimiento
+    if (!showForm || !tipoMovimiento) return;
+    
+    // Verificar que los catálogos estén cargados antes de intentar auto-seleccionar
+    if (proveedores.length === 0 && canales.length === 0 && ubicaciones.length === 0) return;
+    
+    // Usar requestIdleCallback o setTimeout para diferir los updates y evitar bloquear el render
+    const scheduleUpdate = (callback: () => void) => {
+      if (typeof requestIdleCallback !== 'undefined') {
+        requestIdleCallback(callback, { timeout: 100 });
+      } else {
+        setTimeout(callback, 0);
+      }
+    };
+    
+    scheduleUpdate(() => {
+      startTransition(() => {
+        const prefs = getMovementPreferences(tipoMovimiento);
+        
+        // Usar mapas para búsquedas O(1) en lugar de O(n) con find()
+        const proveedorExiste = MOVIMIENTOS_INGRESO_MERCANCIA.includes(tipoMovimiento) && prefs.proveedor_id
+          ? proveedoresMap.get(prefs.proveedor_id)
+          : null;
+        
+        const canalExiste = (MOVIMIENTOS_SALIDA.includes(tipoMovimiento) || tipoMovimiento === 'devolucion' || tipoMovimiento === 'retiro_full') && prefs.canal_id
+          ? canalesMap.get(prefs.canal_id)
+          : null;
+        
+        const ubicacionExiste = prefs.ubicacion_id
+          ? ubicacionesMap.get(prefs.ubicacion_id)
+          : null;
+        
+        // Batch de updates: hacer todos los setState en un solo ciclo dentro de startTransition
+        if (proveedorExiste && proveedorId !== proveedorExiste.id_proveedor.toString()) {
+          setProveedorId(proveedorExiste.id_proveedor.toString());
+        }
+        
+        if (canalExiste && canalId !== canalExiste.id_canal.toString()) {
+          setCanalId(canalExiste.id_canal.toString());
+        }
+        
+        // Ubicación
+        if (tipoMovimiento === 'ventas') {
+          if (ubicacionInput !== '4') {
+            setUbicacionInput('4');
+          }
+        } else if (ubicacionExiste && ubicacionInput !== ubicacionExiste.id_ubicacion.toString()) {
+          setUbicacionInput(ubicacionExiste.id_ubicacion.toString());
+        } else if (bodegaOficinaMemo && (MOVIMIENTOS_INGRESO_MERCANCIA.includes(tipoMovimiento) || tipoMovimiento === 'devolucion' || tipoMovimiento === 'retiro_full') && ubicacionInput !== '4') {
+          setUbicacionInput('4');
+        }
+        
+        // Tipo de ingreso
+        if (tipoMovimiento === 'ventas' && tipoIngreso !== 'suelto') {
+          setTipoIngreso('suelto');
+        } else if (prefs.tipo_ingreso && tipoIngreso !== prefs.tipo_ingreso) {
+          setTipoIngreso(prefs.tipo_ingreso);
+        } else if ((tipoMovimiento === 'devolucion' || tipoMovimiento === 'retiro_full') && tipoIngreso !== 'suelto') {
+          setTipoIngreso('suelto');
+        }
+        
+        // Tipo de stock
+        if (tipoStockInput !== 'general') {
+          setTipoStockInput('general');
+        }
+      });
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tipoMovimiento, showForm, proveedoresMap, canalesMap, ubicacionesMap, bodegaOficinaMemo]); // Incluir mapas memoizados
 
   const loadMovements = async () => {
     setLoading(true);
@@ -413,8 +637,6 @@ export function Movements() {
     // Si es un ajuste, mostrar el tipo de ajuste específico
     if (tipoMovimiento === 'ajuste' && tipoAjuste) {
       const ajustesLabels: Record<string, string> = {
-        'cuadrar_stock': '⚙️ Cuadrar Stock',
-        'reubicar_caja': '⚙️ Reubicar Caja',
         'liberar_productos': '⚙️ Liberar Productos',
         'meter_productos': '⚙️ Meter Productos',
         'cambiar_tipo': '⚙️ Cambiar Tipo (Merma)',
@@ -430,8 +652,15 @@ export function Movements() {
 
   const loadCatalogs = async () => {
     try {
-      // Cargar proveedores reales
-      const suppliersResponse = await getAllSuppliers();
+      // OPTIMIZACIÓN: Cargar todos los catálogos en paralelo para reducir tiempo total
+      const [suppliersResponse, canalesResponse, ubicacionesResponse, productosResponse] = await Promise.all([
+        getAllSuppliers().catch(() => ({ success: false, data: null })),
+        apiClient.get('/products/channels/all').catch(() => ({ data: null })),
+        apiClient.get('/inventory/locations').catch(() => ({ data: null })),
+        apiClient.get('/products').catch(() => ({ data: null }))
+      ]);
+
+      // Procesar proveedores
       if (suppliersResponse.success && suppliersResponse.data) {
         const proveedoresActivos = suppliersResponse.data.filter(p => p.activo);
         setProveedores(proveedoresActivos.map(p => ({
@@ -440,28 +669,25 @@ export function Movements() {
         })));
       }
 
-      // Cargar canales reales
-      const canalesResponse = await apiClient.get('/products/channels/all') as ApiResponse<Canal[]>;
+      // Procesar canales
       if (canalesResponse && canalesResponse.data && Array.isArray(canalesResponse.data)) {
         const canalesActivos = canalesResponse.data.filter((c: Canal) => c.activo);
         setCanales(canalesActivos);
       }
 
-      // Cargar ubicaciones reales
-      const ubicacionesResponse = await apiClient.get('/inventory/locations') as ApiResponse<Array<{id_ubicacion: number; nombre: string; activa: boolean}>>;
+      // Procesar ubicaciones
       if (ubicacionesResponse && ubicacionesResponse.data) {
-        const ubicacionesActivas = ubicacionesResponse.data.filter((u) => u.activa);
-        setUbicaciones(ubicacionesActivas.map((u) => ({
+        const ubicacionesActivas = ubicacionesResponse.data.filter((u: {activa: boolean}) => u.activa);
+        setUbicaciones(ubicacionesActivas.map((u: {id_ubicacion: number; nombre: string}) => ({
           id_ubicacion: u.id_ubicacion,
           nombre: u.nombre
         })));
       }
 
-      // Cargar productos reales (solo los activos)
-      const productosResponse = await apiClient.get('/products') as ApiResponse<Array<{id_producto: number; sku: string; ean?: string; descripcion: string; estatus: string}>>;
+      // Procesar productos (solo los activos) - Este puede ser pesado, cargar después
       if (productosResponse && productosResponse.data) {
-        const productosActivos = productosResponse.data.filter((p) => p.estatus === 'activo');
-        setProductos(productosActivos.map((p) => ({
+        const productosActivos = productosResponse.data.filter((p: {estatus: string}) => p.estatus === 'activo');
+        setProductos(productosActivos.map((p: {id_producto: number; sku: string; ean?: string; descripcion: string}) => ({
           id_producto: p.id_producto,
           sku: p.sku,
           ean: p.ean,
@@ -574,14 +800,6 @@ export function Movements() {
   // Obtener información del tipo de ajuste
   const getAdjustmentInfo = (tipo: string) => {
     const adjustmentTypes: Record<string, { title: string; description: string }> = {
-      cuadrar_stock: {
-        title: 'Cuadrar Stock',
-        description: 'Cancela un movimiento para deshacer su acción (ej: restaurar caja inactiva)'
-      },
-      reubicar_caja: {
-        title: 'Reubicar Caja',
-        description: 'Cancela traslado incorrecto y mueve caja a ubicación correcta'
-      },
       liberar_productos: {
         title: 'Liberar Productos de Caja',
         description: 'Quita productos de una caja y los pasa a sueltos'
@@ -608,6 +826,16 @@ export function Movements() {
   };
 
   // ==========================================
+  // AUTO-AGREGAR PARA VENTAS (usando backend)
+  // ==========================================
+  
+  // Función legacy (ya no se usa, la lógica de ventas está en el backend vía autoAddSaleItem)
+  // Se mantiene por compatibilidad, pero sin parámetros para evitar warnings de variables no usadas
+  const autoAgregarVentaSuelto = async (): Promise<void> => {
+    return;
+  };
+
+  // ==========================================
   // BÚSQUEDA DE PRODUCTOS
   // ==========================================
 
@@ -617,6 +845,12 @@ export function Movements() {
       return;
     }
 
+    // Evitar búsquedas duplicadas
+    if (buscandoProducto) {
+      return;
+    }
+
+    // Batch de setState para evitar múltiples re-renders
     setBuscandoProducto(true);
     setErrorProducto(null);
     setProductoEncontrado(null);
@@ -627,6 +861,247 @@ export function Movements() {
     try {
       // Si es movimiento de salida o traslado, buscar con información de stock
       if (MOVIMIENTOS_SALIDA.includes(tipoMovimiento) || tipoMovimiento === 'traslado_bodegas') {
+        // ==========================================
+        // VENTAS: Usar endpoint del backend con lógica de priorización
+        // ==========================================
+        if (tipoMovimiento === 'ventas') {
+          if (!canalId) {
+            setErrorProducto('Selecciona un canal primero');
+            setBuscandoProducto(false);
+            return;
+          }
+          
+          // Llamar al backend para auto-agregar item de venta
+          const request: AutoAddSaleItemRequest = {
+            sku: sku.trim(),
+            id_canal: parseInt(canalId),
+            items_temporales: tempItems.map(item => ({
+              sku: item.sku,
+              id_ubicacion: item.ubicacion_id,
+              codigo_caja: item.caja_codigo || null
+            }))
+          };
+          
+          const result = await autoAddSaleItem(request);
+          
+          if (result.success) {
+            if (result.tipo_resultado === 'suelto_agregado' && result.item) {
+              // Auto-agregar suelto de Bodega Oficina
+              const newItem: MovementItem = {
+                id: Date.now() + Math.random(),
+                sku: result.item.sku,
+                ean: result.item.ean,
+                descripcion: result.item.descripcion,
+                marca: result.item.marca,
+                modelo: result.item.modelo,
+                cantidad: 1,
+                ubicacion_id: result.item.ubicacion_id,
+                ubicacion_nombre: result.item.ubicacion_nombre,
+                caja_codigo: null,
+                caja_id: null,
+                tipo_stock: 'general',
+                stock_actual: result.item.stock_actual,
+                disponibilidad_futura: result.item.disponibilidad_futura,
+                id_producto: result.item.id_producto,
+                showPlusOne: false
+              };
+              
+              setTempItems([...tempItems, newItem]);
+              setSuccess(`✅ ${result.item.descripcion} agregado (cantidad: 1)`);
+              setTimeout(() => setSuccess(null), 2000);
+              
+              // Limpiar búsqueda
+              setSkuInput('');
+              setProductoEncontrado(null);
+              setErrorProducto(null);
+              setUbicacionRecomendada(null);
+              
+              // Auto-focus en SKU
+              setTimeout(() => {
+                const skuInputElement = document.querySelector('input[placeholder*="SKU"], input[placeholder*="EAN"]') as HTMLInputElement;
+                if (skuInputElement) {
+                  skuInputElement.focus();
+                }
+              }, 100);
+            } else if (result.tipo_resultado === 'multiple_cajas' && result.cajas_disponibles) {
+              // Mostrar modal de múltiples cajas
+              setProductoEncontrado({
+                id_producto: 0, // Se actualizará cuando se seleccione la caja
+                sku: sku.trim(),
+                ean: undefined,
+                descripcion: ''
+              });
+              setCajasDisponibles(result.cajas_disponibles);
+              setShowModalMultiplesCajas(true);
+              setFiltroCodigoCaja('');
+              setSuccess(result.message || `✅ Producto encontrado en ${result.cajas_disponibles.length} cajas en Bodega Oficina`);
+              setTimeout(() => setSuccess(null), 4000);
+            } else if (result.tipo_resultado === 'otras_ubicaciones' && result.otras_ubicaciones) {
+              // Mostrar modal de otras ubicaciones
+              setProductoEncontrado({
+                id_producto: 0,
+                sku: sku.trim(),
+                ean: undefined,
+                descripcion: ''
+              });
+              setUbicacionesDisponibles(result.otras_ubicaciones.map(u => ({
+                id_ubicacion: u.id_ubicacion,
+                ubicacion_nombre: u.ubicacion_nombre,
+                cantidad_suelto: u.cantidad_suelto,
+                cajas: u.cajas.map(c => ({
+                  id_caja: c.id_caja,
+                  codigo_caja: c.codigo_caja,
+                  cantidad: c.cantidad,
+                  tipo: c.tipo
+                })),
+                es_bodega_oficina: u.es_bodega_oficina
+              })));
+              setShowModalOtrasUbicaciones(true);
+              setUbicacionSeleccionadaModal(null);
+              setMostrandoCajasUbicacion(false);
+              setSuccess(result.message || '⚠️ No hay stock suelto ni en caja en Bodega Oficina');
+              setTimeout(() => setSuccess(null), 4000);
+            }
+          } else {
+            setErrorProducto(result.message || 'Error al procesar producto');
+          }
+          return;
+        }
+        
+        // ==========================================
+        // SALIDA_FULL Y CONSIGNAS (SUELTO): Buscar en ubicación 4, permitir sumar cantidades
+        // ==========================================
+        if ((tipoMovimiento === 'salida_full' || tipoMovimiento === 'salida_consigna' || tipoMovimiento === 'salida_consigna_bw') && tipoIngreso === 'suelto') {
+          if (!canalId) {
+            setErrorProducto('Selecciona un canal primero');
+            setBuscandoProducto(false);
+            return;
+          }
+          
+          // Buscar stock del producto
+          const response = await apiClient.get(`/inventory/search/${sku.trim()}`) as ApiResponse<BusquedaStockResponse>;
+          
+          if (response && response.success && response.data) {
+            const productoDetallado = response.data.producto as Producto & { marca?: string; modelo?: string };
+
+            setProductoEncontrado(productoDetallado);
+            setStockDisponible(response.data.stock_disponible);
+            setStockGeneral(response.data.stock_total || 0);
+            
+            // Buscar sueltos en ubicación 4 (Bodega Oficina)
+            const bodegaOficina = response.data.stock_disponible.find(s => s.id_ubicacion === 4);
+            
+            if (bodegaOficina && bodegaOficina.cantidad_suelto > 0) {
+              // Hay sueltos en Bodega Oficina, agregar con cantidad 1
+              const newItem: MovementItem = {
+                id: Date.now() + Math.random(),
+                sku: productoDetallado.sku,
+                ean: productoDetallado.ean,
+                descripcion: productoDetallado.descripcion,
+                marca: productoDetallado.marca,
+                modelo: productoDetallado.modelo,
+                cantidad: 1,
+                ubicacion_id: 4,
+                ubicacion_nombre: bodegaOficina.ubicacion_nombre,
+                caja_codigo: null,
+                caja_id: null,
+                tipo_stock: 'general',
+                stock_actual: bodegaOficina.cantidad_suelto,
+                disponibilidad_futura: bodegaOficina.cantidad_suelto - 1, // Se recalculará después
+                id_producto: productoDetallado.id_producto
+              };
+              
+              // Buscar si ya existe un item con el mismo SKU y ubicación (para sumar cantidades)
+              const itemExistenteIndex = tempItems.findIndex(item => 
+                item.sku === newItem.sku &&
+                item.ubicacion_id === newItem.ubicacion_id &&
+                item.caja_codigo === null &&
+                item.tipo_stock === 'general'
+              );
+              
+              if (itemExistenteIndex !== -1) {
+                // Si existe, sumar las cantidades
+                const itemExistente = tempItems[itemExistenteIndex];
+                const nuevaCantidad = itemExistente.cantidad + 1;
+                
+                // Validar que no exceda el stock disponible
+                if (nuevaCantidad > bodegaOficina.cantidad_suelto) {
+                  setErrorProducto(`⚠️ Cantidad excede el stock disponible. Disponible: ${bodegaOficina.cantidad_suelto} piezas`);
+                  setBuscandoProducto(false);
+                  return;
+                }
+                
+                const itemActualizado = {
+                  ...itemExistente,
+                  cantidad: nuevaCantidad,
+                  disponibilidad_futura: bodegaOficina.cantidad_suelto - nuevaCantidad,
+                  showPlusOne: true
+                };
+                
+                const nuevosItems = [...tempItems];
+                nuevosItems[itemExistenteIndex] = itemActualizado;
+                setTempItems(nuevosItems);
+                
+                // Ocultar animación después de 1 segundo
+                setTimeout(() => {
+                  setTempItems(prev => prev.map(item => 
+                    item.id === itemActualizado.id ? { ...item, showPlusOne: false } : item
+                  ));
+                }, 1000);
+                
+                setSuccess(`✅ ${response.data.producto.descripcion} - Cantidad actualizada a ${nuevaCantidad}`);
+              } else {
+                // Si no existe, agregar nuevo item
+                setTempItems([...tempItems, newItem]);
+                setSuccess(`✅ ${response.data.producto.descripcion} agregado (cantidad: 1)`);
+              }
+              
+              setTimeout(() => setSuccess(null), 2000);
+              
+              // Limpiar búsqueda
+              setSkuInput('');
+              setProductoEncontrado(null);
+              setErrorProducto(null);
+              
+              // Auto-focus en SKU
+              setTimeout(() => {
+                const skuInputElement = document.querySelector('input[placeholder*="SKU"], input[placeholder*="EAN"]') as HTMLInputElement;
+                if (skuInputElement) {
+                  skuInputElement.focus();
+                }
+              }, 100);
+            } else {
+              // No hay sueltos en ubicación 4, buscar en otras ubicaciones
+              const otrasUbicaciones = response.data.stock_disponible.filter(s => 
+                s.id_ubicacion !== 4 && s.cantidad_suelto > 0
+              );
+              
+              if (otrasUbicaciones.length > 0) {
+                setUbicacionesDisponibles(otrasUbicaciones.map(u => ({
+                  id_ubicacion: u.id_ubicacion,
+                  ubicacion_nombre: u.ubicacion_nombre,
+                  cantidad_suelto: u.cantidad_suelto,
+                  cajas: [],
+                  es_bodega_oficina: false
+                })));
+                setShowModalOtrasUbicaciones(true);
+                setUbicacionSeleccionadaModal(null);
+                setMostrandoCajasUbicacion(false);
+                setSuccess('⚠️ No hay stock suelto en Bodega Oficina, pero hay stock en otras ubicaciones');
+                setTimeout(() => setSuccess(null), 4000);
+              } else {
+                setErrorProducto('❌ No hay stock suelto disponible de este producto en ninguna ubicación');
+              }
+            }
+          } else {
+            setErrorProducto(response?.message || 'Producto no encontrado');
+          }
+          
+          setBuscandoProducto(false);
+          return;
+        }
+        
+        // Para otros movimientos de salida (no ventas, no salida_full/consigna suelto), usar lógica normal
         const response = await apiClient.get(`/inventory/search/${sku.trim()}`) as ApiResponse<BusquedaStockResponse>;
         
         if (response && response.success && response.data) {
@@ -659,12 +1134,152 @@ export function Movements() {
           if (stockResponse && stockResponse.success && stockResponse.data && stockResponse.data.producto) {
             setProductoEncontrado(stockResponse.data.producto);
             const stockTotal = stockResponse.data.stock_total || 0;
-            console.log('📊 [BÚSQUEDA PRODUCTO] Stock total obtenido:', stockTotal);
             setStockGeneral(stockTotal);
-            console.log('📊 [BÚSQUEDA PRODUCTO] stockGeneral actualizado a:', stockTotal);
+            
+            // Auto-seleccionar ubicación si no está seleccionada (para ingresos)
+            if (MOVIMIENTOS_INGRESO_MERCANCIA.includes(tipoMovimiento) && !ubicacionInput) {
+              // Usar preferencias guardadas o Bodega Oficina (ID 4) por defecto
+              const prefs = getMovementPreferences(tipoMovimiento);
+              const ubicacionId = prefs.ubicacion_id || 4;
+              const ubicacionExiste = ubicaciones.find(u => u.id_ubicacion === ubicacionId);
+              if (ubicacionExiste) {
+                setUbicacionInput(ubicacionId.toString());
+              }
+            }
             
             setSuccess(`✅ Producto encontrado: ${stockResponse.data.producto.descripcion} - Stock actual: ${stockTotal} unidades`);
             setTimeout(() => setSuccess(null), 4000);
+            
+            // ==========================================
+            // AUTO-AGREGAR CON CANTIDAD 1 PARA INGRESOS DE MERCANCÍA, DEVOLUCIONES Y RETIROS (USANDO BACKEND)
+            // SOLO si es modo escáner o se presionó Enter explícitamente
+            // ==========================================
+            const esIngresoMercancia = MOVIMIENTOS_INGRESO_MERCANCIA.includes(tipoMovimiento);
+            const esDevolucionRetiro = tipoMovimiento === 'devolucion' || tipoMovimiento === 'retiro_full';
+            
+            // Solo auto-agregar si es modo escáner o si se cumplen todas las condiciones
+            const debeAutoAgregar = (scannerDetectedRef.current || modoEscaneo) && 
+                                     (esIngresoMercancia || esDevolucionRetiro) && 
+                                     ubicacionInput;
+            
+            if (debeAutoAgregar) {
+              // Devoluciones y retiros siempre son sueltos
+              if (esDevolucionRetiro) {
+                setTipoIngreso('suelto');
+              }
+              
+              // Para traslados y movimientos de salida, usar ubicacionRecomendada (donde está el stock)
+              // en lugar de ubicacionInput (que es solo para configuración)
+              const esMovimientoConOrigen = MOVIMIENTOS_SALIDA.includes(tipoMovimiento) || tipoMovimiento === 'traslado_bodegas';
+              const ubicacionParaRequest = esMovimientoConOrigen && ubicacionRecomendada
+                ? ubicacionRecomendada.id_ubicacion
+                : Number(ubicacionInput);
+              
+              // Preparar request para backend
+              const request: AutoAddItemRequest = {
+                sku: stockResponse.data.producto.sku,
+                tipo_movimiento: tipoMovimiento as ApiTipoMovimiento,
+                id_proveedor: esIngresoMercancia ? (proveedorId ? parseInt(proveedorId) : null) : null,
+                id_canal: esDevolucionRetiro ? (canalId ? parseInt(canalId) : null) : null,
+                id_ubicacion: ubicacionParaRequest,
+                tipo_ingreso: tipoIngreso,
+                codigo_caja: tipoIngreso === 'caja' ? cajaInput.trim().toUpperCase() : null,
+                tipo_stock: tipoStockInput,
+                items_temporales: tempItems.map(item => ({
+                  sku: item.sku,
+                  id_ubicacion: item.ubicacion_id,
+                  codigo_caja: item.caja_codigo || null,
+                  tipo_stock: item.tipo_stock
+                }))
+              };
+              
+              // Llamar al backend
+              const result = await autoAddItem(request);
+              
+              if (result.success && result.item) {
+                const newItem: MovementItem = {
+                  id: Date.now(),
+                  sku: result.item.sku,
+                  ean: result.item.ean,
+                  descripcion: result.item.descripcion,
+                  marca: result.item.marca,
+                  modelo: result.item.modelo,
+                  cantidad: result.item.cantidad,
+                  ubicacion_id: result.item.ubicacion_id,
+                  ubicacion_nombre: result.item.ubicacion_nombre,
+                  caja_codigo: result.item.caja_codigo,
+                  caja_id: result.item.caja_id,
+                  tipo_stock: result.item.tipo_stock,
+                  stock_actual: result.item.stock_actual,
+                  disponibilidad_futura: result.item.disponibilidad_futura,
+                  id_producto: result.item.id_producto,
+                  showPlusOne: result.item.es_duplicado
+                };
+                
+                if (result.item.es_duplicado) {
+                  // Buscar item existente y actualizar
+                  const itemExistenteIndex = tempItems.findIndex(item => 
+                    item.sku === newItem.sku &&
+                    item.ubicacion_id === newItem.ubicacion_id &&
+                    item.caja_codigo === newItem.caja_codigo &&
+                    item.tipo_stock === newItem.tipo_stock
+                  );
+                  
+                  if (itemExistenteIndex !== -1) {
+                    const itemExistente = tempItems[itemExistenteIndex];
+                    const nuevaCantidad = (result.item.cantidad_anterior || itemExistente.cantidad) + 1;
+                    
+                    const itemsActualizados = [...tempItems];
+                    itemsActualizados[itemExistenteIndex] = {
+                      ...itemExistente,
+                      cantidad: nuevaCantidad,
+                      disponibilidad_futura: result.item.disponibilidad_futura,
+                      showPlusOne: true
+                    };
+                    
+                    setTempItems(itemsActualizados);
+                    
+                    // Desactivar animación después de 2 segundos
+                    setTimeout(() => {
+                      setTempItems(prevItems => {
+                        const updated = [...prevItems];
+                        if (updated[itemExistenteIndex]) {
+                          updated[itemExistenteIndex] = { ...updated[itemExistenteIndex], showPlusOne: false };
+                        }
+                        return updated;
+                      });
+                    }, 2000);
+                    
+                    const mensajeCaja = tipoIngreso === 'caja' ? ` en caja ${cajaInput.trim().toUpperCase()}` : '';
+                    setSuccess(`✅ +1 unidad agregada${mensajeCaja} - Total: ${nuevaCantidad}`);
+                    setTimeout(() => setSuccess(null), 2000);
+                  }
+                } else {
+                  // Agregar nuevo item
+                  setTempItems([...tempItems, newItem]);
+                  
+                  const otrosProductosEnCaja = tempItems.filter(item => 
+                    item.caja_codigo === newItem.caja_codigo && 
+                    item.sku !== newItem.sku &&
+                    item.ubicacion_id === newItem.ubicacion_id
+                  );
+                  
+                  if (tipoIngreso === 'caja' && otrosProductosEnCaja.length > 0) {
+                    setSuccess(`✅ Producto agregado a caja mixta ${cajaInput.trim().toUpperCase()} (${otrosProductosEnCaja.length + 1} productos diferentes)`);
+                  } else if (tipoIngreso === 'caja') {
+                    setSuccess(`✅ Producto agregado a caja ${cajaInput.trim().toUpperCase()} con cantidad 1`);
+                  } else {
+                    setSuccess(`✅ Producto agregado con cantidad 1`);
+                  }
+                  setTimeout(() => setSuccess(null), 2000);
+                }
+                
+                // Limpiar input SKU para siguiente escaneo
+                setSkuInput('');
+              } else {
+                setErrorProducto(result.message || 'Error al agregar producto automáticamente');
+              }
+            }
           } else {
             // Si no se encuentra, intentar buscar en el array local como fallback
             const producto = productos.find(p => 
@@ -707,10 +1322,188 @@ export function Movements() {
     }
   };
 
+  // ==========================================
+  // AUTODETECCIÓN DE ESCÁNER CON DEBOUNCE OPTIMIZADO
+  // ==========================================
+  // Ref para evitar re-renders innecesarios
+  const modoEscaneoRef = useRef(false);
+  
+  // Handler ULTRA-ligero: SOLO actualiza el estado, TODA la lógica se hace después
+  const handleSkuInputChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    const value = e.target.value;
+    // ACTUALIZAR ESTADO INMEDIATAMENTE (sin bloqueos)
+    setSkuInput(value);
+    
+    // Detección de escáner: solo actualizar refs (sin setState que cause re-renders)
+    const now = Date.now();
+    const timeSinceLastKey = now - lastKeyPressTimeRef.current;
+    lastKeyPressTimeRef.current = now;
+    
+    // Detección mejorada: escáneres muy rápidos (< 30ms) - aumentado para escáneres potentes
+    if (timeSinceLastKey > 0 && timeSinceLastKey < 30 && value.length > 0) {
+      scannerDetectedRef.current = true;
+      if (!modoEscaneoRef.current) {
+        modoEscaneoRef.current = true;
+        // Limpiar timeout anterior si existe para evitar acumulación
+        if (modoEscaneoUpdateTimeoutRef.current) {
+          clearTimeout(modoEscaneoUpdateTimeoutRef.current);
+        }
+        // Diferir actualización de estado para no bloquear el input
+        modoEscaneoUpdateTimeoutRef.current = setTimeout(() => {
+          setModoEscaneo(true);
+          modoEscaneoUpdateTimeoutRef.current = null;
+        }, 0);
+      }
+    } else if (timeSinceLastKey > 150) {
+      // Si pasó más de 150ms, es escritura manual
+      scannerDetectedRef.current = false;
+      if (modoEscaneoRef.current) {
+        modoEscaneoRef.current = false;
+        // Limpiar timeout anterior si existe para evitar acumulación
+        if (modoEscaneoUpdateTimeoutRef.current) {
+          clearTimeout(modoEscaneoUpdateTimeoutRef.current);
+        }
+        // Diferir actualización de estado para no bloquear
+        modoEscaneoUpdateTimeoutRef.current = setTimeout(() => {
+          setModoEscaneo(false);
+          modoEscaneoUpdateTimeoutRef.current = null;
+        }, 0);
+      }
+    }
+  }, []);
+
+  // Debounce optimizado: 250ms para balance entre responsividad y evitar búsquedas innecesarias
+  // Aumentado ligeramente para manejar mejor escáneres muy rápidos
+  const debouncedSkuInput = useDebounce(skuInput, 250);
+
+  // Memoizar placeholder para evitar recalcular en cada render
+  const skuPlaceholder = useMemo(() => {
+    if (MOVIMIENTOS_INGRESO_MERCANCIA.includes(tipoMovimiento) && tipoIngreso === 'suelto') {
+      return "Escanea SKU/EAN - Se agregará automáticamente con cantidad 1";
+    }
+    if (MOVIMIENTOS_INGRESO_MERCANCIA.includes(tipoMovimiento) && tipoIngreso === 'caja') {
+      return `Escanea SKU/EAN - Se agregará a la caja ${cajaInput.trim().toUpperCase() || '[código]'} con cantidad 1`;
+    }
+    if (tipoMovimiento === 'devolucion' || tipoMovimiento === 'retiro_full') {
+      return "Escanea SKU/EAN - Se agregará automáticamente con cantidad 1 (solo sueltos)";
+    }
+    if (tipoMovimiento === 'ventas') {
+      return "Escanea SKU/EAN - Se agregará automáticamente con cantidad 1 (registro separado)";
+    }
+    return "Escanea o escribe el código y presiona Enter";
+  }, [tipoMovimiento, tipoIngreso, cajaInput]);
+
+  // Memoizar condición disabled para evitar recalcular en cada render
+  const isSkuInputDisabled = useMemo(() => {
+    return buscandoProducto || 
+           (MOVIMIENTOS_INGRESO_MERCANCIA.includes(tipoMovimiento) && !proveedorId) || 
+           (MOVIMIENTOS_INGRESO_MERCANCIA.includes(tipoMovimiento) && !ubicacionInput) ||
+           (MOVIMIENTOS_INGRESO_MERCANCIA.includes(tipoMovimiento) && tipoIngreso === 'caja' && !cajaInput.trim()) ||
+           ((tipoMovimiento === 'devolucion' || tipoMovimiento === 'retiro_full') && !canalId) ||
+           ((tipoMovimiento === 'devolucion' || tipoMovimiento === 'retiro_full') && !ubicacionInput) ||
+           (tipoMovimiento === 'ventas' && !canalId);
+  }, [buscandoProducto, tipoMovimiento, proveedorId, ubicacionInput, tipoIngreso, cajaInput, canalId]);
+
+  // Memoizar autoFocus para evitar recalcular en cada render
+  const shouldAutoFocusSku = useMemo(() => {
+    return (MOVIMIENTOS_INGRESO_MERCANCIA.includes(tipoMovimiento) && tipoIngreso === 'suelto') ||
+           (MOVIMIENTOS_INGRESO_MERCANCIA.includes(tipoMovimiento) && tipoIngreso === 'caja' && !!cajaInput.trim()) ||
+           (tipoMovimiento === 'devolucion' || tipoMovimiento === 'retiro_full') ||
+           tipoMovimiento === 'ventas';
+  }, [tipoMovimiento, tipoIngreso, cajaInput]);
+
+  // Efecto optimizado para auto-buscar solo cuando es escáner
+  // IMPORTANTE: Solo se ejecuta cuando debouncedSkuInput cambia (después del debounce de 250ms)
+  useEffect(() => {
+    // Solo buscar automáticamente si:
+    // 1. Es escáner detectado
+    // 2. Tiene al menos 8 caracteres (SKU/EAN completo)
+    // 3. No está buscando ya
+    // 4. El valor no está vacío
+    if (scannerDetectedRef.current && 
+        debouncedSkuInput.length >= 8 && 
+        !buscandoProducto &&
+        debouncedSkuInput.trim()) {
+      // Delay reducido para escáneres rápidos (100ms en lugar de 150ms)
+      const timer = setTimeout(() => {
+        // Verificar nuevamente antes de buscar (puede haber cambiado)
+        if (scannerDetectedRef.current && 
+            debouncedSkuInput.length >= 8 && 
+            !buscandoProducto &&
+            debouncedSkuInput.trim()) {
+          buscarProducto(debouncedSkuInput);
+        }
+      }, 100);
+      
+      return () => clearTimeout(timer);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [debouncedSkuInput]); // Solo depende del valor con debounce (se ejecuta después de 250ms de inactividad)
+
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter') {
       e.preventDefault();
       buscarProducto(skuInput);
+    }
+    // Esc para limpiar búsqueda
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      limpiarBusqueda();
+    }
+  };
+
+  // ==========================================
+  // ATAJOS DE TECLADO PARA CANTIDAD
+  // ==========================================
+  const handleKeyDownCantidad = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    // Enter: Agregar automáticamente si hay valores válidos
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      
+      // Validar que hay producto encontrado
+      if (!productoEncontrado) {
+        setErrorProducto('Primero busca un producto');
+        return;
+      }
+      
+      // Validar que hay cantidad
+      const cantidad = parseInt(cantidadInput);
+      if (!cantidadInput.trim() || isNaN(cantidad) || cantidad <= 0) {
+        setErrorProducto('Ingresa una cantidad válida');
+        return;
+      }
+      
+      // Validar ubicación (si aplica)
+      if (!MOVIMIENTOS_SALIDA.includes(tipoMovimiento) && tipoMovimiento !== 'traslado_bodegas') {
+        // No validar ubicación si es salida_full/consigna por caja o suelto (se toma automáticamente)
+        const esSalidaFullConsigna = (tipoMovimiento === 'salida_full' || tipoMovimiento === 'salida_consigna' || tipoMovimiento === 'salida_consigna_bw');
+        if (!ubicacionInput && !(esSalidaFullConsigna && (tipoIngreso === 'caja' || tipoIngreso === 'suelto'))) {
+          setErrorProducto('Selecciona una ubicación');
+          return;
+        }
+      }
+      
+      // Si todo está bien, agregar
+      handleAddItem();
+    }
+    
+    // Ctrl + Enter: Agregar y limpiar para siguiente producto
+    if (e.key === 'Enter' && e.ctrlKey) {
+      e.preventDefault();
+      
+      if (productoEncontrado && cantidadInput.trim()) {
+        const cantidad = parseInt(cantidadInput);
+        if (!isNaN(cantidad) && cantidad > 0) {
+          handleAddItem();
+          // El limpiar ya está en handleAddItem, pero forzamos focus en SKU
+          setTimeout(() => {
+            const skuInputElement = document.querySelector('input[placeholder*="Escanea o escribe el código"]') as HTMLInputElement;
+            if (skuInputElement) {
+              skuInputElement.focus();
+            }
+          }, 100);
+        }
+      }
     }
   };
 
@@ -720,7 +1513,10 @@ export function Movements() {
     setErrorProducto(null);
     setCantidadInput('');
     setUbicacionInput('');
-    setUbicacionDestinoInput('');
+    // Para traslados entre bodegas, mantener la ubicación destino fija para escanear varias cajas/productos
+    if (tipoMovimiento !== 'traslado_bodegas') {
+      setUbicacionDestinoInput('');
+    }
     setCajaInput('');
     setStockDisponible(null);
     setUbicacionRecomendada(null);
@@ -864,6 +1660,176 @@ export function Movements() {
         
         // Auto-seleccionar ubicación de la caja
         setUbicacionInput(response.data.caja.id_ubicacion.toString());
+
+        // ==========================================
+        // LÓGICA ESPECIAL PARA TRASLADO ENTRE BODEGAS + CAJA
+        // Mueve la caja completa (incluyendo cajas mixtas) de origen a destino
+        // ==========================================
+        if (tipoMovimiento === 'traslado_bodegas' && tipoIngreso === 'caja' && response.data) {
+          // Validar que exista ubicación de destino
+          if (!ubicacionDestinoInput) {
+            setError('Selecciona primero la ubicación de destino en la sección de Configuración');
+            setLoading(false);
+            return;
+          }
+
+          const idDestino = Number(ubicacionDestinoInput);
+
+          // Validar que origen y destino sean diferentes
+          if (idDestino === response.data.caja.id_ubicacion) {
+            setError('La ubicación de destino debe ser diferente a la de origen');
+            setLoading(false);
+            return;
+          }
+
+          const ubicacionDestino = ubicaciones.find(u => u.id_ubicacion === idDestino);
+          if (!ubicacionDestino) {
+            setError('Ubicación de destino no válida');
+            setLoading(false);
+            return;
+          }
+
+          const caja = response.data.caja;
+          const productosEnCaja = response.data.productos || [];
+
+          if (!caja) {
+            setError('Información de la caja no disponible');
+            setLoading(false);
+            return;
+          }
+
+          if (productosEnCaja.length === 0) {
+            setError('⚠️ La caja está vacía o no tiene productos para trasladar');
+            setLoading(false);
+            return;
+          }
+
+          // Crear items por cada producto en la caja (incluye cajas mixtas)
+          const nuevosItemsCaja: MovementItem[] = productosEnCaja.map((producto, index) => ({
+            id: Date.now() + index,
+            sku: producto.sku,
+            ean: producto.ean,
+            descripcion: producto.descripcion,
+            marca: undefined, // ProductoEnCaja no incluye marca
+            modelo: undefined, // ProductoEnCaja no incluye modelo
+            cantidad: producto.cantidad, // Se mueve toda la cantidad registrada en la caja
+            ubicacion_id: caja.id_ubicacion,
+            ubicacion_nombre: caja.ubicacion_nombre,
+            ubicacion_destino_id: ubicacionDestino.id_ubicacion,
+            ubicacion_destino_nombre: ubicacionDestino.nombre,
+            caja_codigo: caja.codigo_caja,
+            caja_id: caja.id_caja,
+            tipo_stock: 'general',
+            stock_actual: producto.cantidad,
+            disponibilidad_futura: producto.cantidad,
+            id_producto: producto.id_producto
+          }));
+
+          // Mezclar con la lista temporal, sumando cantidades si ya existe el mismo SKU/origen/destino/caja/tipo_stock
+          const itemsActualizados: MovementItem[] = [...tempItems];
+
+          nuevosItemsCaja.forEach((nuevo) => {
+            const existingIndex = itemsActualizados.findIndex(item =>
+              item.sku === nuevo.sku &&
+              item.ubicacion_id === nuevo.ubicacion_id &&
+              item.ubicacion_destino_id === nuevo.ubicacion_destino_id &&
+              item.caja_codigo === nuevo.caja_codigo &&
+              item.tipo_stock === nuevo.tipo_stock
+            );
+
+            if (existingIndex !== -1) {
+              const existente = itemsActualizados[existingIndex];
+              itemsActualizados[existingIndex] = {
+                ...existente,
+                cantidad: existente.cantidad + nuevo.cantidad
+              };
+            } else {
+              itemsActualizados.push(nuevo);
+            }
+          });
+
+          setTempItems(itemsActualizados);
+          setSuccess(`✅ Caja ${caja.codigo_caja} agregada al traslado (${productosEnCaja.length} producto(s))`);
+
+          // Limpiar campos relacionados con la caja (mantener ubicación destino fija)
+          setCajaInput('');
+          setCajaEncontrada(null);
+          setProductosCaja([]);
+          setProductoSeleccionadoCaja(null);
+          setProductoEncontrado(null);
+
+          setLoading(false);
+          setTimeout(() => setSuccess(null), 4000);
+          return; // Salir temprano para no ejecutar la lógica normal
+        }
+        
+        // ==========================================
+        // LÓGICA ESPECIAL PARA SALIDA_FULL Y CONSIGNAS
+        // ==========================================
+        if ((tipoMovimiento === 'salida_full' || tipoMovimiento === 'salida_consigna' || tipoMovimiento === 'salida_consigna_bw') && tipoIngreso === 'caja' && response.data) {
+          // Si es caja mixta, mostrar modal bloqueante para seleccionar productos
+          if (response.data.es_mixta && response.data.productos.length > 1) {
+            setCajaMixtaData({
+              caja: response.data.caja,
+              productos: response.data.productos
+            });
+            
+            // Inicializar selección: todos seleccionados por defecto con cantidad total
+            const seleccionInicial = new Map<number, { seleccionado: boolean; cantidad: number; maxCantidad: number }>();
+            response.data.productos.forEach(producto => {
+              seleccionInicial.set(producto.id_producto, {
+                seleccionado: true,
+                cantidad: producto.cantidad,
+                maxCantidad: producto.cantidad
+              });
+            });
+            setProductosSeleccionadosCajaMixta(seleccionInicial);
+            setShowModalCajaMixtaSalida(true);
+            
+            // Limpiar input de caja
+            setCajaInput('');
+            
+            return; // Salir temprano para no ejecutar la lógica normal
+          }
+          
+          // Si NO es mixta (solo 1 producto), agregar directamente
+          const nuevosItems: MovementItem[] = response.data.productos.map((producto, index) => ({
+            id: Date.now() + index,
+            sku: producto.sku,
+            ean: producto.ean,
+            descripcion: producto.descripcion,
+            marca: undefined, // ProductoEnCaja no incluye marca
+            modelo: undefined, // ProductoEnCaja no incluye modelo
+            cantidad: producto.cantidad, // Cantidad total por defecto, editable
+            ubicacion_id: response.data!.caja.id_ubicacion,
+            ubicacion_nombre: response.data!.caja.ubicacion_nombre,
+            caja_codigo: response.data!.caja.codigo_caja,
+            caja_id: response.data!.caja.id_caja,
+            tipo_stock: 'general',
+            stock_actual: producto.cantidad, // Stock actual = cantidad en la caja
+            disponibilidad_futura: producto.cantidad, // Se calculará después
+            id_producto: producto.id_producto
+          }));
+          
+          setTempItems([...tempItems, ...nuevosItems]);
+          
+          // Mostrar modal no bloqueante con información de la caja
+          if (response.data) {
+            setInfoCajaData({
+              codigo_caja: response.data.caja.codigo_caja,
+              productos: response.data.productos
+            });
+          }
+          setShowInfoCaja(true);
+          
+          // Limpiar input de caja
+          setCajaInput('');
+          
+          setSuccess(`✅ Caja ${response.data.caja.codigo_caja} agregada con ${response.data.productos.length} producto(s). Puedes editar las cantidades en la lista.`);
+          setTimeout(() => setSuccess(null), 4000);
+          
+          return; // Salir temprano para no ejecutar la lógica normal
+        }
         
         // Si es caja mixta (más de 1 producto), mostrar modal de selección
         if (response.data.es_mixta) {
@@ -891,7 +1857,7 @@ export function Movements() {
       } else {
         // Si response.success es false, usar el mensaje del response
         const errorMessage = response?.message || 'Caja no encontrada';
-        const errorCode = (response as any)?.error;
+        const errorCode = (response as { error?: string } | undefined)?.error;
         
         if (errorCode === 'NOT_FOUND') {
           setError('❌ Caja no encontrada. Verifica el código de la caja.');
@@ -907,7 +1873,7 @@ export function Movements() {
       console.error('Error al buscar caja:', error);
       
       // Manejar errores de red o del servidor
-      const errorResponse = (error as any)?.response?.data;
+      const errorResponse = (error as { response?: { data?: { error?: string; message?: string } } } | undefined)?.response?.data;
       if (errorResponse) {
         const errorCode = errorResponse.error;
         if (errorCode === 'NOT_FOUND') {
@@ -1091,7 +2057,7 @@ export function Movements() {
     }
 
     // En movimientos de salida y traslados, la ubicación ORIGEN se auto-selecciona
-    let ubicacionFinal: Ubicacion;
+    let ubicacionFinal: Ubicacion | undefined;
     
     if (MOVIMIENTOS_SALIDA.includes(tipoMovimiento) || tipoMovimiento === 'traslado_bodegas') {
       // Para Salida/Traslado + Caja, usar la ubicación de la caja encontrada
@@ -1111,38 +2077,140 @@ export function Movements() {
           id_ubicacion: cajaEncontrada.id_ubicacion,
           nombre: cajaEncontrada.ubicacion_nombre
         };
-      } else {
-        // Para Salida + Suelto, usar ubicación recomendada
-        if (!ubicacionRecomendada) {
+      } else if (tipoMovimiento === 'traslado_bodegas' && tipoIngreso === 'suelto') {
+        // 🔄 Traslado de Bodegas con productos SUELTOS:
+        // Elegir automáticamente como ORIGEN la primera bodega que tenga stock suficiente,
+        // sin priorizar Bodega Oficina (id_ubicacion = 4) ni la ubicación destino.
+        if (!stockDisponible || stockDisponible.length === 0) {
           setError('No hay stock disponible para este producto');
           return;
         }
-        
-        // Validar que no exceda el stock disponible
-        if (Number(cantidadInput) > ubicacionRecomendada.cantidad_suelto) {
-          setError(`⚠️ Stock insuficiente. Disponible: ${ubicacionRecomendada.cantidad_suelto} unidades en ${ubicacionRecomendada.ubicacion_nombre}`);
+
+        const cantidadSolicitada = Number(cantidadInput);
+        const origenConSuficiente = stockDisponible.find(
+          (u) => u.cantidad_suelto >= cantidadSolicitada
+        );
+
+        if (!origenConSuficiente) {
+          // Obtener la mejor opción para informar al usuario (máximo disponible)
+          const mejorOrigen = stockDisponible.reduce((max, u) =>
+            u.cantidad_suelto > max.cantidad_suelto ? u : max
+          , stockDisponible[0]);
+
+          setError(
+            `⚠️ Stock insuficiente. Ninguna bodega tiene suficientes productos sueltos. ` +
+            `Máximo disponible: ${mejorOrigen.cantidad_suelto} unidades en ${mejorOrigen.ubicacion_nombre}`
+          );
           return;
         }
+
+        ubicacionFinal = {
+          id_ubicacion: origenConSuficiente.id_ubicacion,
+          nombre: origenConSuficiente.ubicacion_nombre
+        };
+      } else {
+        // Para Salida + Suelto, usar ubicación recomendada
+        // EXCEPCIÓN: salida_full/consigna por suelto usa ubicación recomendada (ya establecida en buscarProducto)
+        const esSalidaFullConsignaSuelto = (tipoMovimiento === 'salida_full' || tipoMovimiento === 'salida_consigna' || tipoMovimiento === 'salida_consigna_bw') && tipoIngreso === 'suelto';
         
+        if (esSalidaFullConsignaSuelto) {
+          // Para salida_full/consigna por suelto, la ubicación ya se estableció en buscarProducto
+          // Si no hay ubicacionRecomendada, significa que no se encontró stock
+          if (!ubicacionRecomendada) {
+            setError('No hay stock disponible para este producto. Busca el producto primero para que el sistema encuentre la ubicación automáticamente.');
+            return;
+          }
+          
+          // Validar que no exceda el stock disponible
+          if (Number(cantidadInput) > ubicacionRecomendada.cantidad_suelto) {
+            setError(`⚠️ Stock insuficiente. Disponible: ${ubicacionRecomendada.cantidad_suelto} unidades en ${ubicacionRecomendada.ubicacion_nombre}`);
+            return;
+          }
+          
+          ubicacionFinal = {
+            id_ubicacion: ubicacionRecomendada.id_ubicacion,
+            nombre: ubicacionRecomendada.ubicacion_nombre
+          };
+        } else {
+          // Para otros movimientos de salida por suelto (incluyendo traslados)
+          if (!ubicacionRecomendada) {
+            setError('No hay stock disponible para este producto');
+            return;
+          }
+          
+          // PARA TRASLADOS: Si hay ubicación destino seleccionada, buscar la ubicación con MÁS stock
+          // que NO sea la ubicación destino (para evitar validar stock en destino)
+          if (tipoMovimiento === 'traslado_bodegas' && ubicacionDestinoInput) {
+            const idDestino = Number(ubicacionDestinoInput);
+            // Buscar la ubicación con más stock suelto que NO sea la destino
+            const ubicacionConMasStock = stockDisponible
+              ?.filter(u => u.id_ubicacion !== idDestino && u.cantidad_suelto > 0)
+              .sort((a, b) => b.cantidad_suelto - a.cantidad_suelto)[0];
+            
+            if (ubicacionConMasStock) {
+              // Validar stock en la ubicación origen (la que tiene más stock, excluyendo destino)
+              if (Number(cantidadInput) > ubicacionConMasStock.cantidad_suelto) {
+                setError(`⚠️ Stock insuficiente. Disponible: ${ubicacionConMasStock.cantidad_suelto} unidades en ${ubicacionConMasStock.ubicacion_nombre}`);
+                return;
+              }
+              
+              ubicacionFinal = {
+                id_ubicacion: ubicacionConMasStock.id_ubicacion,
+                nombre: ubicacionConMasStock.ubicacion_nombre
+              };
+            } else {
+              setError('No hay stock disponible en ubicaciones diferentes a la destino');
+              return;
+            }
+          } else {
+            // Para otros movimientos (no traslados), usar ubicación recomendada normal
+            // Validar que no exceda el stock disponible
+            if (Number(cantidadInput) > ubicacionRecomendada.cantidad_suelto) {
+              setError(`⚠️ Stock insuficiente. Disponible: ${ubicacionRecomendada.cantidad_suelto} unidades en ${ubicacionRecomendada.ubicacion_nombre}`);
+              return;
+            }
+            
+            ubicacionFinal = {
+              id_ubicacion: ubicacionRecomendada.id_ubicacion,
+              nombre: ubicacionRecomendada.ubicacion_nombre
+            };
+          }
+        }
+      }
+    } else {
+      // Para otros movimientos (ingresos, etc.), validar ubicación seleccionada
+      // IMPORTANTE: Para traslados, NUNCA usar ubicacionInput, siempre usar ubicacionRecomendada
+      if (tipoMovimiento === 'traslado_bodegas') {
+        // Para traslados, SIEMPRE usar ubicacionRecomendada (donde está el stock)
+        if (!ubicacionRecomendada) {
+          setError('No hay stock disponible para este producto. Busca el producto primero para que el sistema encuentre la ubicación automáticamente.');
+          return;
+        }
         ubicacionFinal = {
           id_ubicacion: ubicacionRecomendada.id_ubicacion,
           nombre: ubicacionRecomendada.ubicacion_nombre
         };
-      }
-    } else {
-      // Para otros movimientos, validar ubicación seleccionada
-      if (!ubicacionInput) {
-        setError('La ubicación es requerida');
-        return;
-      }
+      } else {
+        // Para otros movimientos, validar ubicación seleccionada
+        if (!ubicacionInput) {
+          setError('La ubicación es requerida');
+          return;
+        }
 
-      const ubicacion = ubicaciones.find(u => u.id_ubicacion === Number(ubicacionInput));
-      if (!ubicacion) {
-        setError('Ubicación no válida');
-        return;
+        const ubicacion = ubicaciones.find(u => u.id_ubicacion === Number(ubicacionInput));
+        if (!ubicacion) {
+          setError('Ubicación no válida');
+          return;
+        }
+        
+        ubicacionFinal = ubicacion;
       }
-      
-      ubicacionFinal = ubicacion;
+    }
+    
+    // Validar que ubicacionFinal esté definida antes de continuar
+    if (!ubicacionFinal) {
+      setError('No se pudo determinar la ubicación. Por favor, busca el producto primero.');
+      return;
     }
 
     if (tipoIngreso === 'caja' && !cajaInput.trim() && !MOVIMIENTOS_SALIDA.includes(tipoMovimiento) && tipoMovimiento !== 'traslado_bodegas') {
@@ -1232,8 +2300,61 @@ export function Movements() {
     console.log('📦 [AGREGAR ITEM] stockGeneral original:', stockGeneral);
     console.log('📦 [AGREGAR ITEM] Item completo:', newItem);
 
-    setTempItems([...tempItems, newItem]);
-    setSuccess(`✅ ${productoEncontrado.descripcion} agregado a la lista`);
+    // ==========================================
+    // MEJORA: SUMAR CANTIDADES SI EL SKU SE REPITE
+    // EXCEPCIÓN: VENTAS siempre crea registros separados (NO sumar)
+    // ==========================================
+    
+    // Para ventas, SIEMPRE agregar como nuevo registro (NO sumar)
+    if (tipoMovimiento === 'ventas') {
+      setTempItems([...tempItems, newItem]);
+      setSuccess(`✅ ${productoEncontrado.descripcion} agregado a la lista (cantidad: ${newItem.cantidad})`);
+    } else {
+      // Para otros movimientos, buscar si ya existe un item con el mismo SKU, ubicación, caja y tipo de stock
+      const itemExistenteIndex = tempItems.findIndex(item => 
+        item.sku === newItem.sku &&
+        item.ubicacion_id === newItem.ubicacion_id &&
+        item.caja_codigo === newItem.caja_codigo &&
+        item.tipo_stock === newItem.tipo_stock &&
+        // Para traslados, también comparar ubicación destino
+        (tipoMovimiento !== 'traslado_bodegas' || item.ubicacion_destino_id === newItem.ubicacion_destino_id)
+      );
+
+      if (itemExistenteIndex !== -1) {
+        // Si existe, sumar las cantidades
+        const itemExistente = tempItems[itemExistenteIndex];
+        const nuevaCantidad = itemExistente.cantidad + newItem.cantidad;
+        
+        // Actualizar el item existente con la nueva cantidad
+        const itemsActualizados = [...tempItems];
+        itemsActualizados[itemExistenteIndex] = {
+          ...itemExistente,
+          cantidad: nuevaCantidad,
+          // Recalcular disponibilidad futura con la nueva cantidad total
+          disponibilidad_futura: calcularDisponibilidadFutura(
+            newItem.sku,
+            nuevaCantidad,
+            tipoMovimiento
+          )
+        };
+        
+        setTempItems(itemsActualizados);
+        setSuccess(`✅ ${productoEncontrado.descripcion} - Cantidad actualizada: ${itemExistente.cantidad} + ${newItem.cantidad} = ${nuevaCantidad}`);
+      } else {
+        // Si no existe, agregar nuevo item
+        setTempItems([...tempItems, newItem]);
+        setSuccess(`✅ ${productoEncontrado.descripcion} agregado a la lista`);
+      }
+    }
+    
+    // Guardar preferencias para este tipo de movimiento (con debounce ya incluido en la función)
+    saveMovementPreferences(tipoMovimiento, {
+      proveedor_id: MOVIMIENTOS_INGRESO_MERCANCIA.includes(tipoMovimiento) ? parseInt(proveedorId) : undefined,
+      canal_id: (MOVIMIENTOS_SALIDA.includes(tipoMovimiento) || tipoMovimiento === 'devolucion' || tipoMovimiento === 'retiro_full') ? parseInt(canalId) : undefined,
+      ubicacion_id: parseInt(ubicacionInput) || undefined,
+      tipo_ingreso: tipoIngreso,
+      tipo_stock: tipoStockInput
+    });
     
     // Limpiar campos y búsqueda
     limpiarBusqueda();
@@ -1260,8 +2381,8 @@ export function Movements() {
       return;
     }
 
-    // Validar canal para movimientos de salida
-    if (MOVIMIENTOS_SALIDA.includes(tipoMovimiento) && !canalId) {
+    // Validar canal para movimientos de salida, devoluciones y retiros de Full
+    if ((MOVIMIENTOS_SALIDA.includes(tipoMovimiento) || tipoMovimiento === 'devolucion' || tipoMovimiento === 'retiro_full') && !canalId) {
       setError('Selecciona un canal');
       return;
     }
@@ -1269,6 +2390,12 @@ export function Movements() {
     // Validar número de envío Full (obligatorio solo para salida_full)
     if (tipoMovimiento === 'salida_full' && !numeroEnvioFull.trim()) {
       setError('Ingresa el número de envío Full');
+      return;
+    }
+
+    // Validar motivo para traslados entre bodegas
+    if (tipoMovimiento === 'traslado_bodegas' && !motivoMovimiento.trim()) {
+      setError('Ingresa el motivo del traslado');
       return;
     }
 
@@ -1280,8 +2407,9 @@ export function Movements() {
         tipo_movimiento: tipoMovimiento,
         tipo_ajuste: tipoAjuste || null,
         id_proveedor: esIngresoMercancia ? parseInt(proveedorId) : null,
-        id_canal: MOVIMIENTOS_SALIDA.includes(tipoMovimiento) ? parseInt(canalId) : null,
+        id_canal: (MOVIMIENTOS_SALIDA.includes(tipoMovimiento) || tipoMovimiento === 'devolucion' || tipoMovimiento === 'retiro_full') ? parseInt(canalId) : null,
         numero_envio_full: numeroEnvioFull.trim() || null,
+        motivo: tipoMovimiento === 'traslado_bodegas' ? motivoMovimiento.trim() : null,
         items: tempItems.map(item => {
           // El id_producto ya está guardado en el item cuando se agregó (línea 1205)
           // Si por alguna razón no está, intentar obtenerlo del array de productos como fallback
@@ -1325,7 +2453,7 @@ export function Movements() {
 
       // Llamar al endpoint de movimientos usando apiClient (para que pase por el interceptor)
       // NOTA: apiClient ya retorna response.data directamente (ver interceptor en client.ts)
-      const result = await apiClient.post('/movements/batch', movimientoData);
+      const result = await apiClient.post('/movements/batch', movimientoData) as CreateMovimientosResponse;
 
       console.log('📦 [GUARDAR MOVIMIENTO] Respuesta del backend:', result);
 
@@ -1336,6 +2464,7 @@ export function Movements() {
         setProveedorId('');
         setCanalId('');
         setNumeroEnvioFull('');
+        setMotivoMovimiento('');
         setTipoMovimiento('ingreso_mercancia');
         setTipoAjuste('');
         setLoading(false);
@@ -1348,18 +2477,18 @@ export function Movements() {
         setError(errorMessage);
         setLoading(false);
       }
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error al guardar movimiento:', error);
       
       // Extraer mensaje de error del backend
       let errorMessage = 'Error al guardar el movimiento';
       
       if (error && typeof error === 'object') {
-        // Si el error viene del interceptor de Axios, ya tiene la estructura correcta
-        if ('message' in error) {
-          errorMessage = error.message;
-        } else if ('response' in error && error.response?.data?.message) {
-          errorMessage = error.response.data.message;
+        const err = error as { message?: string; response?: { data?: { message?: string } } };
+        if (err.message) {
+          errorMessage = err.message;
+        } else if (err.response?.data?.message) {
+          errorMessage = err.response.data.message;
         }
       }
       
@@ -1382,6 +2511,7 @@ export function Movements() {
     setNumeroEnvioFull('');
     setTipoMovimiento('ingreso_mercancia');
     setTipoAjuste('');
+    setMotivoMovimiento('');
     setSkuInput('');
     setCantidadInput('');
     setUbicacionInput('');
@@ -1405,7 +2535,7 @@ export function Movements() {
       const result = await apiClient.patch(`/movements/${movimiento.id_movimiento}`, {
         estado: 'aprobado',
         aprobado_por: authenticatedUser?.id || '' // ID del usuario actual
-      });
+      }) as MovimientoResponse;
 
       console.log('✅ [APROBAR MOVIMIENTO] Respuesta del backend:', result);
 
@@ -1448,7 +2578,7 @@ export function Movements() {
 
       // Llamar al endpoint para rechazar usando apiClient
       // NOTA: apiClient ya retorna response.data directamente (ver interceptor en client.ts)
-      const result = await apiClient.patch(`/movements/${movimiento.id_movimiento}`, payload);
+      const result = await apiClient.patch(`/movements/${movimiento.id_movimiento}`, payload) as MovimientoResponse;
 
       console.log('❌ [RECHAZAR MOVIMIENTO] Respuesta del backend:', result);
 
@@ -1545,9 +2675,10 @@ export function Movements() {
       setSuccess('✅ Reporte descargado exitosamente');
       setTimeout(() => setSuccess(null), 3000);
       
-    } catch (error: any) {
+    } catch (error) {
       console.error('❌ Error al descargar reporte:', error);
-      if (error.response?.status === 400 && error.response?.data?.error === 'NO_DATA') {
+      const err = error as { response?: { status?: number; data?: { error?: string } } };
+      if (err.response?.status === 400 && err.response.data?.error === 'NO_DATA') {
         setError('No hay movimientos aprobados con los filtros seleccionados');
       } else {
         setError('Error al descargar el reporte de movimientos');
@@ -1591,6 +2722,15 @@ export function Movements() {
                 className="dashboard-action-btn-primary"
               >
                 ➕ Nuevo Movimiento
+                <small style={{ 
+                  display: 'block', 
+                  fontSize: '0.7rem', 
+                  marginTop: '4px',
+                  opacity: 0.7,
+                  fontWeight: 'normal'
+                }}>
+                  (Ctrl+Shift+M / Cmd+Shift+M)
+                </small>
               </Button>
             )
           ) : (
@@ -1686,8 +2826,6 @@ export function Movements() {
                         required
                       >
                         <option value="">Selecciona el tipo de ajuste</option>
-                        <option value="cuadrar_stock">🔢 Cuadrar Stock</option>
-                        <option value="reubicar_caja">📍 Reubicar Caja</option>
                         <option value="liberar_productos">🔓 Liberar Productos de Caja</option>
                         <option value="meter_productos">📥 Meter Productos a Caja</option>
                         <option value="cambiar_tipo">🏷️ Cambiar Tipo de Stock (Merma)</option>
@@ -2046,7 +3184,7 @@ export function Movements() {
                           🔍 Buscar
                         </Button>
                       </div>
-                      <small style={{ color: '#64748b', marginTop: '4px', display: 'block' }}>
+                      <small style={{ color: isDarkMode ? '#94a3b8' : '#64748b', marginTop: '4px', display: 'block' }}>
                         📦 Busca la caja que deseas vaciar por abastecimiento
                       </small>
                     </div>
@@ -2067,7 +3205,7 @@ export function Movements() {
                           <h4 style={{ margin: '0 0 4px 0', color: '#9a3412', fontSize: '1.1rem', fontWeight: '700' }}>
                             {cajaEncontrada.codigo_caja}
                           </h4>
-                          <p style={{ margin: 0, color: '#78350f', fontSize: '0.875rem' }}>
+                          <p style={{ margin: 0, color: isDarkMode ? '#fbbf24' : '#78350f', fontSize: '0.875rem' }}>
                             📍 {cajaEncontrada.ubicacion_nombre} • 
                             {cajaEncontrada.es_mixta ? ' 🔀 Caja Mixta' : ' 📦 Caja Simple'} • 
                             {cajaEncontrada.productos?.length || 0} producto{(cajaEncontrada.productos?.length || 0) > 1 ? 's' : ''}
@@ -2082,7 +3220,7 @@ export function Movements() {
                         padding: '12px',
                         marginBottom: '12px'
                       }}>
-                        <p style={{ margin: '0 0 8px 0', fontSize: '0.875rem', fontWeight: '600', color: '#78350f' }}>
+                        <p style={{ margin: '0 0 8px 0', fontSize: '0.875rem', fontWeight: '600', color: isDarkMode ? '#fbbf24' : '#78350f' }}>
                           Contenido de la caja:
                         </p>
                         {cajaEncontrada.productos?.map((prod: ProductoEnCaja, idx: number) => (
@@ -2095,7 +3233,7 @@ export function Movements() {
                           }}>
                             <div>
                               <span style={{ fontWeight: '600', color: '#1e293b' }}>{prod.sku}</span>
-                              <span style={{ color: '#64748b', marginLeft: '8px', fontSize: '0.875rem' }}>
+                              <span style={{ color: isDarkMode ? '#94a3b8' : '#64748b', marginLeft: '8px', fontSize: '0.875rem' }}>
                                 {prod.descripcion}
                               </span>
                             </div>
@@ -2149,7 +3287,7 @@ export function Movements() {
                       <p style={{
                         margin: '12px 0 0 0',
                         fontSize: '0.875rem',
-                        color: '#92400e',
+                        color: isDarkMode ? '#fbbf24' : '#92400e',
                         textAlign: 'center'
                       }}>
                         ⚠️ Esta acción eliminará TODO el contenido y marcará la caja como INACTIVA
@@ -2172,91 +3310,352 @@ export function Movements() {
                 </div>
               )}
 
-              {/* Paso 2: Información del proveedor/origen */}
-              {tipoMovimiento && tipoMovimiento !== 'ajuste' && (
-                <div className="form-section">
-                  <h3 className="section-title">2. Información General</h3>
+              {/* Paso 2: Configuración específica para Traslado entre Bodegas */}
+              {tipoMovimiento === 'traslado_bodegas' && (
+                <div className="form-section" style={{ 
+                  background: isDarkMode ? '#1e293b' : '#f8fafc', 
+                  border: `2px solid ${isDarkMode ? '#475569' : '#e2e8f0'}`, 
+                  borderRadius: '12px', 
+                  padding: '20px',
+                  marginBottom: '20px'
+                }}>
+                  <h3 className="section-title" style={{ color: isDarkMode ? '#e2e8f0' : '#1e293b', marginBottom: '16px' }}>
+                    ⚙️ Configuración del Traslado
+                    <span style={{ 
+                      marginLeft: '8px', 
+                      fontSize: '0.75rem', 
+                      fontWeight: 'normal',
+                      color: isDarkMode ? '#94a3b8' : '#64748b'
+                    }}>
+                      (Esta sección permanece fija hasta guardar)
+                    </span>
+                  </h3>
                   
                   <div className="form-row">
+                    {/* Tipo de Traslado */}
                     <div className="form-group">
-                      <label>
-                        {MOVIMIENTOS_INGRESO_MERCANCIA.includes(tipoMovimiento) && 'Proveedor *'}
-                        {MOVIMIENTOS_SALIDA.includes(tipoMovimiento) && 'Canal de Venta *'}
-                        {tipoMovimiento === 'devolucion' && 'Cliente'}
-                        {tipoMovimiento === 'retiro_full' && 'Plataforma Full'}
-                        {tipoMovimiento === 'traslado_bodegas' && 'Motivo del Traslado'}
-                      </label>
-                      {MOVIMIENTOS_INGRESO_MERCANCIA.includes(tipoMovimiento) ? (
-                        <select
-                          value={proveedorId}
-                          onChange={(e) => setProveedorId(e.target.value)}
-                          className="form-select"
-                          required
-                        >
-                          <option value="">Selecciona un proveedor</option>
-                          {proveedores.map(p => (
-                            <option key={p.id_proveedor} value={p.id_proveedor}>
-                              {p.nombre}
-                            </option>
-                          ))}
-                        </select>
-                      ) : MOVIMIENTOS_SALIDA.includes(tipoMovimiento) ? (
-                        <select
-                          value={canalId}
-                          onChange={(e) => setCanalId(e.target.value)}
-                          className="form-select"
-                          required
-                        >
-                          <option value="">Selecciona un canal</option>
-                          {canales.map(c => (
-                            <option key={c.id_canal} value={c.id_canal}>
-                              {c.nombre}
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        <Input
-                          type="text"
-                          value={proveedorId}
-                          onChange={setProveedorId}
-                          placeholder="Ingresa la información..."
-                        />
-                      )}
+                      <label>Tipo de Traslado *</label>
+                      <div className="radio-group">
+                        <label className="radio-option">
+                          <input
+                            type="radio"
+                            name="tipoIngresoTraslado"
+                            value="suelto"
+                            checked={tipoIngreso === 'suelto'}
+                            onChange={(e) => setTipoIngreso(e.target.value as TipoIngreso)}
+                          />
+                          <span>🏷️ Productos Sueltos</span>
+                        </label>
+                        <label className="radio-option">
+                          <input
+                            type="radio"
+                            name="tipoIngresoTraslado"
+                            value="caja"
+                            checked={tipoIngreso === 'caja'}
+                            onChange={(e) => setTipoIngreso(e.target.value as TipoIngreso)}
+                          />
+                          <span>📦 Caja completa</span>
+                        </label>
+                      </div>
                     </div>
 
-                    {/* Campo de Número de Envío Full (solo para salida_full y retiro_full) */}
-                    {(tipoMovimiento === 'salida_full' || tipoMovimiento === 'retiro_full') && (
+                    {/* Ubicación destino (solo para traslados) */}
+                    <div className="form-group">
+                      <label>Ubicación Destino *</label>
+                      <select
+                        value={ubicacionDestinoInput}
+                        onChange={(e) => setUbicacionDestinoInput(e.target.value)}
+                        className="form-select"
+                        required
+                      >
+                        <option value="">Selecciona ubicación de destino</option>
+                        {ubicaciones.map(u => (
+                          <option key={u.id_ubicacion} value={u.id_ubicacion}>
+                            {u.nombre}
+                          </option>
+                        ))}
+                      </select>
+                      <small style={{ color: isDarkMode ? '#94a3b8' : '#64748b', marginTop: '4px', display: 'block' }}>
+                        📍 La caja/producto se moverá a esta ubicación
+                      </small>
+                    </div>
+
+                    {/* Motivo del traslado */}
+                    <div className="form-group">
+                      <label>Motivo del Traslado *</label>
+                      <Input
+                        type="text"
+                        value={motivoMovimiento}
+                        onChange={setMotivoMovimiento}
+                        placeholder="Ej: Reubicación por venta, reorganización de bodega, optimización de espacio..."
+                      />
+                      <small style={{ color: isDarkMode ? '#94a3b8' : '#64748b', marginTop: '4px', display: 'block', fontSize: '0.75rem' }}>
+                        ✏️ Describe brevemente por qué se realiza este traslado (quedará registrado en el movimiento)
+                      </small>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Paso 2: Sección de Configuración Fija (solo para Ingresos de Mercancía, Devoluciones, Retiros, Ventas, Salida Full y Consignas) */}
+              {(MOVIMIENTOS_INGRESO_MERCANCIA.includes(tipoMovimiento) || tipoMovimiento === 'devolucion' || tipoMovimiento === 'retiro_full' || tipoMovimiento === 'ventas' || tipoMovimiento === 'salida_full' || tipoMovimiento === 'salida_consigna' || tipoMovimiento === 'salida_consigna_bw') && (
+                <div className="form-section" style={{ 
+                  background: isDarkMode ? '#1e293b' : '#f8fafc', 
+                  border: `2px solid ${isDarkMode ? '#475569' : '#e2e8f0'}`, 
+                  borderRadius: '12px', 
+                  padding: '20px',
+                  marginBottom: '20px'
+                }}>
+                  <h3 className="section-title" style={{ color: isDarkMode ? '#e2e8f0' : '#1e293b', marginBottom: '16px' }}>
+                    ⚙️ Configuración del Movimiento
+                    <span style={{ 
+                      marginLeft: '8px', 
+                      fontSize: '0.75rem', 
+                      fontWeight: 'normal',
+                      color: isDarkMode ? '#94a3b8' : '#64748b'
+                    }}>
+                      (Esta sección permanece fija hasta guardar)
+                    </span>
+                  </h3>
+                  
+                  <div className="form-row">
+                    {/* Proveedor (solo para ingresos) */}
+                    {MOVIMIENTOS_INGRESO_MERCANCIA.includes(tipoMovimiento) && (
                       <div className="form-group">
-                        <label>Número de Envío Full {tipoMovimiento === 'salida_full' ? '*' : ''}</label>
-                        <Input
+                        <label>Proveedor *</label>
+                        <>
+                          {/* Botones rápidos para proveedores frecuentes (top 3) */}
+                          {proveedores.length > 0 && (
+                            <div style={{ 
+                              display: 'flex', 
+                              gap: '8px', 
+                              marginBottom: '8px',
+                              flexWrap: 'wrap'
+                            }}>
+                              {proveedores.slice(0, 3).map(prov => {
+                                const isSelected = proveedorId === prov.id_proveedor.toString();
+                                return (
+                                  <button
+                                    key={prov.id_proveedor}
+                                    type="button"
+                                    onClick={() => setProveedorId(prov.id_proveedor.toString())}
+                                    style={{
+                                      padding: '8px 16px',
+                                      fontSize: '0.875rem',
+                                      fontWeight: '600',
+                                      background: isSelected 
+                                        ? '#10b981' 
+                                        : (isDarkMode ? '#334155' : '#e5e7eb'),
+                                      color: isSelected 
+                                        ? 'white' 
+                                        : (isDarkMode ? '#e2e8f0' : '#374151'),
+                                      border: `2px solid ${isSelected 
+                                        ? '#059669' 
+                                        : (isDarkMode ? '#475569' : '#d1d5db')}`,
+                                      borderRadius: '8px',
+                                      cursor: 'pointer',
+                                      transition: 'all 0.2s',
+                                      flex: '1',
+                                      minWidth: '100px'
+                                    }}
+                                    title={`Seleccionar ${prov.nombre}`}
+                                  >
+                                    📦 {prov.nombre}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                          
+                          {/* Selector de proveedor (siempre disponible) */}
+                          <select
+                            value={proveedorId}
+                            onChange={handleProveedorChange}
+                            className="form-select"
+                            required
+                          >
+                            <option value="">Selecciona un proveedor</option>
+                            {proveedores.map(p => (
+                              <option key={p.id_proveedor} value={p.id_proveedor}>
+                                {p.nombre}
+                              </option>
+                            ))}
+                          </select>
+                        </>
+                      </div>
+                    )}
+
+                    {/* Canal (para devoluciones, retiros, ventas, salida_full y consignas) */}
+                    {(tipoMovimiento === 'devolucion' || tipoMovimiento === 'retiro_full' || tipoMovimiento === 'ventas' || tipoMovimiento === 'salida_full' || tipoMovimiento === 'salida_consigna' || tipoMovimiento === 'salida_consigna_bw') && (
+                      <div className="form-group">
+                        <label>Canal de Venta *</label>
+                        <>
+                          {/* Botones rápidos para canales frecuentes */}
+                          <div style={{ 
+                            display: 'flex', 
+                            gap: '8px', 
+                            marginBottom: '8px',
+                            flexWrap: 'wrap'
+                          }}>
+                            {(() => {
+                              const canalML = canales.find(c => c.nombre.toLowerCase().includes('mercado') || c.nombre.toLowerCase().includes('ml'));
+                              const canalLiverpool = canales.find(c => c.nombre.toLowerCase().includes('liverpool'));
+                              const canalAmazon = canales.find(c => c.nombre.toLowerCase().includes('amazon'));
+                              
+                              return (
+                                <>
+                                  {canalML && (() => {
+                                    const isSelected = canalId === canalML.id_canal.toString();
+                                    return (
+                                      <button
+                                        type="button"
+                                        onClick={() => setCanalId(canalML.id_canal.toString())}
+                                        style={{
+                                          padding: '8px 16px',
+                                          fontSize: '0.875rem',
+                                          fontWeight: '600',
+                                          background: isSelected ? '#3b82f6' : (isDarkMode ? '#334155' : '#e5e7eb'),
+                                          color: isSelected ? 'white' : (isDarkMode ? '#e2e8f0' : '#374151'),
+                                          border: `2px solid ${isSelected ? '#2563eb' : (isDarkMode ? '#475569' : '#d1d5db')}`,
+                                          borderRadius: '8px',
+                                          cursor: 'pointer',
+                                          transition: 'all 0.2s',
+                                          flex: '1',
+                                          minWidth: '100px'
+                                        }}
+                                        title={`Seleccionar ${canalML.nombre}`}
+                                      >
+                                        🛒 {canalML.nombre}
+                                      </button>
+                                    );
+                                  })()}
+                                  {canalLiverpool && (() => {
+                                    const isSelected = canalId === canalLiverpool.id_canal.toString();
+                                    return (
+                                      <button
+                                        type="button"
+                                        onClick={() => setCanalId(canalLiverpool.id_canal.toString())}
+                                        style={{
+                                          padding: '8px 16px',
+                                          fontSize: '0.875rem',
+                                          fontWeight: '600',
+                                          background: isSelected ? '#3b82f6' : (isDarkMode ? '#334155' : '#e5e7eb'),
+                                          color: isSelected ? 'white' : (isDarkMode ? '#e2e8f0' : '#374151'),
+                                          border: `2px solid ${isSelected ? '#2563eb' : (isDarkMode ? '#475569' : '#d1d5db')}`,
+                                          borderRadius: '8px',
+                                          cursor: 'pointer',
+                                          transition: 'all 0.2s',
+                                          flex: '1',
+                                          minWidth: '100px'
+                                        }}
+                                        title={`Seleccionar ${canalLiverpool.nombre}`}
+                                      >
+                                        🏪 {canalLiverpool.nombre}
+                                      </button>
+                                    );
+                                  })()}
+                                  {canalAmazon && (() => {
+                                    const isSelected = canalId === canalAmazon.id_canal.toString();
+                                    return (
+                                      <button
+                                        type="button"
+                                        onClick={() => setCanalId(canalAmazon.id_canal.toString())}
+                                        style={{
+                                          padding: '8px 16px',
+                                          fontSize: '0.875rem',
+                                          fontWeight: '600',
+                                          background: isSelected ? '#3b82f6' : (isDarkMode ? '#334155' : '#e5e7eb'),
+                                          color: isSelected ? 'white' : (isDarkMode ? '#e2e8f0' : '#374151'),
+                                          border: `2px solid ${isSelected ? '#2563eb' : (isDarkMode ? '#475569' : '#d1d5db')}`,
+                                          borderRadius: '8px',
+                                          cursor: 'pointer',
+                                          transition: 'all 0.2s',
+                                          flex: '1',
+                                          minWidth: '100px'
+                                        }}
+                                        title={`Seleccionar ${canalAmazon.nombre}`}
+                                      >
+                                        📦 {canalAmazon.nombre}
+                                      </button>
+                                    );
+                                  })()}
+                                </>
+                              );
+                            })()}
+                          </div>
+                          
+                          {/* Selector de canal (siempre disponible) */}
+                          <select
+                            value={canalId}
+                            onChange={handleCanalChange}
+                            className="form-select"
+                            required
+                          >
+                            <option value="">Selecciona un canal</option>
+                            {canales.map(c => (
+                              <option key={c.id_canal} value={c.id_canal}>
+                                {c.nombre}
+                              </option>
+                            ))}
+                          </select>
+                        </>
+                      </div>
+                    )}
+
+                    {/* Número de Envío Full (solo para salida_full) */}
+                    {tipoMovimiento === 'salida_full' && (
+                      <div className="form-group">
+                        <label>Número de Envío Full *</label>
+                        <input
                           type="text"
                           value={numeroEnvioFull}
-                          onChange={setNumeroEnvioFull}
-                          placeholder={
-                            tipoMovimiento === 'salida_full' 
-                              ? 'Ej: AMZ-FBA-2025-001234' 
-                              : 'Ej: AMZ-FBA-2025-001234 (si es retiro de un envío específico)'
-                          }
-                          required={tipoMovimiento === 'salida_full'}
+                          onChange={(e) => setNumeroEnvioFull(e.target.value)}
+                          placeholder="Ej: AMZ123456789"
+                          className="form-input"
+                          required
                         />
-                        <small style={{ color: '#64748b', marginTop: '4px', display: 'block' }}>
-                          {tipoMovimiento === 'salida_full' 
-                            ? '📦 Número de envío proporcionado por Amazon/ML' 
-                            : '🔙 Opcional: Si es retiro de un envío específico'}
+                        <small style={{ display: 'block', marginTop: '4px', color: isDarkMode ? '#94a3b8' : '#64748b', fontSize: '0.75rem' }}>
+                          💡 Ingresa el número de envío de Full (Amazon/ML)
                         </small>
                       </div>
                     )}
 
-                    {/* Mostrar tipo de ingreso/salida para ciertos movimientos */}
-                    {(MOVIMIENTOS_INGRESO_MERCANCIA.includes(tipoMovimiento) ||
-                      tipoMovimiento === 'devolucion' || 
-                      tipoMovimiento === 'retiro_full' ||
-                      tipoMovimiento === 'traslado_bodegas' ||
-                      MOVIMIENTOS_SALIDA.includes(tipoMovimiento)) && (
+                    {/* Tipo de Salida (solo para salida_full y consignas) */}
+                    {(tipoMovimiento === 'salida_full' || tipoMovimiento === 'salida_consigna' || tipoMovimiento === 'salida_consigna_bw') && (
                       <div className="form-group">
-                        <label>
-                          {MOVIMIENTOS_SALIDA.includes(tipoMovimiento) ? 'Tipo de Salida *' : (tipoMovimiento === 'traslado_bodegas' ? 'Tipo de Traslado *' : 'Tipo de Ingreso *')}
-                        </label>
+                        <label>Tipo de Salida *</label>
+                        <div className="radio-group">
+                          <label className="radio-option">
+                            <input
+                              type="radio"
+                              name="tipoSalida"
+                              value="suelto"
+                              checked={tipoIngreso === 'suelto'}
+                              onChange={(e) => setTipoIngreso(e.target.value as TipoIngreso)}
+                            />
+                            <span>🏷️ Productos Sueltos</span>
+                          </label>
+                          <label className="radio-option">
+                            <input
+                              type="radio"
+                              name="tipoSalida"
+                              value="caja"
+                              checked={tipoIngreso === 'caja'}
+                              onChange={(e) => setTipoIngreso(e.target.value as TipoIngreso)}
+                            />
+                            <span>📦 Cajas</span>
+                          </label>
+                        </div>
+                        <small style={{ display: 'block', marginTop: '4px', color: isDarkMode ? '#94a3b8' : '#64748b', fontSize: '0.75rem' }}>
+                          💡 Para cajas: ingresa el número de caja y se agregarán todos los productos con cantidad editable
+                        </small>
+                      </div>
+                    )}
+
+                    {/* Tipo de Ingreso (solo para ingresos, ventas siempre suelto) */}
+                    {MOVIMIENTOS_INGRESO_MERCANCIA.includes(tipoMovimiento) && (
+                      <div className="form-group">
+                        <label>Tipo de Ingreso *</label>
                         <div className="radio-group">
                           <label className="radio-option">
                             <input
@@ -2276,34 +3675,576 @@ export function Movements() {
                               checked={tipoIngreso === 'caja'}
                               onChange={(e) => setTipoIngreso(e.target.value as TipoIngreso)}
                             />
-                            <span>📦 Caja con Productos</span>
+                            <span>📦 Cajas</span>
                           </label>
+                        </div>
+                        <small style={{ display: 'block', marginTop: '4px', color: isDarkMode ? '#94a3b8' : '#64748b', fontSize: '0.75rem' }}>
+                          💡 Para cajas: ingresa el código de caja y luego escanea productos para agregarlos
+                        </small>
+                      </div>
+                    )}
+                    
+                    {/* Indicador para devoluciones, retiros y ventas (siempre sueltos) */}
+                    {(tipoMovimiento === 'devolucion' || tipoMovimiento === 'retiro_full' || tipoMovimiento === 'ventas') && (
+                      <div className="form-group">
+                        <label>Tipo de Ingreso</label>
+                        <div style={{
+                          padding: '12px',
+                          background: isDarkMode ? '#064e3b' : '#f0fdf4',
+                          border: `2px solid ${isDarkMode ? '#10b981' : '#86efac'}`,
+                          borderRadius: '8px',
+                          fontSize: '0.875rem',
+                          color: isDarkMode ? '#6ee7b7' : '#166534'
+                        }}>
+                          <strong>🏷️ Solo Productos Sueltos</strong>
+                          <div style={{ marginTop: '4px', fontSize: '0.8rem', opacity: 0.9 }}>
+                            {tipoMovimiento === 'ventas' 
+                              ? 'Las ventas solo consideran stock suelto (sin caja)'
+                              : 'Las devoluciones y retiros de Full solo aceptan productos sueltos'}
+                          </div>
                         </div>
                       </div>
                     )}
 
-                    {/* Ubicación destino (solo para traslados) */}
-                    {tipoMovimiento === 'traslado_bodegas' && (
+                    {/* Ubicación - Automática e inteligente para salida_full/consigna */}
+                    {!((tipoMovimiento === 'salida_full' || tipoMovimiento === 'salida_consigna' || tipoMovimiento === 'salida_consigna_bw') && (tipoIngreso === 'caja' || tipoIngreso === 'suelto')) && !(tipoMovimiento === 'ventas') && tipoMovimiento !== 'traslado_bodegas' && (
                       <div className="form-group">
-                        <label>Ubicación Destino *</label>
+                        <label>
+                          Ubicación *
+                          {ubicacionInput && (
+                            <span style={{ 
+                              marginLeft: '8px', 
+                              fontSize: '0.75rem', 
+                              color: '#059669',
+                              fontWeight: 'normal'
+                            }}>
+                              ✓ Auto-seleccionada
+                            </span>
+                          )}
+                        </label>
                         <select
-                          value={ubicacionDestinoInput}
-                          onChange={(e) => setUbicacionDestinoInput(e.target.value)}
+                          value={ubicacionInput}
+                          onChange={handleUbicacionChange}
                           className="form-select"
                           required
-                        >
-                          <option value="">Selecciona ubicación de destino</option>
-                          {ubicaciones.map(u => (
-                            <option key={u.id_ubicacion} value={u.id_ubicacion}>
-                              {u.nombre}
-                            </option>
-                          ))}
-                        </select>
-                        <small style={{ color: '#64748b', marginTop: '4px', display: 'block' }}>
-                          📍 La caja/producto se moverá a esta ubicación
+                            style={{
+                              borderColor: ubicacionInput ? (isDarkMode ? '#10b981' : '#10b981') : undefined,
+                              backgroundColor: ubicacionInput ? (isDarkMode ? '#064e3b' : '#f0fdf4') : undefined
+                            }}
+                          >
+                            <option value="">Selecciona ubicación</option>
+                            {ubicaciones.map(u => (
+                              <option key={u.id_ubicacion} value={u.id_ubicacion}>
+                                {u.nombre} {u.id_ubicacion === 4 ? '⭐' : ''}
+                              </option>
+                            ))}
+                          </select>
+                      </div>
+                    )}
+                    
+                    {/* Para ventas: ubicación fija (ID 4 - Bodega Oficina) */}
+                    {tipoMovimiento === 'ventas' && (
+                      <div className="form-group">
+                        <label>
+                          Ubicación *
+                          <span style={{ 
+                            marginLeft: '8px', 
+                            fontSize: '0.75rem', 
+                            color: '#059669',
+                            fontWeight: 'normal'
+                          }}>
+                            ✓ Fija (Bodega Oficina)
+                          </span>
+                        </label>
+                        <div style={{
+                          padding: '12px',
+                          background: isDarkMode ? '#064e3b' : '#f0fdf4',
+                          border: `2px solid ${isDarkMode ? '#10b981' : '#86efac'}`,
+                          borderRadius: '8px',
+                          fontSize: '0.875rem',
+                          color: isDarkMode ? '#6ee7b7' : '#166534',
+                          fontWeight: '600'
+                        }}>
+                          📍 Bodega Oficina (ID: 4)
+                          <div style={{ marginTop: '4px', fontSize: '0.75rem', opacity: 0.9 }}>
+                            Ubicación fija para ventas
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                    
+                    {/* Para salida_full/consigna: ubicación automática e inteligente */}
+                    {(tipoMovimiento === 'salida_full' || tipoMovimiento === 'salida_consigna' || tipoMovimiento === 'salida_consigna_bw') && (
+                      <div className="form-group">
+                        <label>
+                          Ubicación
+                          <span style={{ 
+                            marginLeft: '8px', 
+                            fontSize: '0.75rem', 
+                            color: '#059669',
+                            fontWeight: 'normal'
+                          }}>
+                            ✓ Automática e Inteligente
+                          </span>
+                        </label>
+                        <div style={{
+                          padding: '12px',
+                          background: isDarkMode ? '#064e3b' : '#f0fdf4',
+                          border: `2px solid ${isDarkMode ? '#10b981' : '#86efac'}`,
+                          borderRadius: '8px',
+                          fontSize: '0.875rem',
+                          color: isDarkMode ? '#6ee7b7' : '#166534'
+                        }}>
+                          {tipoIngreso === 'caja' ? (
+                            <>
+                              <strong>📍 Se tomará de la caja</strong>
+                              <div style={{ marginTop: '4px', fontSize: '0.8rem', opacity: 0.9 }}>
+                                La ubicación se determinará automáticamente al buscar la caja
+                              </div>
+                            </>
+                          ) : (
+                            <>
+                              <strong>📍 Selección Automática Inteligente</strong>
+                              <div style={{ marginTop: '4px', fontSize: '0.8rem', opacity: 0.9 }}>
+                                El sistema buscará primero en Bodega Oficina (ID: 4). Si no hay stock, buscará automáticamente en otras ubicaciones.
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+              
+              {/* Paso 2: Información del proveedor/origen (solo para otros movimientos que no son ingresos/devoluciones/retiros/ventas/salida_full/consignas/traslados) */}
+              {tipoMovimiento && tipoMovimiento !== 'ajuste' && !MOVIMIENTOS_INGRESO_MERCANCIA.includes(tipoMovimiento) && tipoMovimiento !== 'devolucion' && tipoMovimiento !== 'retiro_full' && tipoMovimiento !== 'ventas' && tipoMovimiento !== 'salida_full' && tipoMovimiento !== 'salida_consigna' && tipoMovimiento !== 'salida_consigna_bw' && tipoMovimiento !== 'traslado_bodegas' && (
+                <div className="form-section">
+                  <h3 className="section-title">2. Información General</h3>
+                  
+                  <div className="form-row">
+                    <div className="form-group">
+                      <label>
+                        {MOVIMIENTOS_INGRESO_MERCANCIA.includes(tipoMovimiento) && 'Proveedor *'}
+                        {MOVIMIENTOS_SALIDA.includes(tipoMovimiento) && 'Canal de Venta *'}
+                        {tipoMovimiento === 'devolucion' && 'Cliente'}
+                        {tipoMovimiento === 'retiro_full' && 'Plataforma Full'}
+                        {tipoMovimiento === 'traslado_bodegas' && 'Motivo del Traslado'}
+                      </label>
+                      {MOVIMIENTOS_INGRESO_MERCANCIA.includes(tipoMovimiento) ? (
+                        <>
+                          {/* Botones rápidos para proveedores frecuentes (top 3) */}
+                          {proveedores.length > 0 && (
+                            <div style={{ 
+                              display: 'flex', 
+                              gap: '8px', 
+                              marginBottom: '8px',
+                              flexWrap: 'wrap'
+                            }}>
+                              {proveedores.slice(0, 3).map(prov => {
+                                const isSelected = proveedorId === prov.id_proveedor.toString();
+                                return (
+                                  <button
+                                    key={prov.id_proveedor}
+                                    type="button"
+                                    onClick={() => setProveedorId(prov.id_proveedor.toString())}
+                                    style={{
+                                      padding: '8px 16px',
+                                      fontSize: '0.875rem',
+                                      fontWeight: '600',
+                                      background: isSelected 
+                                        ? '#10b981' 
+                                        : (isDarkMode ? '#334155' : '#e5e7eb'),
+                                      color: isSelected 
+                                        ? 'white' 
+                                        : (isDarkMode ? '#e2e8f0' : '#374151'),
+                                      border: `2px solid ${isSelected 
+                                        ? '#059669' 
+                                        : (isDarkMode ? '#475569' : '#d1d5db')}`,
+                                      borderRadius: '8px',
+                                      cursor: 'pointer',
+                                      transition: 'all 0.2s',
+                                      flex: '1',
+                                      minWidth: '100px'
+                                    }}
+                                    title={`Seleccionar ${prov.nombre}`}
+                                  >
+                                    📦 {prov.nombre}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                          
+                          {/* Selector de proveedor (siempre disponible) */}
+                          <select
+                            value={proveedorId}
+                            onChange={handleProveedorChange}
+                            className="form-select"
+                            required
+                          >
+                            <option value="">Selecciona un proveedor</option>
+                            {proveedores.map(p => (
+                              <option key={p.id_proveedor} value={p.id_proveedor}>
+                                {p.nombre}
+                              </option>
+                            ))}
+                          </select>
+                          <small style={{ display: 'block', marginTop: '4px', color: isDarkMode ? '#94a3b8' : '#64748b', fontSize: '0.75rem' }}>
+                            💡 Usa los botones rápidos arriba o selecciona otro proveedor del menú
+                          </small>
+                        </>
+                      ) : MOVIMIENTOS_SALIDA.includes(tipoMovimiento) ? (
+                        <>
+                          {/* Botones rápidos para canales frecuentes */}
+                          <div style={{ 
+                            display: 'flex', 
+                            gap: '8px', 
+                            marginBottom: '8px',
+                            flexWrap: 'wrap'
+                          }}>
+                            {/* Buscar canales frecuentes por nombre (case-insensitive) */}
+                            {(() => {
+                              const canalML = canales.find(c => c.nombre.toLowerCase().includes('mercado') || c.nombre.toLowerCase().includes('ml'));
+                              const canalLiverpool = canales.find(c => c.nombre.toLowerCase().includes('liverpool'));
+                              const canalAmazon = canales.find(c => c.nombre.toLowerCase().includes('amazon'));
+                              
+                              return (
+                                <>
+                                  {canalML && (() => {
+                                    const isSelected = canalId === canalML.id_canal.toString();
+                                    return (
+                                      <button
+                                        type="button"
+                                        onClick={() => setCanalId(canalML.id_canal.toString())}
+                                        style={{
+                                          padding: '8px 16px',
+                                          fontSize: '0.875rem',
+                                          fontWeight: '600',
+                                          background: isSelected ? '#3b82f6' : (isDarkMode ? '#334155' : '#e5e7eb'),
+                                          color: isSelected ? 'white' : (isDarkMode ? '#e2e8f0' : '#374151'),
+                                          border: `2px solid ${isSelected ? '#2563eb' : (isDarkMode ? '#475569' : '#d1d5db')}`,
+                                          borderRadius: '8px',
+                                          cursor: 'pointer',
+                                          transition: 'all 0.2s',
+                                          flex: '1',
+                                          minWidth: '100px'
+                                        }}
+                                        title={`Seleccionar ${canalML.nombre}`}
+                                      >
+                                        🛒 {canalML.nombre}
+                                      </button>
+                                    );
+                                  })()}
+                                  {canalLiverpool && (() => {
+                                    const isSelected = canalId === canalLiverpool.id_canal.toString();
+                                    return (
+                                      <button
+                                        type="button"
+                                        onClick={() => setCanalId(canalLiverpool.id_canal.toString())}
+                                        style={{
+                                          padding: '8px 16px',
+                                          fontSize: '0.875rem',
+                                          fontWeight: '600',
+                                          background: isSelected ? '#3b82f6' : (isDarkMode ? '#334155' : '#e5e7eb'),
+                                          color: isSelected ? 'white' : (isDarkMode ? '#e2e8f0' : '#374151'),
+                                          border: `2px solid ${isSelected ? '#2563eb' : (isDarkMode ? '#475569' : '#d1d5db')}`,
+                                          borderRadius: '8px',
+                                          cursor: 'pointer',
+                                          transition: 'all 0.2s',
+                                          flex: '1',
+                                          minWidth: '100px'
+                                        }}
+                                        title={`Seleccionar ${canalLiverpool.nombre}`}
+                                      >
+                                        🏪 {canalLiverpool.nombre}
+                                      </button>
+                                    );
+                                  })()}
+                                  {canalAmazon && (() => {
+                                    const isSelected = canalId === canalAmazon.id_canal.toString();
+                                    return (
+                                      <button
+                                        type="button"
+                                        onClick={() => setCanalId(canalAmazon.id_canal.toString())}
+                                        style={{
+                                          padding: '8px 16px',
+                                          fontSize: '0.875rem',
+                                          fontWeight: '600',
+                                          background: isSelected ? '#3b82f6' : (isDarkMode ? '#334155' : '#e5e7eb'),
+                                          color: isSelected ? 'white' : (isDarkMode ? '#e2e8f0' : '#374151'),
+                                          border: `2px solid ${isSelected ? '#2563eb' : (isDarkMode ? '#475569' : '#d1d5db')}`,
+                                          borderRadius: '8px',
+                                          cursor: 'pointer',
+                                          transition: 'all 0.2s',
+                                          flex: '1',
+                                          minWidth: '100px'
+                                        }}
+                                        title={`Seleccionar ${canalAmazon.nombre}`}
+                                      >
+                                        📦 {canalAmazon.nombre}
+                                      </button>
+                                    );
+                                  })()}
+                                </>
+                              );
+                            })()}
+                          </div>
+                          
+                          {/* Selector de canal (siempre disponible) */}
+                          <select
+                            value={canalId}
+                            onChange={handleCanalChange}
+                            className="form-select"
+                            required
+                          >
+                            <option value="">Selecciona un canal</option>
+                            {canales.map(c => (
+                              <option key={c.id_canal} value={c.id_canal}>
+                                {c.nombre}
+                              </option>
+                            ))}
+                          </select>
+                          <small style={{ display: 'block', marginTop: '4px', color: isDarkMode ? '#94a3b8' : '#64748b', fontSize: '0.75rem' }}>
+                            💡 Usa los botones rápidos arriba o selecciona otro canal del menú
+                          </small>
+                        </>
+                      ) : tipoMovimiento === 'devolucion' ? (
+                        <>
+                          <Input
+                            type="text"
+                            value={proveedorId}
+                            onChange={setProveedorId}
+                            placeholder="Nombre del cliente (opcional)"
+                          />
+                          <small style={{ display: 'block', marginTop: '4px', color: isDarkMode ? '#94a3b8' : '#64748b', fontSize: '0.75rem' }}>
+                            💡 Campo opcional para identificar el cliente
+                          </small>
+                        </>
+                      ) : tipoMovimiento === 'retiro_full' ? (
+                        <>
+                          <Input
+                            type="text"
+                            value={proveedorId}
+                            onChange={setProveedorId}
+                            placeholder="Plataforma Full (ej: Amazon, ML)"
+                          />
+                          <small style={{ display: 'block', marginTop: '4px', color: isDarkMode ? '#94a3b8' : '#64748b', fontSize: '0.75rem' }}>
+                            💡 Indica de qué plataforma se retiró el producto
+                          </small>
+                        </>
+                      ) : (
+                        <Input
+                          type="text"
+                          value={proveedorId}
+                          onChange={setProveedorId}
+                          placeholder="Ingresa la información..."
+                        />
+                      )}
+                    </div>
+
+                    {/* Campo de Canal para Devoluciones y Retiros de Full */}
+                    {(tipoMovimiento === 'devolucion' || tipoMovimiento === 'retiro_full') && (
+                      <div className="form-group">
+                        <label>
+                          Canal de Venta *
+                          <span style={{ 
+                            marginLeft: '8px', 
+                            fontSize: '0.75rem', 
+                            color: '#059669',
+                            fontWeight: 'normal'
+                          }}>
+                            ✓ Auto-seleccionado
+                          </span>
+                        </label>
+                        <>
+                          {/* Botones rápidos para canales frecuentes */}
+                          <div style={{ 
+                            display: 'flex', 
+                            gap: '8px', 
+                            marginBottom: '8px',
+                            flexWrap: 'wrap'
+                          }}>
+                            {(() => {
+                              const canalML = canales.find(c => c.nombre.toLowerCase().includes('mercado') || c.nombre.toLowerCase().includes('ml'));
+                              const canalLiverpool = canales.find(c => c.nombre.toLowerCase().includes('liverpool'));
+                              const canalAmazon = canales.find(c => c.nombre.toLowerCase().includes('amazon'));
+                              
+                              return (
+                                <>
+                                  {canalML && (() => {
+                                    const isSelected = canalId === canalML.id_canal.toString();
+                                    return (
+                                      <button
+                                        type="button"
+                                        onClick={() => setCanalId(canalML.id_canal.toString())}
+                                        style={{
+                                          padding: '8px 16px',
+                                          fontSize: '0.875rem',
+                                          fontWeight: '600',
+                                          background: isSelected ? '#3b82f6' : (isDarkMode ? '#334155' : '#e5e7eb'),
+                                          color: isSelected ? 'white' : (isDarkMode ? '#e2e8f0' : '#374151'),
+                                          border: `2px solid ${isSelected ? '#2563eb' : (isDarkMode ? '#475569' : '#d1d5db')}`,
+                                          borderRadius: '8px',
+                                          cursor: 'pointer',
+                                          transition: 'all 0.2s',
+                                          flex: '1',
+                                          minWidth: '100px'
+                                        }}
+                                        title={`Seleccionar ${canalML.nombre}`}
+                                      >
+                                        🛒 {canalML.nombre}
+                                      </button>
+                                    );
+                                  })()}
+                                  {canalLiverpool && (() => {
+                                    const isSelected = canalId === canalLiverpool.id_canal.toString();
+                                    return (
+                                      <button
+                                        type="button"
+                                        onClick={() => setCanalId(canalLiverpool.id_canal.toString())}
+                                        style={{
+                                          padding: '8px 16px',
+                                          fontSize: '0.875rem',
+                                          fontWeight: '600',
+                                          background: isSelected ? '#3b82f6' : (isDarkMode ? '#334155' : '#e5e7eb'),
+                                          color: isSelected ? 'white' : (isDarkMode ? '#e2e8f0' : '#374151'),
+                                          border: `2px solid ${isSelected ? '#2563eb' : (isDarkMode ? '#475569' : '#d1d5db')}`,
+                                          borderRadius: '8px',
+                                          cursor: 'pointer',
+                                          transition: 'all 0.2s',
+                                          flex: '1',
+                                          minWidth: '100px'
+                                        }}
+                                        title={`Seleccionar ${canalLiverpool.nombre}`}
+                                      >
+                                        🏪 {canalLiverpool.nombre}
+                                      </button>
+                                    );
+                                  })()}
+                                  {canalAmazon && (() => {
+                                    const isSelected = canalId === canalAmazon.id_canal.toString();
+                                    return (
+                                      <button
+                                        type="button"
+                                        onClick={() => setCanalId(canalAmazon.id_canal.toString())}
+                                        style={{
+                                          padding: '8px 16px',
+                                          fontSize: '0.875rem',
+                                          fontWeight: '600',
+                                          background: isSelected ? '#3b82f6' : (isDarkMode ? '#334155' : '#e5e7eb'),
+                                          color: isSelected ? 'white' : (isDarkMode ? '#e2e8f0' : '#374151'),
+                                          border: `2px solid ${isSelected ? '#2563eb' : (isDarkMode ? '#475569' : '#d1d5db')}`,
+                                          borderRadius: '8px',
+                                          cursor: 'pointer',
+                                          transition: 'all 0.2s',
+                                          flex: '1',
+                                          minWidth: '100px'
+                                        }}
+                                        title={`Seleccionar ${canalAmazon.nombre}`}
+                                      >
+                                        📦 {canalAmazon.nombre}
+                                      </button>
+                                    );
+                                  })()}
+                                </>
+                              );
+                            })()}
+                          </div>
+                          
+                          {/* Selector de canal (siempre disponible) */}
+                          <select
+                            value={canalId}
+                            onChange={handleCanalChange}
+                            className="form-select"
+                            required
+                            style={{
+                              borderColor: canalId ? (isDarkMode ? '#10b981' : '#10b981') : undefined,
+                              backgroundColor: canalId ? (isDarkMode ? '#064e3b' : '#f0fdf4') : undefined
+                            }}
+                          >
+                            <option value="">Selecciona un canal</option>
+                            {canales.map(c => (
+                              <option key={c.id_canal} value={c.id_canal}>
+                                {c.nombre}
+                              </option>
+                            ))}
+                          </select>
+                          <small style={{ display: 'block', marginTop: '4px', color: isDarkMode ? '#94a3b8' : '#64748b', fontSize: '0.75rem' }}>
+                            💡 Usa los botones rápidos arriba o selecciona otro canal del menú
+                          </small>
+                        </>
+                      </div>
+                    )}
+
+                    {/* Campo de Número de Envío Full (solo para retiro_full, salida_full ya está en configuración) */}
+                    {tipoMovimiento === 'retiro_full' && (
+                      <div className="form-group">
+                        <label>Número de Envío Full</label>
+                        <Input
+                          type="text"
+                          value={numeroEnvioFull}
+                          onChange={setNumeroEnvioFull}
+                          placeholder="Ej: AMZ-FBA-2025-001234 (si es retiro de un envío específico)"
+                        />
+                        <small style={{ color: isDarkMode ? '#94a3b8' : '#64748b', marginTop: '4px', display: 'block' }}>
+                          🔙 Opcional: Si es retiro de un envío específico
                         </small>
                       </div>
                     )}
+
+                    {/* Mostrar tipo de ingreso/salida para ciertos movimientos (NO para ventas, salida_full/consigna, siempre sueltos) */}
+                    {(MOVIMIENTOS_INGRESO_MERCANCIA.includes(tipoMovimiento) ||
+                      tipoMovimiento === 'devolucion' || 
+                      tipoMovimiento === 'retiro_full' ||
+                      (MOVIMIENTOS_SALIDA.includes(tipoMovimiento) && tipoMovimiento !== 'ventas' && tipoMovimiento !== 'salida_full' && tipoMovimiento !== 'salida_consigna' && tipoMovimiento !== 'salida_consigna_bw')) && (
+                      <div className="form-group">
+                        <label>
+                          {MOVIMIENTOS_SALIDA.includes(tipoMovimiento) ? 'Tipo de Salida *' : 'Tipo de Ingreso *'}
+                          {(tipoMovimiento === 'devolucion' || tipoMovimiento === 'retiro_full') && (
+                            <span style={{ 
+                              marginLeft: '8px', 
+                              fontSize: '0.75rem', 
+                              color: '#059669',
+                              fontWeight: 'normal'
+                            }}>
+                              (Solo sueltos)
+                            </span>
+                          )}
+                        </label>
+                        <div className="radio-group">
+                          <label className="radio-option">
+                            <input
+                              type="radio"
+                              name="tipoIngreso"
+                              value="suelto"
+                              checked={tipoIngreso === 'suelto'}
+                              onChange={(e) => setTipoIngreso(e.target.value as TipoIngreso)}
+                              disabled={tipoMovimiento === 'devolucion' || tipoMovimiento === 'retiro_full'}
+                            />
+                            <span>🏷️ Productos Sueltos</span>
+                          </label>
+                          <label className="radio-option">
+                            <input
+                              type="radio"
+                              name="tipoIngreso"
+                              value="caja"
+                              checked={tipoIngreso === 'caja'}
+                              onChange={(e) => setTipoIngreso(e.target.value as TipoIngreso)}
+                              disabled={tipoMovimiento === 'devolucion' || tipoMovimiento === 'retiro_full'}
+                            />
+                            <span>📦 Caja con Productos</span>
+                          </label>
+                        </div>
+                        {(tipoMovimiento === 'devolucion' || tipoMovimiento === 'retiro_full') && (
+                          <small style={{ display: 'block', marginTop: '4px', color: isDarkMode ? '#94a3b8' : '#64748b', fontSize: '0.75rem' }}>
+                            💡 Las devoluciones y retiros de Full solo aceptan productos sueltos
+                          </small>
+                        )}
+                      </div>
+                    )}
+
+                    {/* (Campos de traslado se manejan en un bloque separado cuando tipoMovimiento === 'traslado_bodegas') */}
                   </div>
                 </div>
               )}
@@ -2311,13 +4252,17 @@ export function Movements() {
               {/* Paso 3: Agregar items */}
               {tipoMovimiento && !(tipoMovimiento === 'ajuste' && tipoAjuste === 'vaciar_caja_abastecimiento') && (
                 <div className="form-section">
-                  <h3 className="section-title">3. Agregar Productos</h3>
+                  <h3 className="section-title">
+                    {MOVIMIENTOS_INGRESO_MERCANCIA.includes(tipoMovimiento) || tipoMovimiento === 'devolucion' || tipoMovimiento === 'retiro_full' 
+                      ? '3. Escanear o Ingresar Productos' 
+                      : '3. Agregar Productos'}
+                  </h3>
 
                 <div className="form-row">
                   {/* Si es movimiento de salida/traslado + Caja, solo mostrar búsqueda de caja */}
                   {(MOVIMIENTOS_SALIDA.includes(tipoMovimiento) || tipoMovimiento === 'traslado_bodegas') && tipoIngreso === 'caja' ? (
                     <div className="form-group" style={{ gridColumn: '1 / -1' }}>
-                      <label>Código de Caja *</label>
+                      <label>{(tipoMovimiento === 'salida_full' || tipoMovimiento === 'salida_consigna' || tipoMovimiento === 'salida_consigna_bw') ? 'Número de Caja *' : 'Código de Caja *'}</label>
                       <div className="search-container">
                         <input
                           type="text"
@@ -2341,7 +4286,7 @@ export function Movements() {
                           🔍
                         </Button>
                       </div>
-                      <small style={{ color: '#64748b', marginTop: '4px', display: 'block' }}>
+                      <small style={{ color: isDarkMode ? '#94a3b8' : '#64748b', marginTop: '4px', display: 'block' }}>
                         📦 Busca por código de caja para ver los productos disponibles
                       </small>
 
@@ -2350,14 +4295,14 @@ export function Movements() {
                         <div style={{
                           marginTop: '12px',
                           padding: '12px',
-                          background: '#f0fdf4',
-                          border: '2px solid #86efac',
+                          background: isDarkMode ? '#064e3b' : '#f0fdf4',
+                          border: `2px solid ${isDarkMode ? '#10b981' : '#86efac'}`,
                           borderRadius: '8px'
                         }}>
-                          <div style={{ fontSize: '0.9rem', color: '#166534', marginBottom: '8px' }}>
+                          <div style={{ fontSize: '0.9rem', color: isDarkMode ? '#6ee7b7' : '#166534', marginBottom: '8px' }}>
                             <strong>📦 Caja: {cajaEncontrada.codigo_caja}</strong>
                           </div>
-                          <div style={{ fontSize: '0.85rem', color: '#64748b' }}>
+                          <div style={{ fontSize: '0.85rem', color: isDarkMode ? '#94a3b8' : '#64748b' }}>
                             📍 Ubicación: {cajaEncontrada.ubicacion_nombre}
                           </div>
                           
@@ -2384,29 +4329,67 @@ export function Movements() {
                   ) : (
                     <>
                       {/* Si es Ingreso + Caja, pedir código de caja primero */}
-                      {tipoIngreso === 'caja' && tipoMovimiento !== 'ventas' && (
-                        <div className="form-group">
-                          <label>Número de Caja *</label>
-                          <Input
+                      {tipoIngreso === 'caja' && MOVIMIENTOS_INGRESO_MERCANCIA.includes(tipoMovimiento) && (
+                        <div className="form-group" style={{ gridColumn: '1 / -1' }}>
+                          <label>Código de Caja *</label>
+                          <input
                             type="text"
                             value={cajaInput}
-                            onChange={setCajaInput}
-                            placeholder="Ej: CAJA-001"
+                            onChange={(e) => setCajaInput(e.target.value)}
+                            onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
+                              if (e.key === 'Enter' && cajaInput.trim()) {
+                                e.preventDefault();
+                                // Solo validar formato, no buscar caja (es nueva)
+                                setSuccess(`✅ Código de caja: ${cajaInput.trim().toUpperCase()}. Ahora escanea productos para agregarlos a esta caja.`);
+                                setTimeout(() => setSuccess(null), 3000);
+                              }
+                            }}
+                            placeholder="Ej: CAJA-001, 01, ABC123"
+                            className="form-input"
+                            autoFocus
                           />
+                          <small style={{ display: 'block', marginTop: '4px', color: isDarkMode ? '#94a3b8' : '#64748b', fontSize: '0.75rem' }}>
+                            💡 Ingresa el código de la caja. Luego escanea productos para agregarlos a esta caja.
+                            {cajaInput.trim() && (
+                              <span style={{ display: 'block', marginTop: '4px', color: '#059669', fontWeight: '600' }}>
+                                📦 Caja activa: {cajaInput.trim().toUpperCase()}
+                              </span>
+                            )}
+                          </small>
                         </div>
                       )}
 
                       <div className="form-group" style={{ gridColumn: '1 / -1' }}>
-                        <label>SKU / EAN del Producto *</label>
+                        <label>
+                          SKU / EAN del Producto *
+                          {(MOVIMIENTOS_INGRESO_MERCANCIA.includes(tipoMovimiento) && tipoIngreso === 'suelto') || 
+                           (MOVIMIENTOS_INGRESO_MERCANCIA.includes(tipoMovimiento) && tipoIngreso === 'caja' && cajaInput.trim()) ||
+                           (tipoMovimiento === 'devolucion' || tipoMovimiento === 'retiro_full') ||
+                           tipoMovimiento === 'ventas' ? (
+                            <span style={{ 
+                              marginLeft: '8px', 
+                              fontSize: '0.75rem', 
+                              color: '#059669',
+                              fontWeight: 'normal'
+                            }}>
+                              {tipoMovimiento === 'ventas' 
+                                ? '(Se agrega automáticamente con cantidad 1 - registro separado)'
+                                : '(Se agrega automáticamente con cantidad 1)'}
+                            </span>
+                          ) : null}
+                        </label>
                         <div className="search-container">
                           <input
                             type="text"
                             value={skuInput}
-                            onChange={(e) => setSkuInput(e.target.value)}
+                            onChange={handleSkuInputChange}
                             onKeyDown={handleKeyDown}
-                            placeholder="Escanea o escribe el código y presiona Enter"
-                            disabled={buscandoProducto}
+                            placeholder={skuPlaceholder}
+                            disabled={isSkuInputDisabled}
                             className="form-input"
+                            autoComplete="off"
+                            spellCheck="false"
+                            autoFocus={shouldAutoFocusSku}
                           />
                           <Button
                             onClick={() => buscarProducto(skuInput)}
@@ -2439,16 +4422,34 @@ export function Movements() {
                             <div style={{
                               marginTop: '12px',
                               padding: '12px',
-                              background: stockGeneral > 0 ? '#f0fdf4' : '#fef2f2',
-                              border: `2px solid ${stockGeneral > 0 ? '#86efac' : '#fca5a5'}`,
+                              background: stockGeneral > 0 
+                                ? (isDarkMode ? '#064e3b' : '#f0fdf4') 
+                                : (isDarkMode ? '#7f1d1d' : '#fef2f2'),
+                              border: `2px solid ${stockGeneral > 0 
+                                ? (isDarkMode ? '#10b981' : '#86efac') 
+                                : (isDarkMode ? '#ef4444' : '#fca5a5')}`,
                               borderRadius: '8px',
                               fontSize: '0.9rem'
                             }}>
-                              <div style={{ color: stockGeneral > 0 ? '#166534' : '#991b1b', fontWeight: '600' }}>
-                                📊 Stock total: <strong style={{ color: stockGeneral > 0 ? '#059669' : '#dc2626', fontSize: '1.1rem' }}>{stockGeneral}</strong> unidades
+                              <div style={{ 
+                                color: stockGeneral > 0 
+                                  ? (isDarkMode ? '#6ee7b7' : '#166534') 
+                                  : (isDarkMode ? '#fca5a5' : '#991b1b'), 
+                                fontWeight: '600' 
+                              }}>
+                                📊 Stock total: <strong style={{ 
+                                  color: stockGeneral > 0 
+                                    ? (isDarkMode ? '#34d399' : '#059669') 
+                                    : (isDarkMode ? '#f87171' : '#dc2626'), 
+                                  fontSize: '1.1rem' 
+                                }}>{stockGeneral}</strong> unidades
                               </div>
                               {stockGeneral === 0 && (
-                                <div style={{ color: '#991b1b', fontSize: '0.85rem', marginTop: '4px' }}>
+                                <div style={{ 
+                                  color: isDarkMode ? '#fca5a5' : '#991b1b', 
+                                  fontSize: '0.85rem', 
+                                  marginTop: '4px' 
+                                }}>
                                   ⚠️ No hay stock disponible para este producto
                                 </div>
                               )}
@@ -2527,11 +4528,11 @@ export function Movements() {
                                   <div style={{
                                     marginTop: '12px',
                                     padding: '12px',
-                                    background: '#f0fdf4',
-                                    border: '1px solid #86efac',
+                                    background: isDarkMode ? '#064e3b' : '#f0fdf4',
+                                    border: `1px solid ${isDarkMode ? '#10b981' : '#86efac'}`,
                                     borderRadius: '8px',
                                     fontSize: '0.875rem',
-                                    color: '#166534'
+                                    color: isDarkMode ? '#6ee7b7' : '#166534'
                                   }}>
                                     <strong>📍 Se tomará stock de:</strong> {ubicacionRecomendada.ubicacion_nombre}
                                     {tipoIngreso === 'suelto' && ubicacionRecomendada.cantidad_suelto > 0 && (
@@ -2556,8 +4557,9 @@ export function Movements() {
                     </>
                   )}
 
-                  {/* Campo de Cantidad - Solo mostrar si ya hay producto seleccionado */}
-                  {(!MOVIMIENTOS_SALIDA.includes(tipoMovimiento) && tipoMovimiento !== 'traslado_bodegas') || ((MOVIMIENTOS_SALIDA.includes(tipoMovimiento) || tipoMovimiento === 'traslado_bodegas') && productoEncontrado) ? (
+                  {/* Campo de Cantidad - Ocultar para ingresos de mercancía suelto (se agrega automáticamente) */}
+                  {!((MOVIMIENTOS_INGRESO_MERCANCIA.includes(tipoMovimiento) || tipoMovimiento === 'devolucion' || tipoMovimiento === 'retiro_full') && tipoIngreso === 'suelto') && 
+                   (((!MOVIMIENTOS_SALIDA.includes(tipoMovimiento) && tipoMovimiento !== 'traslado_bodegas') || ((MOVIMIENTOS_SALIDA.includes(tipoMovimiento) || tipoMovimiento === 'traslado_bodegas') && productoEncontrado))) ? (
                     <div className="form-group">
                       <label>Cantidad *</label>
                       
@@ -2565,19 +4567,20 @@ export function Movements() {
                       {tipoMovimiento === 'traslado_bodegas' && tipoIngreso === 'caja' && productoSeleccionadoCaja && (
                         <div style={{ 
                           padding: '8px 12px', 
-                          background: '#fef3c7', 
-                          border: '1px solid #fbbf24',
+                          background: isDarkMode ? '#78350f' : '#fef3c7', 
+                          border: `1px solid ${isDarkMode ? '#fbbf24' : '#fbbf24'}`,
                           borderRadius: '6px',
                           marginBottom: '8px',
                           fontSize: '0.85rem',
-                          color: '#92400e'
+                          color: isDarkMode ? '#fbbf24' : '#92400e'
                         }}>
                           📦 <strong>Caja completa:</strong> Se moverán todas las {productoSeleccionadoCaja.cantidad} unidades automáticamente
                         </div>
                       )}
                       
-                      {/* Solo mostrar toggle POS en movimientos de salida con producto encontrado que tenga EAN (NO en traslados) */}
-                      {MOVIMIENTOS_SALIDA.includes(tipoMovimiento) && productoEncontrado && productoEncontrado.ean && (
+                      {/* Solo mostrar toggle POS en movimientos de salida con producto encontrado que tenga EAN 
+                          y en traslados entre bodegas cuando se trabaja con productos sueltos */}
+                      {(MOVIMIENTOS_SALIDA.includes(tipoMovimiento) || (tipoMovimiento === 'traslado_bodegas' && tipoIngreso === 'suelto')) && productoEncontrado && productoEncontrado.ean && (
                         <div style={{ marginBottom: '8px' }}>
                           <button
                             type="button"
@@ -2585,8 +4588,8 @@ export function Movements() {
                             style={{
                               padding: '6px 12px',
                               fontSize: '0.75rem',
-                              background: modoEscaneo ? '#3b82f6' : '#e5e7eb',
-                              color: modoEscaneo ? 'white' : '#64748b',
+                              background: modoEscaneo ? '#3b82f6' : (isDarkMode ? '#334155' : '#e5e7eb'),
+                              color: modoEscaneo ? 'white' : (isDarkMode ? '#cbd5e1' : '#64748b'),
                               border: 'none',
                               borderRadius: '6px',
                               cursor: 'pointer',
@@ -2596,7 +4599,7 @@ export function Movements() {
                           >
                             {modoEscaneo ? '🔵 Modo POS Activo' : '⚪ Activar Modo POS'}
                           </button>
-                          <small style={{ display: 'block', marginTop: '4px', color: '#64748b', fontSize: '0.75rem' }}>
+                          <small style={{ display: 'block', marginTop: '4px', color: isDarkMode ? '#94a3b8' : '#64748b', fontSize: '0.75rem' }}>
                             {modoEscaneo ? '📱 Escanea el EAN para sumar unidades' : '📱 Activa para escanear productos 1 a 1'}
                           </small>
                         </div>
@@ -2607,12 +4610,12 @@ export function Movements() {
                       <>
                         <div style={{
                           padding: '12px',
-                          background: '#eff6ff',
-                          border: '2px solid #3b82f6',
+                          background: isDarkMode ? '#1e3a8a' : '#eff6ff',
+                          border: `2px solid ${isDarkMode ? '#60a5fa' : '#3b82f6'}`,
                           borderRadius: '8px',
                           marginBottom: '8px'
                         }}>
-                          <div style={{ fontSize: '0.85rem', color: '#1e40af', marginBottom: '8px' }}>
+                          <div style={{ fontSize: '0.85rem', color: isDarkMode ? '#93c5fd' : '#1e40af', marginBottom: '8px' }}>
                             🔵 <strong>Modo POS:</strong> Escanea el EAN del producto para sumar unidades
                           </div>
                           <input
@@ -2624,10 +4627,11 @@ export function Movements() {
                             className="form-input"
                             autoFocus
                             style={{
-                              background: 'white',
-                              border: '2px solid #60a5fa',
+                              background: isDarkMode ? '#1e293b' : 'white',
+                              border: `2px solid ${isDarkMode ? '#60a5fa' : '#60a5fa'}`,
                               fontSize: '1rem',
-                              fontWeight: '600'
+                              fontWeight: '600',
+                              color: isDarkMode ? '#e2e8f0' : '#1f2937'
                             }}
                           />
                         </div>
@@ -2638,12 +4642,13 @@ export function Movements() {
                           placeholder="0"
                           className="form-input"
                           style={{
-                            background: '#f9fafb',
+                            background: isDarkMode ? '#1e293b' : '#f9fafb',
                             fontSize: '1.25rem',
                             fontWeight: '700',
                             textAlign: 'center',
-                            color: '#059669',
-                            cursor: 'not-allowed'
+                            color: isDarkMode ? '#34d399' : '#059669',
+                            cursor: 'not-allowed',
+                            border: isDarkMode ? '1px solid #475569' : undefined
                           }}
                         />
                       </>
@@ -2660,36 +4665,19 @@ export function Movements() {
                             disabled
                           />
                         ) : (
-                          <Input
+                          <input
                             type="text"
                             value={cantidadInput}
-                            onChange={setCantidadInput}
-                            placeholder="Escribe la cantidad"
+                            onChange={(e) => setCantidadInput(e.target.value)}
+                            onKeyDown={handleKeyDownCantidad}
+                            placeholder="Escribe la cantidad y presiona Enter para agregar"
+                            className="form-input"
                           />
                         )}
                       </>
                     )}
                     </div>
                   ) : null}
-
-                  {/* Ubicación: NO mostrar en Ventas ni Traslados (se auto-selecciona) */}
-                  {!MOVIMIENTOS_SALIDA.includes(tipoMovimiento) && tipoMovimiento !== 'traslado_bodegas' && (
-                    <div className="form-group">
-                      <label>Ubicación *</label>
-                      <select
-                        value={ubicacionInput}
-                        onChange={(e) => setUbicacionInput(e.target.value)}
-                        className="form-select"
-                      >
-                        <option value="">Selecciona ubicación</option>
-                        {ubicaciones.map(u => (
-                          <option key={u.id_ubicacion} value={u.id_ubicacion}>
-                            {u.nombre}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
 
                   {/* Tipo de Stock: NO mostrar en Ventas (siempre es 'general') */}
                   {tipoMovimiento !== 'ventas' && (
@@ -2707,16 +4695,22 @@ export function Movements() {
                     </div>
                   )}
 
-                  <div className="form-group form-group-button">
-                    <label>&nbsp;</label>
-                    <Button
-                      onClick={handleAddItem}
-                      variant="secondary"
-                      className="add-item-btn"
-                    >
-                      ➕ Agregar a Lista
-                    </Button>
-                  </div>
+                  {/* Botón Agregar - Ocultar para ingresos/devoluciones/retiros cuando se auto-agrega (suelto o caja con código) */}
+                  {!(
+                    ((MOVIMIENTOS_INGRESO_MERCANCIA.includes(tipoMovimiento) || tipoMovimiento === 'devolucion' || tipoMovimiento === 'retiro_full') && tipoIngreso === 'suelto') ||
+                    (MOVIMIENTOS_INGRESO_MERCANCIA.includes(tipoMovimiento) && tipoIngreso === 'caja' && cajaInput.trim())
+                  ) && (
+                    <div className="form-group form-group-button">
+                      <label>&nbsp;</label>
+                      <Button
+                        onClick={handleAddItem}
+                        variant="secondary"
+                        className="add-item-btn"
+                      >
+                        ➕ Agregar a Lista
+                      </Button>
+                    </div>
+                  )}
                 </div>
                 </div>
               )}
@@ -2733,7 +4727,10 @@ export function Movements() {
                       <thead>
                         <tr>
                           <th>SKU</th>
-                          <th>Producto</th>
+                          <th>EAN</th>
+                          <th>Descripción</th>
+                          <th>Marca</th>
+                          <th>Modelo</th>
                           <th>Cantidad</th>
                           <th>Ubicación {tipoMovimiento === 'traslado_bodegas' ? 'Origen' : ''}</th>
                           {tipoMovimiento === 'traslado_bodegas' && <th>Ubicación Destino</th>}
@@ -2746,11 +4743,110 @@ export function Movements() {
                       </thead>
                       <tbody>
                         {tempItems.map((item) => (
-                          <tr key={item.id}>
+                          <tr key={item.id} style={{ position: 'relative' }}>
                             <td className="sku-cell">{item.sku}</td>
+                            <td className="ean-cell" style={{ fontSize: '0.85rem', color: isDarkMode ? '#94a3b8' : '#64748b' }}>
+                              {item.ean || '-'}
+                            </td>
                             <td>{item.descripcion}</td>
-                            <td className="text-center">
-                              <span className="quantity-badge">{item.cantidad}</span>
+                            <td style={{ fontSize: '0.85rem', color: isDarkMode ? '#94a3b8' : '#64748b' }}>
+                              {item.marca || '-'}
+                            </td>
+                            <td style={{ fontSize: '0.85rem', color: isDarkMode ? '#94a3b8' : '#64748b' }}>
+                              {item.modelo || '-'}
+                            </td>
+                            <td className="text-center" style={{ position: 'relative' }}>
+                              {/* Cantidad editable para ingresos, devoluciones, retiros, salida_full, consignas 
+                                  y traslados entre bodegas cuando se trata de productos sueltos */}
+                              {(MOVIMIENTOS_INGRESO_MERCANCIA.includes(tipoMovimiento) || tipoMovimiento === 'devolucion' || tipoMovimiento === 'retiro_full' || tipoMovimiento === 'salida_full' || tipoMovimiento === 'salida_consigna' || tipoMovimiento === 'salida_consigna_bw' || (tipoMovimiento === 'traslado_bodegas' && !item.caja_codigo)) ? (
+                                <>
+                                  <input
+                                    type="number"
+                                    min="1"
+                                    max={item.stock_actual || undefined}
+                                    value={item.cantidad}
+                                    onChange={(e) => {
+                                      const nuevaCantidad = parseInt(e.target.value) || 1;
+                                      
+                                      // Validar que no exceda el stock disponible (solo para salida_full/consigna)
+                                      if ((tipoMovimiento === 'salida_full' || tipoMovimiento === 'salida_consigna' || tipoMovimiento === 'salida_consigna_bw') && item.stock_actual && nuevaCantidad > item.stock_actual) {
+                                        setError(`⚠️ Cantidad excede el stock disponible. Disponible: ${item.stock_actual} piezas`);
+                                        setTimeout(() => setError(null), 3000);
+                                        return;
+                                      }
+                                      
+                                      setTempItems(prevItems => 
+                                        prevItems.map(prevItem => 
+                                          prevItem.id === item.id 
+                                            ? { 
+                                                ...prevItem, 
+                                                cantidad: nuevaCantidad,
+                                                disponibilidad_futura: calcularDisponibilidadFutura(prevItem.sku, nuevaCantidad, tipoMovimiento)
+                                              }
+                                            : prevItem
+                                        )
+                                      );
+                                    }}
+                                    style={{
+                                      width: '70px',
+                                      padding: '4px 8px',
+                                      textAlign: 'center',
+                                      border: `1px solid ${isDarkMode ? '#475569' : '#d1d5db'}`,
+                                      borderRadius: '4px',
+                                      background: isDarkMode ? '#1e293b' : 'white',
+                                      color: isDarkMode ? '#e2e8f0' : '#1f2937',
+                                      fontSize: '0.875rem',
+                                      fontWeight: '600'
+                                    }}
+                                  />
+                                  {/* Animación +1 */}
+                                  {item.showPlusOne && (
+                                    <span style={{
+                                      position: 'absolute',
+                                      right: '-40px',
+                                      top: '50%',
+                                      transform: 'translateY(-50%)',
+                                      background: '#10b981',
+                                      color: 'white',
+                                      padding: '4px 10px',
+                                      borderRadius: '6px',
+                                      fontSize: '0.75rem',
+                                      fontWeight: '700',
+                                      animation: 'fadeInOut 2s ease-in-out',
+                                      zIndex: 10,
+                                      boxShadow: '0 2px 8px rgba(16, 185, 129, 0.4)',
+                                      whiteSpace: 'nowrap'
+                                    }}>
+                                      +1
+                                    </span>
+                                  )}
+                                </>
+                              ) : (
+                                <>
+                                  <span className="quantity-badge">{item.cantidad}</span>
+                                  {/* Animación +1 */}
+                                  {item.showPlusOne && (
+                                    <span style={{
+                                      position: 'absolute',
+                                      right: '-40px',
+                                      top: '50%',
+                                      transform: 'translateY(-50%)',
+                                      background: '#10b981',
+                                      color: 'white',
+                                      padding: '4px 10px',
+                                      borderRadius: '6px',
+                                      fontSize: '0.75rem',
+                                      fontWeight: '700',
+                                      animation: 'fadeInOut 2s ease-in-out',
+                                      zIndex: 10,
+                                      boxShadow: '0 2px 8px rgba(16, 185, 129, 0.4)',
+                                      whiteSpace: 'nowrap'
+                                    }}>
+                                      +1
+                                    </span>
+                                  )}
+                                </>
+                              )}
                             </td>
                             <td>
                               <span className="location-badge" style={{ 
@@ -2773,9 +4869,41 @@ export function Movements() {
                             )}
                             <td>
                               {item.caja_codigo ? (
-                                <span className="box-badge">{item.caja_codigo}</span>
+                                <span className="box-badge" style={{
+                                  background: isDarkMode ? '#1e3a8a' : '#dbeafe',
+                                  color: isDarkMode ? '#93c5fd' : '#1e40af',
+                                  padding: '4px 8px',
+                                  borderRadius: '4px',
+                                  fontSize: '0.75rem',
+                                  fontWeight: '600'
+                                }}>
+                                  📦 {item.caja_codigo}
+                                  {/* Indicador de caja mixta si hay otros productos en la misma caja */}
+                                  {tempItems.filter(i => 
+                                    i.caja_codigo === item.caja_codigo && 
+                                    i.sku !== item.sku &&
+                                    i.ubicacion_id === item.ubicacion_id
+                                  ).length > 0 && (
+                                    <span style={{ 
+                                      marginLeft: '4px', 
+                                      fontSize: '0.7rem',
+                                      opacity: 0.8
+                                    }}>
+                                      (Mixta)
+                                    </span>
+                                  )}
+                                </span>
                               ) : (
-                                <span className="loose-badge">Suelto</span>
+                                <span className="loose-badge" style={{
+                                  background: isDarkMode ? '#064e3b' : '#d1fae5',
+                                  color: isDarkMode ? '#6ee7b7' : '#065f46',
+                                  padding: '4px 8px',
+                                  borderRadius: '4px',
+                                  fontSize: '0.75rem',
+                                  fontWeight: '600'
+                                }}>
+                                  🏷️ Suelto
+                                </span>
                               )}
                             </td>
                             <td>
@@ -3815,25 +5943,25 @@ export function Movements() {
                       }}
                       style={{
                         padding: '16px',
-                        background: 'white',
-                        border: '2px solid #e5e7eb',
+                        background: isDarkMode ? '#1e293b' : 'white',
+                        border: `2px solid ${isDarkMode ? '#475569' : '#e5e7eb'}`,
                         borderRadius: '8px',
                         cursor: 'pointer',
                         transition: 'all 0.2s'
                       }}
                       onMouseEnter={(e) => {
                         e.currentTarget.style.borderColor = '#3b82f6';
-                        e.currentTarget.style.background = '#eff6ff';
+                        e.currentTarget.style.background = isDarkMode ? '#1e3a8a' : '#eff6ff';
                       }}
                       onMouseLeave={(e) => {
-                        e.currentTarget.style.borderColor = '#e5e7eb';
-                        e.currentTarget.style.background = 'white';
+                        e.currentTarget.style.borderColor = isDarkMode ? '#475569' : '#e5e7eb';
+                        e.currentTarget.style.background = isDarkMode ? '#1e293b' : 'white';
                       }}
                     >
-                      <div style={{ fontSize: '0.95rem', fontWeight: '600', color: '#111827', marginBottom: '4px' }}>
+                      <div style={{ fontSize: '0.95rem', fontWeight: '600', color: isDarkMode ? '#f1f5f9' : '#111827', marginBottom: '4px' }}>
                         {producto.sku} - {producto.descripcion}
                       </div>
-                      <div style={{ fontSize: '0.85rem', color: '#64748b' }}>
+                      <div style={{ fontSize: '0.85rem', color: isDarkMode ? '#94a3b8' : '#64748b' }}>
                         {producto.ean && <span>EAN: {producto.ean} • </span>}
                         Stock: <strong style={{ color: '#059669' }}>{producto.cantidad}</strong> unidades
                       </div>
@@ -3841,6 +5969,655 @@ export function Movements() {
                   ))}
                 </div>
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* Modal para múltiples cajas en Bodega Oficina (Ventas) */}
+        {showModalMultiplesCajas && productoEncontrado && (
+          <div className="products-modal">
+            <div className="products-modal-content" style={{ maxWidth: '700px' }}>
+              <div className="products-modal-header">
+                <h2>📦 Múltiples Cajas Disponibles - {productoEncontrado.sku}</h2>
+                <button 
+                  onClick={() => {
+                    setShowModalMultiplesCajas(false);
+                    setCajasDisponibles([]);
+                    setFiltroCodigoCaja('');
+                    setProductoEncontrado(null);
+                    setSkuInput('');
+                  }} 
+                  className="modal-close"
+                >
+                  ×
+                </button>
+              </div>
+
+              <div className="products-modal-body">
+                <p style={{ marginBottom: '16px', color: isDarkMode ? '#94a3b8' : '#64748b' }}>
+                  Este producto está disponible en <strong>{cajasDisponibles.length} cajas</strong> en Bodega Oficina. 
+                  Selecciona la caja de la cual deseas tomar stock:
+                </p>
+
+                {/* Filtro por código de caja */}
+                <div style={{ marginBottom: '16px' }}>
+                  <input
+                    type="text"
+                    value={filtroCodigoCaja}
+                    onChange={(e) => setFiltroCodigoCaja(e.target.value)}
+                    placeholder="🔍 Filtrar por código de caja..."
+                    style={{
+                      width: '100%',
+                      padding: '10px',
+                      borderRadius: '8px',
+                      border: `2px solid ${isDarkMode ? '#475569' : '#e5e7eb'}`,
+                      backgroundColor: isDarkMode ? '#1e293b' : 'white',
+                      color: isDarkMode ? '#f1f5f9' : '#111827',
+                      fontSize: '0.9rem'
+                    }}
+                  />
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: '400px', overflowY: 'auto' }}>
+                  {cajasDisponibles
+                    .filter(caja => 
+                      !filtroCodigoCaja || 
+                      caja.codigo_caja.toLowerCase().includes(filtroCodigoCaja.toLowerCase())
+                    )
+                    .map((caja) => (
+                      <div 
+                        key={caja.id_caja}
+                        onClick={async () => {
+                          // Guardar caja seleccionada para escaneo
+                          setCajaSeleccionadaParaEscaneo({
+                            id_caja: caja.id_caja,
+                            codigo_caja: caja.codigo_caja,
+                            cantidad: caja.cantidad,
+                            id_ubicacion: 4,
+                            ubicacion_nombre: 'Bodega Oficina'
+                          });
+                          setCantidadEscaneadaCaja(0);
+                          setSkuEscaneadoCaja(productoEncontrado.sku);
+                          setShowModalMultiplesCajas(false);
+                          setFiltroCodigoCaja('');
+                          setSuccess(`✅ Caja ${caja.codigo_caja} seleccionada. Escanea productos para contar cantidad.`);
+                          setTimeout(() => setSuccess(null), 3000);
+                        }}
+                        style={{
+                          padding: '16px',
+                          background: isDarkMode ? '#1e293b' : 'white',
+                          border: `2px solid ${isDarkMode ? '#475569' : '#e5e7eb'}`,
+                          borderRadius: '8px',
+                          cursor: 'pointer',
+                          transition: 'all 0.2s'
+                        }}
+                        onMouseEnter={(e) => {
+                          e.currentTarget.style.borderColor = '#3b82f6';
+                          e.currentTarget.style.background = isDarkMode ? '#1e3a8a' : '#eff6ff';
+                        }}
+                        onMouseLeave={(e) => {
+                          e.currentTarget.style.borderColor = isDarkMode ? '#475569' : '#e5e7eb';
+                          e.currentTarget.style.background = isDarkMode ? '#1e293b' : 'white';
+                        }}
+                      >
+                        <div style={{ fontSize: '0.95rem', fontWeight: '600', color: isDarkMode ? '#f1f5f9' : '#111827', marginBottom: '4px' }}>
+                          📦 {caja.codigo_caja}
+                        </div>
+                        <div style={{ fontSize: '0.85rem', color: isDarkMode ? '#94a3b8' : '#64748b' }}>
+                          Stock disponible: <strong style={{ color: '#059669' }}>{caja.cantidad}</strong> unidades
+                        </div>
+                      </div>
+                    ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Modal para buscar en otras ubicaciones (Ventas) */}
+        {showModalOtrasUbicaciones && productoEncontrado && (
+          <div className="products-modal">
+            <div className="products-modal-content" style={{ maxWidth: '800px' }}>
+              <div className="products-modal-header">
+                <h2>📍 Otras Ubicaciones - {productoEncontrado.sku}</h2>
+                <button 
+                  onClick={() => {
+                    setShowModalOtrasUbicaciones(false);
+                    setUbicacionesDisponibles([]);
+                    setUbicacionSeleccionadaModal(null);
+                    setMostrandoCajasUbicacion(false);
+                    setFiltroCodigoCaja('');
+                    setProductoEncontrado(null);
+                    setSkuInput('');
+                  }} 
+                  className="modal-close"
+                >
+                  ×
+                </button>
+              </div>
+
+              <div className="products-modal-body">
+                {!mostrandoCajasUbicacion ? (
+                  <>
+                    <p style={{ marginBottom: '16px', color: isDarkMode ? '#94a3b8' : '#64748b' }}>
+                      No hay stock suelto ni en caja en Bodega Oficina, pero hay más piezas de este producto en otras ubicaciones. 
+                      Selecciona una ubicación para ver el stock disponible:
+                    </p>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: '400px', overflowY: 'auto' }}>
+                      {ubicacionesDisponibles.map((ubicacion) => (
+                        <div 
+                          key={ubicacion.id_ubicacion}
+                          onClick={() => {
+                            setUbicacionSeleccionadaModal(ubicacion);
+                            setMostrandoCajasUbicacion(true);
+                            setFiltroCodigoCaja('');
+                          }}
+                          style={{
+                            padding: '16px',
+                            background: isDarkMode ? '#1e293b' : 'white',
+                            border: `2px solid ${isDarkMode ? '#475569' : '#e5e7eb'}`,
+                            borderRadius: '8px',
+                            cursor: 'pointer',
+                            transition: 'all 0.2s'
+                          }}
+                          onMouseEnter={(e) => {
+                            e.currentTarget.style.borderColor = '#3b82f6';
+                            e.currentTarget.style.background = isDarkMode ? '#1e3a8a' : '#eff6ff';
+                          }}
+                          onMouseLeave={(e) => {
+                            e.currentTarget.style.borderColor = isDarkMode ? '#475569' : '#e5e7eb';
+                            e.currentTarget.style.background = isDarkMode ? '#1e293b' : 'white';
+                          }}
+                        >
+                          <div style={{ fontSize: '0.95rem', fontWeight: '600', color: isDarkMode ? '#f1f5f9' : '#111827', marginBottom: '4px' }}>
+                            📍 {ubicacion.ubicacion_nombre}
+                          </div>
+                          <div style={{ fontSize: '0.85rem', color: isDarkMode ? '#94a3b8' : '#64748b' }}>
+                            Sueltos: <strong style={{ color: '#059669' }}>{ubicacion.cantidad_suelto}</strong> unidades
+                            {ubicacion.cajas.length > 0 && (
+                              <> • Cajas: <strong style={{ color: '#3b82f6' }}>{ubicacion.cajas.length}</strong></>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                ) : ubicacionSeleccionadaModal && (
+                  <>
+                    <div style={{ marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '12px' }}>
+                      <button
+                        onClick={() => {
+                          setMostrandoCajasUbicacion(false);
+                          setUbicacionSeleccionadaModal(null);
+                          setFiltroCodigoCaja('');
+                        }}
+                        style={{
+                          padding: '8px 16px',
+                          background: isDarkMode ? '#374151' : '#f3f4f6',
+                          color: isDarkMode ? '#f1f5f9' : '#111827',
+                          border: 'none',
+                          borderRadius: '6px',
+                          cursor: 'pointer',
+                          fontSize: '0.875rem'
+                        }}
+                      >
+                        ← Volver a ubicaciones
+                      </button>
+                      <span style={{ fontSize: '0.9rem', color: isDarkMode ? '#94a3b8' : '#64748b' }}>
+                        📍 {ubicacionSeleccionadaModal.ubicacion_nombre}
+                      </span>
+                    </div>
+
+                    {/* Mostrar sueltos si hay */}
+                    {ubicacionSeleccionadaModal.cantidad_suelto > 0 && (
+                      <div 
+                        onClick={async () => {
+                          // Auto-agregar suelto de esta ubicación (la lógica real vive en el backend, aquí solo cerramos el modal)
+                          await autoAgregarVentaSuelto();
+                          setShowModalOtrasUbicaciones(false);
+                          setUbicacionSeleccionadaModal(null);
+                          setMostrandoCajasUbicacion(false);
+                        }}
+                        style={{
+                          padding: '16px',
+                          background: isDarkMode ? '#064e3b' : '#f0fdf4',
+                          border: `2px solid ${isDarkMode ? '#10b981' : '#86efac'}`,
+                          borderRadius: '8px',
+                          cursor: 'pointer',
+                          marginBottom: '16px',
+                          transition: 'all 0.2s'
+                        }}
+                        onMouseEnter={(e) => {
+                          e.currentTarget.style.borderColor = '#059669';
+                        }}
+                        onMouseLeave={(e) => {
+                          e.currentTarget.style.borderColor = isDarkMode ? '#10b981' : '#86efac';
+                        }}
+                      >
+                        <div style={{ fontSize: '0.95rem', fontWeight: '600', color: isDarkMode ? '#6ee7b7' : '#166534', marginBottom: '4px' }}>
+                          🏷️ Stock Suelto
+                        </div>
+                        <div style={{ fontSize: '0.85rem', color: isDarkMode ? '#94a3b8' : '#64748b' }}>
+                          Disponible: <strong style={{ color: '#059669' }}>{ubicacionSeleccionadaModal.cantidad_suelto}</strong> unidades
+                        </div>
+                        <div style={{ fontSize: '0.75rem', color: isDarkMode ? '#6ee7b7' : '#166534', marginTop: '8px' }}>
+                          💡 Click para agregar automáticamente
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Mostrar cajas si hay */}
+                    {ubicacionSeleccionadaModal.cajas.length > 0 && (
+                      <>
+                        <p style={{ marginBottom: '12px', color: isDarkMode ? '#94a3b8' : '#64748b', fontSize: '0.875rem' }}>
+                          Cajas disponibles ({ubicacionSeleccionadaModal.cajas.length}):
+                        </p>
+
+                        {/* Filtro por código de caja */}
+                        <div style={{ marginBottom: '16px' }}>
+                          <input
+                            type="text"
+                            value={filtroCodigoCaja}
+                            onChange={(e) => setFiltroCodigoCaja(e.target.value)}
+                            placeholder="🔍 Filtrar por código de caja..."
+                            style={{
+                              width: '100%',
+                              padding: '10px',
+                              borderRadius: '8px',
+                              border: `2px solid ${isDarkMode ? '#475569' : '#e5e7eb'}`,
+                              backgroundColor: isDarkMode ? '#1e293b' : 'white',
+                              color: isDarkMode ? '#f1f5f9' : '#111827',
+                              fontSize: '0.9rem'
+                            }}
+                          />
+                        </div>
+
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: '300px', overflowY: 'auto' }}>
+                          {ubicacionSeleccionadaModal.cajas
+                            .filter(caja => 
+                              !filtroCodigoCaja || 
+                              caja.codigo_caja.toLowerCase().includes(filtroCodigoCaja.toLowerCase())
+                            )
+                            .map((caja) => (
+                              <div 
+                                key={caja.id_caja}
+                                onClick={async () => {
+                                  // Guardar caja seleccionada para escaneo
+                                  setCajaSeleccionadaParaEscaneo({
+                                    id_caja: caja.id_caja,
+                                    codigo_caja: caja.codigo_caja,
+                                    cantidad: caja.cantidad,
+                                    id_ubicacion: ubicacionSeleccionadaModal.id_ubicacion,
+                                    ubicacion_nombre: ubicacionSeleccionadaModal.ubicacion_nombre
+                                  });
+                                  setCantidadEscaneadaCaja(0);
+                                  setSkuEscaneadoCaja(productoEncontrado.sku);
+                                  setShowModalOtrasUbicaciones(false);
+                                  setUbicacionSeleccionadaModal(null);
+                                  setMostrandoCajasUbicacion(false);
+                                  setFiltroCodigoCaja('');
+                                  setSuccess(`✅ Caja ${caja.codigo_caja} seleccionada. Escanea productos para contar cantidad.`);
+                                  setTimeout(() => setSuccess(null), 3000);
+                                }}
+                                style={{
+                                  padding: '16px',
+                                  background: isDarkMode ? '#1e293b' : 'white',
+                                  border: `2px solid ${isDarkMode ? '#475569' : '#e5e7eb'}`,
+                                  borderRadius: '8px',
+                                  cursor: 'pointer',
+                                  transition: 'all 0.2s'
+                                }}
+                                onMouseEnter={(e) => {
+                                  e.currentTarget.style.borderColor = '#3b82f6';
+                                  e.currentTarget.style.background = isDarkMode ? '#1e3a8a' : '#eff6ff';
+                                }}
+                                onMouseLeave={(e) => {
+                                  e.currentTarget.style.borderColor = isDarkMode ? '#475569' : '#e5e7eb';
+                                  e.currentTarget.style.background = isDarkMode ? '#1e293b' : 'white';
+                                }}
+                              >
+                                <div style={{ fontSize: '0.95rem', fontWeight: '600', color: isDarkMode ? '#f1f5f9' : '#111827', marginBottom: '4px' }}>
+                                  📦 {caja.codigo_caja}
+                                </div>
+                                <div style={{ fontSize: '0.85rem', color: isDarkMode ? '#94a3b8' : '#64748b' }}>
+                                  Stock disponible: <strong style={{ color: '#059669' }}>{caja.cantidad}</strong> unidades
+                                </div>
+                              </div>
+                            ))}
+                        </div>
+                      </>
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Modal bloqueante de selección de productos en caja mixta (salida_full/consigna) */}
+        {showModalCajaMixtaSalida && cajaMixtaData && (
+          <div className="modal-overlay" onClick={() => {}}>
+            <div 
+              className="modal-content" 
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                maxWidth: '700px',
+                backgroundColor: isDarkMode ? 'var(--color-bg-secondary)' : 'var(--color-bg-primary)',
+                color: isDarkMode ? 'var(--color-text-primary)' : 'var(--color-text-primary)'
+              }}
+            >
+              <div className="modal-header">
+                <h2 style={{ color: isDarkMode ? 'var(--color-text-primary)' : 'var(--color-text-primary)' }}>
+                  📦 Caja Mixta: {cajaMixtaData.caja.codigo_caja}
+                </h2>
+                <button 
+                  className="modal-close" 
+                  onClick={() => {
+                    setShowModalCajaMixtaSalida(false);
+                    setCajaMixtaData(null);
+                    setProductosSeleccionadosCajaMixta(new Map());
+                  }}
+                  style={{
+                    backgroundColor: isDarkMode ? '#374151' : '#f3f4f6',
+                    color: isDarkMode ? '#f3f4f6' : '#1f2937'
+                  }}
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div className="modal-body" style={{ padding: '1.5rem' }}>
+                <p style={{ 
+                  marginBottom: '1.5rem', 
+                  color: isDarkMode ? '#94a3b8' : '#64748b',
+                  fontSize: '0.9rem'
+                }}>
+                  Esta caja contiene {cajaMixtaData.productos.length} productos diferentes. Selecciona qué productos quieres sacar y ajusta las cantidades:
+                </p>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: '400px', overflowY: 'auto' }}>
+                  {cajaMixtaData.productos.map((producto) => {
+                    const seleccion = productosSeleccionadosCajaMixta.get(producto.id_producto);
+                    const isSeleccionado = seleccion?.seleccionado ?? false;
+                    const cantidad = seleccion?.cantidad ?? producto.cantidad;
+                    const maxCantidad = seleccion?.maxCantidad ?? producto.cantidad;
+
+                    return (
+                      <div
+                        key={producto.id_producto}
+                        style={{
+                          padding: '16px',
+                          background: isSeleccionado 
+                            ? (isDarkMode ? '#064e3b' : '#f0fdf4') 
+                            : (isDarkMode ? '#1e293b' : '#f9fafb'),
+                          border: `2px solid ${isSeleccionado 
+                            ? (isDarkMode ? '#10b981' : '#86efac') 
+                            : (isDarkMode ? '#475569' : '#e5e7eb')}`,
+                          borderRadius: '8px',
+                          transition: 'all 0.2s'
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px' }}>
+                          <input
+                            type="checkbox"
+                            checked={isSeleccionado}
+                            onChange={(e) => {
+                              const nuevaSeleccion = new Map(productosSeleccionadosCajaMixta);
+                              nuevaSeleccion.set(producto.id_producto, {
+                                seleccionado: e.target.checked,
+                                cantidad: e.target.checked ? cantidad : 0,
+                                maxCantidad: maxCantidad
+                              });
+                              setProductosSeleccionadosCajaMixta(nuevaSeleccion);
+                            }}
+                            style={{
+                              width: '20px',
+                              height: '20px',
+                              cursor: 'pointer',
+                              marginTop: '2px'
+                            }}
+                          />
+                          <div style={{ flex: 1 }}>
+                            <div style={{ 
+                              fontSize: '0.95rem', 
+                              fontWeight: '600', 
+                              color: isDarkMode ? '#e2e8f0' : '#1f2937',
+                              marginBottom: '4px'
+                            }}>
+                              {producto.sku}
+                            </div>
+                            <div style={{ 
+                              fontSize: '0.85rem', 
+                              color: isDarkMode ? '#94a3b8' : '#64748b',
+                              marginBottom: '8px'
+                            }}>
+                              {producto.descripcion}
+                            </div>
+                            {isSeleccionado && (
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '8px' }}>
+                                <label style={{ 
+                                  fontSize: '0.85rem', 
+                                  color: isDarkMode ? '#94a3b8' : '#64748b',
+                                  fontWeight: '500'
+                                }}>
+                                  Cantidad:
+                                </label>
+                                <input
+                                  type="number"
+                                  min="1"
+                                  max={maxCantidad}
+                                  value={cantidad}
+                                  onChange={(e) => {
+                                    const nuevaCantidad = Math.min(Math.max(1, parseInt(e.target.value) || 1), maxCantidad);
+                                    const nuevaSeleccion = new Map(productosSeleccionadosCajaMixta);
+                                    nuevaSeleccion.set(producto.id_producto, {
+                                      seleccionado: true,
+                                      cantidad: nuevaCantidad,
+                                      maxCantidad: maxCantidad
+                                    });
+                                    setProductosSeleccionadosCajaMixta(nuevaSeleccion);
+                                  }}
+                                  style={{
+                                    width: '80px',
+                                    padding: '6px 8px',
+                                    border: `1px solid ${isDarkMode ? '#475569' : '#d1d5db'}`,
+                                    borderRadius: '6px',
+                                    background: isDarkMode ? '#1e293b' : 'white',
+                                    color: isDarkMode ? '#e2e8f0' : '#1f2937',
+                                    fontSize: '0.875rem',
+                                    fontWeight: '600'
+                                  }}
+                                />
+                                <span style={{ 
+                                  fontSize: '0.75rem', 
+                                  color: isDarkMode ? '#64748b' : '#94a3b8'
+                                }}>
+                                  / {maxCantidad} disponibles
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div style={{ 
+                  marginTop: '1.5rem', 
+                  padding: '12px', 
+                  background: isDarkMode ? '#064e3b' : '#f0fdf4', 
+                  borderRadius: '8px',
+                  fontSize: '0.85rem',
+                  color: isDarkMode ? '#6ee7b7' : '#166534'
+                }}>
+                  💡 Selecciona uno o más productos. Puedes ajustar las cantidades antes de agregar.
+                </div>
+              </div>
+
+              <div className="modal-footer" style={{ 
+                display: 'flex', 
+                justifyContent: 'flex-end', 
+                gap: '12px',
+                padding: '1rem 1.5rem',
+                borderTop: `1px solid ${isDarkMode ? '#374151' : '#e5e7eb'}`
+              }}>
+                <Button
+                  onClick={() => {
+                    setShowModalCajaMixtaSalida(false);
+                    setCajaMixtaData(null);
+                    setProductosSeleccionadosCajaMixta(new Map());
+                  }}
+                  variant="secondary"
+                >
+                  Cancelar
+                </Button>
+                <Button
+                  onClick={() => {
+                    // Agregar solo los productos seleccionados a la lista temporal
+                    const productosAAgregar = cajaMixtaData.productos.filter(p => {
+                      const seleccion = productosSeleccionadosCajaMixta.get(p.id_producto);
+                      return seleccion?.seleccionado && seleccion.cantidad > 0;
+                    });
+
+                    if (productosAAgregar.length === 0) {
+                      setError('Selecciona al menos un producto para agregar');
+                      setTimeout(() => setError(null), 3000);
+                      return;
+                    }
+
+                    const nuevosItems: MovementItem[] = productosAAgregar.map((producto, index) => {
+                      const seleccion = productosSeleccionadosCajaMixta.get(producto.id_producto);
+                      return {
+                        id: Date.now() + index,
+                        sku: producto.sku,
+                        ean: producto.ean,
+                        descripcion: producto.descripcion,
+                        marca: undefined,
+                        modelo: undefined,
+                        cantidad: seleccion?.cantidad ?? producto.cantidad,
+                        ubicacion_id: cajaMixtaData.caja.id_ubicacion,
+                        ubicacion_nombre: cajaMixtaData.caja.ubicacion_nombre,
+                        caja_codigo: cajaMixtaData.caja.codigo_caja,
+                        caja_id: cajaMixtaData.caja.id_caja,
+                        tipo_stock: 'general',
+                        stock_actual: producto.cantidad,
+                        disponibilidad_futura: producto.cantidad - (seleccion?.cantidad ?? producto.cantidad),
+                        id_producto: producto.id_producto
+                      };
+                    });
+
+                    setTempItems([...tempItems, ...nuevosItems]);
+                    
+                    // Mostrar modal no bloqueante con información
+                    setInfoCajaData({
+                      codigo_caja: cajaMixtaData.caja.codigo_caja,
+                      productos: productosAAgregar
+                    });
+                    setShowInfoCaja(true);
+
+                    setSuccess(`✅ ${productosAAgregar.length} producto(s) agregado(s) de la caja ${cajaMixtaData.caja.codigo_caja}. Puedes editar las cantidades en la lista.`);
+                    setTimeout(() => setSuccess(null), 4000);
+
+                    // Cerrar modal
+                    setShowModalCajaMixtaSalida(false);
+                    setCajaMixtaData(null);
+                    setProductosSeleccionadosCajaMixta(new Map());
+                  }}
+                  variant="primary"
+                >
+                  Agregar Productos Seleccionados
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Modal no bloqueante de información de caja (salida_full/consigna) */}
+        {showInfoCaja && infoCajaData && (
+          <div 
+            style={{
+              position: 'fixed',
+              top: '20px',
+              right: '20px',
+              maxWidth: '400px',
+              backgroundColor: isDarkMode ? '#1e293b' : 'white',
+              border: `2px solid ${isDarkMode ? '#475569' : '#e5e7eb'}`,
+              borderRadius: '12px',
+              padding: '20px',
+              boxShadow: '0 10px 40px rgba(0, 0, 0, 0.2)',
+              zIndex: 1000,
+              animation: 'slideInRight 0.3s ease-out'
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+              <h3 style={{ 
+                fontSize: '1rem', 
+                fontWeight: '600', 
+                color: isDarkMode ? '#e2e8f0' : '#1f2937',
+                margin: 0
+              }}>
+                📦 Caja {infoCajaData.codigo_caja}
+              </h3>
+              <button
+                onClick={() => {
+                  setShowInfoCaja(false);
+                  setInfoCajaData(null);
+                }}
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  color: isDarkMode ? '#94a3b8' : '#64748b',
+                  fontSize: '1.25rem',
+                  cursor: 'pointer',
+                  padding: '4px 8px',
+                  borderRadius: '4px',
+                  transition: 'all 0.2s'
+                }}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.background = isDarkMode ? '#334155' : '#f3f4f6';
+                  e.currentTarget.style.color = isDarkMode ? '#e2e8f0' : '#1f2937';
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.background = 'transparent';
+                  e.currentTarget.style.color = isDarkMode ? '#94a3b8' : '#64748b';
+                }}
+              >
+                ✕
+              </button>
+            </div>
+            
+            <div style={{ marginBottom: '12px', fontSize: '0.875rem', color: isDarkMode ? '#94a3b8' : '#64748b' }}>
+              Productos en la caja ({infoCajaData.productos.length}):
+            </div>
+            
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '300px', overflowY: 'auto' }}>
+              {infoCajaData.productos.map((producto, index) => (
+                <div
+                  key={index}
+                  style={{
+                    padding: '12px',
+                    background: isDarkMode ? '#334155' : '#f9fafb',
+                    border: `1px solid ${isDarkMode ? '#475569' : '#e5e7eb'}`,
+                    borderRadius: '8px'
+                  }}
+                >
+                  <div style={{ fontSize: '0.875rem', fontWeight: '600', color: isDarkMode ? '#e2e8f0' : '#1f2937', marginBottom: '4px' }}>
+                    {producto.sku}
+                  </div>
+                  <div style={{ fontSize: '0.75rem', color: isDarkMode ? '#94a3b8' : '#64748b', marginBottom: '4px' }}>
+                    {producto.descripcion}
+                  </div>
+                  <div style={{ fontSize: '0.75rem', color: '#059669', fontWeight: '600' }}>
+                    Cantidad: {producto.cantidad} unidades
+                  </div>
+                </div>
+              ))}
+            </div>
+            
+            <div style={{ marginTop: '12px', padding: '8px', background: isDarkMode ? '#064e3b' : '#f0fdf4', borderRadius: '6px', fontSize: '0.75rem', color: isDarkMode ? '#6ee7b7' : '#166534' }}>
+              💡 Puedes editar las cantidades en la lista temporal
             </div>
           </div>
         )}
@@ -3945,7 +6722,7 @@ export function Movements() {
                       />
                       <span style={{ fontWeight: '500' }}>Ajustes</span>
                       <span style={{ fontSize: '0.875rem', color: isDarkMode ? '#9ca3af' : '#6b7280' }}>
-                        (Cuadrar stock, reubicar cajas, etc.)
+                        (Liberar productos, meter productos, etc.)
                       </span>
                     </label>
                   </div>
