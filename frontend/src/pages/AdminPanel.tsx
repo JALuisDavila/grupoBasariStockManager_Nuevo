@@ -41,7 +41,7 @@ interface ConfirmedUser {
   created_at: string;
   created_by: string;
   is_active: boolean;
-  estado_sesion: 'online' | 'offline' | 'idle';
+  estado_sesion: 'online' | 'offline' | 'idle' | 'offline_inactividad';
   ultima_conexion: string;
   tiempo_activo: string;
   acceso_finanzas: boolean;
@@ -632,7 +632,11 @@ Grupo Basari de Américas
                       <div className="user-header">
                         <div className="user-status-indicator">
                           <div className={`status-dot status-${user.estado_sesion || 'offline'}`}></div>
-                          <span className="user-status-text">{user.estado_sesion || 'offline'}</span>
+                          <span className="user-status-text">
+                            {user.estado_sesion === 'offline_inactividad' 
+                              ? 'Offline por inactividad' 
+                              : user.estado_sesion || 'offline'}
+                          </span>
                         </div>
                       </div>
                       <div className="user-info">

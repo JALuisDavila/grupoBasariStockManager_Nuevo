@@ -1997,8 +1997,6 @@ function addAjustesTableToSheet(
 
   // Agrupar por tipo
   const ajustesPorTipo = {
-    cuadrar_stock: ajustes.filter((a: any) => a.tipo_ajuste === 'cuadrar_stock'),
-    reubicar_caja: ajustes.filter((a: any) => a.tipo_ajuste === 'reubicar_caja'),
     liberar_productos: ajustes.filter((a: any) => a.tipo_ajuste === 'liberar_productos'),
     meter_productos: ajustes.filter((a: any) => a.tipo_ajuste === 'meter_productos'),
     cambiar_tipo: ajustes.filter((a: any) => a.tipo_ajuste === 'cambiar_tipo'),
@@ -2006,8 +2004,6 @@ function addAjustesTableToSheet(
   };
 
   const tipoLabels = {
-    cuadrar_stock: 'CUADRAR STOCK',
-    reubicar_caja: 'REUBICAR CAJA',
     liberar_productos: 'LIBERAR PRODUCTOS DE CAJA',
     meter_productos: 'METER PRODUCTOS A CAJA',
     cambiar_tipo: 'CAMBIAR TIPO DE STOCK',

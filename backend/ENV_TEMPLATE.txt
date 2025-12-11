@@ -40,3 +40,4 @@ FRONTEND_URLS=http://localhost:5173,https://grupobasaristock.basariworld.co
 # O si prefieres usar una sola URL:
 # FRONTEND_URL=https://grupobasaristock.basariworld.co
 
+

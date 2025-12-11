@@ -21,6 +21,11 @@ const app = express();
 // Si no está definido (desarrollo local), usar 5000
 const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 5000;
 
+// Determinar si estamos en desarrollo
+// En desarrollo: NODE_ENV no está definido o es 'development', y no estamos en Render.com
+// Render.com siempre asigna PORT, así que si PORT existe pero NODE_ENV es development, es desarrollo local
+const isDevelopment = process.env.NODE_ENV !== 'production' && !process.env.RENDER;
+
 // URLs permitidas para CORS (desarrollo y producción)
 const FRONTEND_URLS = process.env.FRONTEND_URLS 
   ? process.env.FRONTEND_URLS.split(',').map(url => url.trim())
@@ -46,11 +51,17 @@ app.use(cors({
       return callback(null, true);
     }
     
+    // En desarrollo, permitir localhost con cualquier puerto
+    if (isDevelopment && origin.startsWith('http://localhost:')) {
+      return callback(null, true);
+    }
+    
     // Verificar si el origin está en la lista permitida
     if (FRONTEND_URLS.includes(origin)) {
       callback(null, true);
     } else {
       console.warn(`⚠️ CORS bloqueado para origin: ${origin}`);
+      console.warn(`📋 Orígenes permitidos: ${FRONTEND_URLS.join(', ')}`);
       callback(new Error('No permitido por CORS'));
     }
   },
@@ -65,6 +76,15 @@ app.use(express.json());
 // ==========================================
 // RUTAS
 // ==========================================
+
+// Health check endpoint (para mantener el servicio activo en Render.com)
+app.get("/health", (req, res) => {
+  res.status(200).json({ 
+    status: "ok", 
+    timestamp: new Date().toISOString(),
+    uptime: process.uptime()
+  });
+});
 
 // Ruta de prueba (mantener para testing)
 app.get("/api/saludo", (req, res) => {
@@ -88,17 +108,27 @@ app.use(errorHandler);
 // INICIAR SERVIDOR
 // ==========================================
 
-// En Render.com, el puerto se asigna automáticamente a través de process.env.PORT
-// Render.com maneja el enrutamiento internamente, así que el puerto puede ser cualquier número
-// Lo importante es escuchar en 0.0.0.0 para aceptar conexiones externas
-app.listen(PORT, '0.0.0.0', () => {
-  console.log(`✅ Servidor corriendo en puerto ${PORT}`);
-  if (process.env.PORT) {
-    console.log(`📌 Puerto asignado por Render.com: ${process.env.PORT}`);
+// Determinar el host según el entorno
+// En desarrollo local: usar localhost
+// En producción (Render.com): usar 0.0.0.0 para aceptar conexiones externas
+const HOST = isDevelopment ? 'localhost' : '0.0.0.0';
+
+app.listen(PORT, HOST, () => {
+  console.log(`✅ Servidor corriendo en http://${HOST}:${PORT}`);
+  if (isDevelopment) {
+    console.log(`📌 Modo: Desarrollo local`);
   } else {
-    console.log(`📌 Usando puerto por defecto: 5000 (desarrollo local)`);
+    console.log(`📌 Modo: Producción (Render.com)`);
   }
   console.log(`🌐 Frontends permitidos: ${FRONTEND_URLS.join(', ')}`);
-  console.log(`📡 API disponible en: /api`);
+  console.log(`📡 API disponible en: http://${HOST}:${PORT}/api`);
   console.log(`🚀 Servidor listo para recibir peticiones`);
+}).on('error', (error: NodeJS.ErrnoException) => {
+  if (error.code === 'EADDRINUSE') {
+    console.error(`❌ Error: El puerto ${PORT} ya está en uso`);
+    console.error(`💡 Intenta cambiar el puerto o detener el proceso que lo está usando`);
+  } else {
+    console.error(`❌ Error al iniciar el servidor:`, error);
+  }
+  process.exit(1);
 });

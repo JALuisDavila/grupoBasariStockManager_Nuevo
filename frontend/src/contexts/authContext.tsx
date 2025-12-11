@@ -101,21 +101,38 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
   // Función para cerrar sesión
   const logout = async () => {
-    // Actualizar estado a offline en Supabase antes de cerrar sesión
-    if (authenticatedUser) {
+    // Actualizar estado a offline en el backend antes de cerrar sesión
+    if (authenticatedUser?.id) {
+      const userId = authenticatedUser.id;
+      const userEmail = authenticatedUser.email || '';
+      
+      // Usar el endpoint del backend que siempre funciona (usa service_role_key)
       try {
-        await supabase
-          .from('perfiles')
-          .update({
-            estado_sesion: 'offline',
-            ultima_conexion: new Date().toISOString()
-          })
-          .eq('id', authenticatedUser.id);
+        const baseUrl = getBaseApiUrl();
 
-        console.log('✅ Estado de sesión actualizado a offline (Supabase)');
+        const response = await fetch(`${baseUrl}/api/user/update-session-status`, {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-User-Id': userId,
+            'X-User-Email': userEmail,
+          },
+          body: JSON.stringify({
+            estado_sesion: 'offline',
+            ultima_conexion: new Date().toISOString(),
+            tiempo_activo: '0:0:0'
+          }),
+        });
+
+        if (response.ok) {
+          console.log('✅ Estado de sesión actualizado a offline (Backend)');
+        } else {
+          const errorData = await response.json().catch(() => ({}));
+          console.error('Error al actualizar estado de sesión:', errorData);
+        }
       } catch (error) {
-        console.error('Error al actualizar estado de sesión en Supabase:', error);
-        // Continuar con el logout incluso si falla la actualización
+        console.error('Error al actualizar estado de sesión en backend:', error);
+        // Continuar con el logout incluso si falla
       }
 
       try {

@@ -43,15 +43,25 @@ export function DashboardHome() {
 
   // Cargar estadísticas de productos y stock al montar el componente
   useEffect(() => {
-    loadProductosStats();
-    loadStockStats();
-    loadTopStock();
-    
-    // Solo cargar finanzas si el usuario tiene acceso
-    if (tieneAccesoFinanzas) {
-      loadFinanzasStats();
+    // Esperar a que el usuario esté autenticado antes de hacer peticiones
+    if (!authenticatedUser) {
+      return;
     }
-  }, []);
+
+    // Pequeño delay para asegurar que todo esté listo
+    const timer = setTimeout(() => {
+      loadProductosStats();
+      loadStockStats();
+      loadTopStock();
+      
+      // Solo cargar finanzas si el usuario tiene acceso
+      if (tieneAccesoFinanzas) {
+        loadFinanzasStats();
+      }
+    }, 100);
+
+    return () => clearTimeout(timer);
+  }, [authenticatedUser, tieneAccesoFinanzas]);
 
   const loadProductosStats = async () => {
     try {
@@ -71,8 +81,11 @@ export function DashboardHome() {
         setProductosInactivos(inactivos);
         setProductosDescontinuados(descontinuados);
       }
-    } catch (error) {
-      console.error('Error al cargar estadísticas de productos:', error);
+    } catch (error: any) {
+      // Error silencioso - no mostrar en consola para evitar spam
+      if (error?.error !== 'NETWORK_ERROR' && !error?.message?.includes('timeout')) {
+        console.error('Error al cargar estadísticas de productos:', error);
+      }
     } finally {
       setIsLoading(false);
     }
@@ -127,8 +140,11 @@ export function DashboardHome() {
       if (result.success && result.data) {
         setFinanzasStats(result.data);
       }
-    } catch (error) {
-      // Error silencioso
+    } catch (error: any) {
+      // Error silencioso - no mostrar en consola para evitar spam
+      if (error?.error !== 'NETWORK_ERROR' && !error?.message?.includes('timeout')) {
+        // Solo loggear errores que no sean de red/timeout
+      }
     }
   };
 

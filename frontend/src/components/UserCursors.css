@@ -1,0 +1,119 @@
+/* ==========================================
+   ESTILOS: CURSORES DE OTROS USUARIOS
+   ========================================== */
+
+.user-cursors-container {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 9999;
+}
+
+.user-cursor {
+  position: absolute;
+  pointer-events: none;
+  transform: translate(-10px, -10px);
+  transition: transform 0.1s ease-out;
+  z-index: 10000;
+}
+
+.cursor-pointer {
+  color: #3b82f6;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.2));
+  animation: cursorPulse 2s ease-in-out infinite;
+}
+
+.user-cursor-own .cursor-pointer {
+  color: #10b981;
+  animation: cursorPulseOwn 2s ease-in-out infinite;
+}
+
+@keyframes cursorPulseOwn {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.8;
+  }
+}
+
+@keyframes cursorPulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.7;
+  }
+}
+
+.cursor-label {
+  position: absolute;
+  top: 25px;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(59, 130, 246, 0.9);
+  color: white;
+  padding: 4px 8px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+  backdrop-filter: blur(4px);
+  transform: translateX(-50%);
+  margin-left: 10px;
+}
+
+.user-cursor-own .cursor-label {
+  background: rgba(16, 185, 129, 0.9);
+}
+
+.cursor-avatar {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+}
+
+.cursor-avatar-placeholder {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 600;
+  color: white;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+}
+
+.cursor-name {
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Tema oscuro */
+[data-theme='dark'] .cursor-label {
+  background: rgba(59, 130, 246, 0.95);
+}
+
+[data-theme='dark'] .cursor-pointer {
+  color: #60a5fa;
+}
+
+/* Responsive: ocultar en móviles para mejor rendimiento */
+@media (max-width: 768px) {
+  .user-cursors-container {
+    display: none;
+  }
+}
+
