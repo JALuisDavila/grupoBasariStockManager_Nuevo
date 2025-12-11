@@ -2077,6 +2077,37 @@ export function Movements() {
           id_ubicacion: cajaEncontrada.id_ubicacion,
           nombre: cajaEncontrada.ubicacion_nombre
         };
+      } else if (tipoMovimiento === 'traslado_bodegas' && tipoIngreso === 'suelto') {
+        // 🔄 Traslado de Bodegas con productos SUELTOS:
+        // Elegir automáticamente como ORIGEN la primera bodega que tenga stock suficiente,
+        // sin priorizar Bodega Oficina (id_ubicacion = 4) ni la ubicación destino.
+        if (!stockDisponible || stockDisponible.length === 0) {
+          setError('No hay stock disponible para este producto');
+          return;
+        }
+
+        const cantidadSolicitada = Number(cantidadInput);
+        const origenConSuficiente = stockDisponible.find(
+          (u) => u.cantidad_suelto >= cantidadSolicitada
+        );
+
+        if (!origenConSuficiente) {
+          // Obtener la mejor opción para informar al usuario (máximo disponible)
+          const mejorOrigen = stockDisponible.reduce((max, u) =>
+            u.cantidad_suelto > max.cantidad_suelto ? u : max
+          , stockDisponible[0]);
+
+          setError(
+            `⚠️ Stock insuficiente. Ninguna bodega tiene suficientes productos sueltos. ` +
+            `Máximo disponible: ${mejorOrigen.cantidad_suelto} unidades en ${mejorOrigen.ubicacion_nombre}`
+          );
+          return;
+        }
+
+        ubicacionFinal = {
+          id_ubicacion: origenConSuficiente.id_ubicacion,
+          nombre: origenConSuficiente.ubicacion_nombre
+        };
       } else {
         // Para Salida + Suelto, usar ubicación recomendada
         // EXCEPCIÓN: salida_full/consigna por suelto usa ubicación recomendada (ya establecida en buscarProducto)

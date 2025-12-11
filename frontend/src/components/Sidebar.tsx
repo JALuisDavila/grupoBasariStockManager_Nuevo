@@ -134,7 +134,7 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
               <div className="sidebar-footer-icon">ℹ️</div>
               <div className="sidebar-footer-text">
                 <p className="sidebar-footer-title">Sistema de Inventario</p>
-                <p className="sidebar-footer-subtitle">Grupo Basari v7.0</p>
+                <p className="sidebar-footer-subtitle">Grupo Basari v7.3</p>
               </div>
             </div>
           </div>
