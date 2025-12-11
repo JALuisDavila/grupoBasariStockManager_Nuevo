@@ -760,6 +760,10 @@ export interface CreateMovimientoData {
   // Usuario que crea (se obtiene del token/sesión)
   creado_por: string;
   
+  // Aprobación (obligatorio cuando estado es 'aprobado', el sistema lo asigna automáticamente)
+  aprobado_por: string;
+  fecha_aprobacion: string;
+  
   // Relación con otros movimientos
   movimiento_cancelado_id?: number | null;
 }
