@@ -279,6 +279,12 @@ export async function createMovimiento(pais: string, movimientoData: CreateMovim
     const paisNormalizado = normalizarPais(pais);
     const db = getSupabaseClient(paisNormalizado);
     
+    // El sistema siempre asigna automáticamente aprobado_por y fecha_aprobacion
+    // aprobado_por = creado_por (el usuario que crea el movimiento es quien lo aprueba)
+    // fecha_aprobacion = fecha actual
+    movimientoData.aprobado_por = movimientoData.creado_por;
+    movimientoData.fecha_aprobacion = new Date().toISOString();
+    
     const { data, error } = await db
       .from('movimientos')
       .insert([movimientoData])
