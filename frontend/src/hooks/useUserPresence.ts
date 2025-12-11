@@ -66,7 +66,7 @@ export function useUserPresence() {
       try {
         channel.track(presence);
       } catch (error) {
-        console.error('❌ [PRESENCE] Error al hacer track:', error);
+        // Error silencioso - no exponer información
       }
     };
 
@@ -96,33 +96,22 @@ export function useUserPresence() {
     channel.subscribe((status) => {
       if (status === 'SUBSCRIBED') {
         isSubscribed = true;
-        console.log('✅ [PRESENCE] Suscrito al canal de presencia', { sessionId: sessionIdRef.current });
         // Ahora sí enviar presencia inicial
         setTimeout(() => sendPresence(null), 100); // Pequeño delay para asegurar que está listo
       } else if (status === 'CHANNEL_ERROR') {
         isSubscribed = false;
-        console.error('❌ [PRESENCE] Error en el canal de presencia');
-        console.error('💡 Verifica que Realtime esté habilitado en Supabase Dashboard → Database → Replication');
+        // Error en canal - sin logs
       } else if (status === 'TIMED_OUT') {
         isSubscribed = false;
-        console.warn('⚠️ [PRESENCE] Timeout al suscribirse al canal');
-        console.warn('💡 El WebSocket puede estar bloqueado o Realtime no está habilitado');
+        // Timeout - sin logs
       } else if (status === 'CLOSED') {
         isSubscribed = false;
-        // Solo mostrar warning una vez para no spamear la consola
-        if (!channelRef.current?._closedWarningShown) {
-          console.warn('⚠️ [PRESENCE] Canal cerrado - Realtime puede no estar habilitado');
-          console.warn('💡 Para habilitar: Supabase Dashboard → Database → Replication → Activar Realtime');
-          if (channelRef.current) {
-            channelRef.current._closedWarningShown = true;
-          }
-        }
-      } else {
-        // Solo log en desarrollo
-        if (import.meta.env.DEV) {
-          console.log('🔄 [PRESENCE] Estado del canal:', status);
+        // Canal cerrado - sin logs
+        if (channelRef.current && !channelRef.current._closedWarningShown) {
+          channelRef.current._closedWarningShown = true;
         }
       }
+      // Sin logs para no exponer información
     });
 
     // Agregar event listeners
@@ -160,7 +149,7 @@ export function useUserPresence() {
       try {
         channelRef.current.track(presence);
       } catch (error) {
-        console.error('❌ [PRESENCE] Error al actualizar presencia:', error);
+        // Error silencioso - no exponer información
       }
     }
   }, [location.pathname, authenticatedUser]);

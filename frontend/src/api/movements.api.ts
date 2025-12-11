@@ -19,8 +19,6 @@ export type TipoMovimiento =
   | 'ajuste';
 
 export type TipoAjuste =
-  | 'cuadrar_stock'
-  | 'reubicar_caja'
   | 'liberar_productos'
   | 'meter_productos'
   | 'cambiar_tipo';

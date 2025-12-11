@@ -78,6 +78,8 @@ export async function getStockGeneral(pais: string): Promise<StockGeneral[]> {
     const paisNormalizado = normalizarPais(pais);
     const db = getSupabaseClient(paisNormalizado);
     
+    console.log(`📊 [INVENTORY] Obteniendo stock general para ${paisNormalizado}`);
+    
     // Query para obtener stock total por producto
     const { data: stockData, error } = await db
       .from('stock')
@@ -95,7 +97,14 @@ export async function getStockGeneral(pais: string): Promise<StockGeneral[]> {
       `)
       .eq('tipo', 'general');
 
-    if (error) throw error;
+    if (error) {
+      console.error(`❌ [INVENTORY] Error al obtener stock general:`, error);
+      console.error(`❌ [INVENTORY] Error code:`, error.code);
+      console.error(`❌ [INVENTORY] Error message:`, error.message);
+      throw error;
+    }
+    
+    console.log(`✅ [INVENTORY] Stock obtenido: ${stockData?.length || 0} registros`);
 
     // Agrupar por producto y sumar cantidades
     const stockMap = new Map<number, any>();

@@ -646,8 +646,6 @@ export type TipoMovimiento =
 
 // Tipos de ajuste (solo para tipo_movimiento = 'ajuste')
 export type TipoAjuste =
-  | 'cuadrar_stock'
-  | 'reubicar_caja'
   | 'liberar_productos'
   | 'meter_productos'
   | 'cambiar_tipo'

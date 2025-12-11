@@ -26,7 +26,6 @@ export function useSessionTracker() {
   // Actualizar estado de sesión directamente en Supabase (tabla perfiles, vía RLS)
   const updateSessionStatus = async (status: 'online' | 'offline' | 'idle' | 'offline_inactividad', force = false) => {
     if (!authenticatedUser?.id) {
-      console.warn('⚠️ [SESSION] No hay authenticatedUser, no se puede actualizar estado');
       return;
     }
 
@@ -39,7 +38,6 @@ export function useSessionTracker() {
       // Verificar que haya sesión de Supabase Auth activa
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) {
-        console.warn('⚠️ [SESSION] No hay sesión de Supabase Auth activa');
         // Intentar usar el backend como fallback
         await updateStatusViaBackend(status);
         return;
@@ -59,23 +57,10 @@ export function useSessionTracker() {
         .select();
 
       if (error) {
-        console.error('❌ [SESSION] Error al actualizar estado en Supabase:', error);
-        console.error('❌ [SESSION] Detalles:', {
-          message: error.message,
-          details: error.details,
-          hint: error.hint,
-          code: error.code
-        });
-        
         // Fallback: usar backend
         await updateStatusViaBackend(status);
-      } else {
-        if (import.meta.env.DEV) {
-          console.log(`✅ [SESSION] Estado actualizado a: ${status}`, data);
-        }
       }
     } catch (error) {
-      console.error('❌ [SESSION] Error al actualizar estado de sesión:', error);
       // Fallback: usar backend
       await updateStatusViaBackend(status);
     }
@@ -103,12 +88,8 @@ export function useSessionTracker() {
       if (!response.ok) {
         throw new Error(`Backend responded with ${response.status}`);
       }
-
-      if (import.meta.env.DEV) {
-        console.log(`✅ [SESSION] Estado actualizado vía backend: ${status}`);
-      }
     } catch (error) {
-      console.error('❌ [SESSION] Error al actualizar estado vía backend:', error);
+      // Error silencioso - no exponer información
     }
   };
 

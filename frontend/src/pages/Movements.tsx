@@ -637,8 +637,6 @@ export function Movements() {
     // Si es un ajuste, mostrar el tipo de ajuste específico
     if (tipoMovimiento === 'ajuste' && tipoAjuste) {
       const ajustesLabels: Record<string, string> = {
-        'cuadrar_stock': '⚙️ Cuadrar Stock',
-        'reubicar_caja': '⚙️ Reubicar Caja',
         'liberar_productos': '⚙️ Liberar Productos',
         'meter_productos': '⚙️ Meter Productos',
         'cambiar_tipo': '⚙️ Cambiar Tipo (Merma)',
@@ -802,14 +800,6 @@ export function Movements() {
   // Obtener información del tipo de ajuste
   const getAdjustmentInfo = (tipo: string) => {
     const adjustmentTypes: Record<string, { title: string; description: string }> = {
-      cuadrar_stock: {
-        title: 'Cuadrar Stock',
-        description: 'Cancela un movimiento para deshacer su acción (ej: restaurar caja inactiva)'
-      },
-      reubicar_caja: {
-        title: 'Reubicar Caja',
-        description: 'Cancela traslado incorrecto y mueve caja a ubicación correcta'
-      },
       liberar_productos: {
         title: 'Liberar Productos de Caja',
         description: 'Quita productos de una caja y los pasa a sueltos'
@@ -1178,13 +1168,20 @@ export function Movements() {
                 setTipoIngreso('suelto');
               }
               
+              // Para traslados y movimientos de salida, usar ubicacionRecomendada (donde está el stock)
+              // en lugar de ubicacionInput (que es solo para configuración)
+              const esMovimientoConOrigen = MOVIMIENTOS_SALIDA.includes(tipoMovimiento) || tipoMovimiento === 'traslado_bodegas';
+              const ubicacionParaRequest = esMovimientoConOrigen && ubicacionRecomendada
+                ? ubicacionRecomendada.id_ubicacion
+                : Number(ubicacionInput);
+              
               // Preparar request para backend
               const request: AutoAddItemRequest = {
                 sku: stockResponse.data.producto.sku,
                 tipo_movimiento: tipoMovimiento as ApiTipoMovimiento,
                 id_proveedor: esIngresoMercancia ? (proveedorId ? parseInt(proveedorId) : null) : null,
                 id_canal: esDevolucionRetiro ? (canalId ? parseInt(canalId) : null) : null,
-                id_ubicacion: Number(ubicacionInput),
+                id_ubicacion: ubicacionParaRequest,
                 tipo_ingreso: tipoIngreso,
                 codigo_caja: tipoIngreso === 'caja' ? cajaInput.trim().toUpperCase() : null,
                 tipo_stock: tipoStockInput,
@@ -2104,38 +2101,79 @@ export function Movements() {
             nombre: ubicacionRecomendada.ubicacion_nombre
           };
         } else {
-          // Para otros movimientos de salida por suelto
+          // Para otros movimientos de salida por suelto (incluyendo traslados)
           if (!ubicacionRecomendada) {
             setError('No hay stock disponible para este producto');
             return;
           }
           
-          // Validar que no exceda el stock disponible
-          if (Number(cantidadInput) > ubicacionRecomendada.cantidad_suelto) {
-            setError(`⚠️ Stock insuficiente. Disponible: ${ubicacionRecomendada.cantidad_suelto} unidades en ${ubicacionRecomendada.ubicacion_nombre}`);
-            return;
+          // PARA TRASLADOS: Si hay ubicación destino seleccionada, buscar la ubicación con MÁS stock
+          // que NO sea la ubicación destino (para evitar validar stock en destino)
+          if (tipoMovimiento === 'traslado_bodegas' && ubicacionDestinoInput) {
+            const idDestino = Number(ubicacionDestinoInput);
+            // Buscar la ubicación con más stock suelto que NO sea la destino
+            const ubicacionConMasStock = stockDisponible
+              ?.filter(u => u.id_ubicacion !== idDestino && u.cantidad_suelto > 0)
+              .sort((a, b) => b.cantidad_suelto - a.cantidad_suelto)[0];
+            
+            if (ubicacionConMasStock) {
+              // Validar stock en la ubicación origen (la que tiene más stock, excluyendo destino)
+              if (Number(cantidadInput) > ubicacionConMasStock.cantidad_suelto) {
+                setError(`⚠️ Stock insuficiente. Disponible: ${ubicacionConMasStock.cantidad_suelto} unidades en ${ubicacionConMasStock.ubicacion_nombre}`);
+                return;
+              }
+              
+              ubicacionFinal = {
+                id_ubicacion: ubicacionConMasStock.id_ubicacion,
+                nombre: ubicacionConMasStock.ubicacion_nombre
+              };
+            } else {
+              setError('No hay stock disponible en ubicaciones diferentes a la destino');
+              return;
+            }
+          } else {
+            // Para otros movimientos (no traslados), usar ubicación recomendada normal
+            // Validar que no exceda el stock disponible
+            if (Number(cantidadInput) > ubicacionRecomendada.cantidad_suelto) {
+              setError(`⚠️ Stock insuficiente. Disponible: ${ubicacionRecomendada.cantidad_suelto} unidades en ${ubicacionRecomendada.ubicacion_nombre}`);
+              return;
+            }
+            
+            ubicacionFinal = {
+              id_ubicacion: ubicacionRecomendada.id_ubicacion,
+              nombre: ubicacionRecomendada.ubicacion_nombre
+            };
           }
-          
-          ubicacionFinal = {
-            id_ubicacion: ubicacionRecomendada.id_ubicacion,
-            nombre: ubicacionRecomendada.ubicacion_nombre
-          };
         }
       }
     } else {
-      // Para otros movimientos, validar ubicación seleccionada
-      if (!ubicacionInput) {
-        setError('La ubicación es requerida');
-        return;
-      }
+      // Para otros movimientos (ingresos, etc.), validar ubicación seleccionada
+      // IMPORTANTE: Para traslados, NUNCA usar ubicacionInput, siempre usar ubicacionRecomendada
+      if (tipoMovimiento === 'traslado_bodegas') {
+        // Para traslados, SIEMPRE usar ubicacionRecomendada (donde está el stock)
+        if (!ubicacionRecomendada) {
+          setError('No hay stock disponible para este producto. Busca el producto primero para que el sistema encuentre la ubicación automáticamente.');
+          return;
+        }
+        ubicacionFinal = {
+          id_ubicacion: ubicacionRecomendada.id_ubicacion,
+          nombre: ubicacionRecomendada.ubicacion_nombre
+        };
+      } else {
+        // Para otros movimientos, validar ubicación seleccionada
+        if (!ubicacionInput) {
+          setError('La ubicación es requerida');
+          return;
+        }
 
-      const ubicacion = ubicaciones.find(u => u.id_ubicacion === Number(ubicacionInput));
-      if (!ubicacion) {
-        setError('Ubicación no válida');
-        return;
+        const ubicacion = ubicaciones.find(u => u.id_ubicacion === Number(ubicacionInput));
+        if (!ubicacion) {
+          setError('Ubicación no válida');
+          return;
+        }
+        
+        ubicacionFinal = ubicacion;
       }
-      
-      ubicacionFinal = ubicacion;
     }
     
     // Validar que ubicacionFinal esté definida antes de continuar
@@ -2757,8 +2795,6 @@ export function Movements() {
                         required
                       >
                         <option value="">Selecciona el tipo de ajuste</option>
-                        <option value="cuadrar_stock">🔢 Cuadrar Stock</option>
-                        <option value="reubicar_caja">📍 Reubicar Caja</option>
                         <option value="liberar_productos">🔓 Liberar Productos de Caja</option>
                         <option value="meter_productos">📥 Meter Productos a Caja</option>
                         <option value="cambiar_tipo">🏷️ Cambiar Tipo de Stock (Merma)</option>
@@ -6655,7 +6691,7 @@ export function Movements() {
                       />
                       <span style={{ fontWeight: '500' }}>Ajustes</span>
                       <span style={{ fontSize: '0.875rem', color: isDarkMode ? '#9ca3af' : '#6b7280' }}>
-                        (Cuadrar stock, reubicar cajas, etc.)
+                        (Liberar productos, meter productos, etc.)
                       </span>
                     </label>
                   </div>

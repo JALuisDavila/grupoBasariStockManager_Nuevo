@@ -140,30 +140,22 @@ export function useOtherUsersPresence() {
       })
       .subscribe((status) => {
         if (status === 'SUBSCRIBED') {
-          console.log('✅ [PRESENCE] Suscrito a presencia de otros usuarios', { sessionId });
           // Sincronizar estado inicial
           setTimeout(() => updateUsersFromPresence(), 200);
         } else if (status === 'CHANNEL_ERROR') {
-          console.error('❌ [PRESENCE] Error en el canal de presencia');
+          // Error en canal - sin logs
         } else if (status === 'TIMED_OUT') {
-          // Solo mostrar una vez
-          if (!channelRef.current?._timeoutWarningShown) {
-            console.warn('⚠️ [PRESENCE] Timeout - Realtime puede no estar habilitado');
-            if (channelRef.current) {
-              channelRef.current._timeoutWarningShown = true;
-            }
+          // Timeout - sin logs
+          if (channelRef.current && !channelRef.current._timeoutWarningShown) {
+            channelRef.current._timeoutWarningShown = true;
           }
         } else if (status === 'CLOSED') {
-          // Solo mostrar una vez para no spamear
-          if (!channelRef.current?._closedWarningShown) {
-            console.warn('⚠️ [PRESENCE] Canal cerrado - Los cursores no funcionarán sin Realtime habilitado');
-            if (channelRef.current) {
-              channelRef.current._closedWarningShown = true;
-            }
+          // Canal cerrado - sin logs
+          if (channelRef.current && !channelRef.current._closedWarningShown) {
+            channelRef.current._closedWarningShown = true;
           }
-        } else if (import.meta.env.DEV) {
-          console.log('🔄 [PRESENCE] Estado del canal:', status);
         }
+        // Sin logs para no exponer información
       });
 
     channelRef.current = channel;
