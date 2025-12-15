@@ -118,6 +118,8 @@ interface BusquedaStockResponse {
   stock_total: number;
   stock_disponible: StockDisponible[];
   ubicacion_recomendada?: StockDisponible;
+  stock_damaged?: StockDisponible[]; // Stock damaged disponible cuando no hay stock general
+  tiene_stock_damaged?: boolean; // Flag para indicar si hay stock damaged
 }
 
 interface ProductoEnCaja {
@@ -884,7 +886,141 @@ export function Movements() {
           
           const result = await autoAddSaleItem(request);
           
+          // DEBUG: Log para verificar respuesta
+          console.log('🔍 [DEBUG VENTAS] Respuesta de autoAddSaleItem:', result);
+          console.log('🔍 [DEBUG VENTAS] result.success:', result.success);
+          console.log('🔍 [DEBUG VENTAS] result.tipo_resultado:', result.tipo_resultado);
+          console.log('🔍 [DEBUG VENTAS] result.tiene_stock_damaged:', result.tiene_stock_damaged);
+          console.log('🔍 [DEBUG VENTAS] result.stock_damaged:', result.stock_damaged);
+          console.log('🔍 [DEBUG VENTAS] result.stock_damaged?.length:', result.stock_damaged?.length);
+          
           if (result.success) {
+            // Si hay stock damaged disponible, preguntar al usuario
+            if (result.tipo_resultado === 'stock_damaged' && result.tiene_stock_damaged && result.stock_damaged && result.stock_damaged.length > 0) {
+              console.log('✅ [DEBUG VENTAS] Detectado stock damaged, mostrando confirmación...');
+              
+              // Calcular total de stock damaged
+              const totalDamaged = result.stock_damaged.reduce((sum, ub) => {
+                const sueltosTotal = ub.cantidad_suelto;
+                const cajasTotal = ub.cajas.reduce((s, c) => s + c.cantidad, 0);
+                return sum + sueltosTotal + cajasTotal;
+              }, 0);
+              
+              // Preguntar al usuario si desea sacar por merma/validación
+              const confirmarDamaged = window.confirm(
+                `⚠️ No hay stock general disponible.\n\n` +
+                `Sin embargo, hay ${totalDamaged} unidad(es) en merma (damaged).\n\n` +
+                `¿Deseas sacar este producto por merma/validación?`
+              );
+              
+              if (confirmarDamaged) {
+                // Usar la primera ubicación con stock damaged disponible
+                const ubicacionDamaged = result.stock_damaged[0];
+                
+                // Si hay sueltos, usar sueltos; si no, usar la primera caja
+                if (ubicacionDamaged.cantidad_suelto > 0) {
+                  // Agregar como suelto damaged
+                  const newItem: MovementItem = {
+                    id: Date.now() + Math.random(),
+                    sku: sku.trim(),
+                    ean: undefined, // Se obtendrá del producto
+                    descripcion: '', // Se obtendrá del producto
+                    cantidad: 1,
+                    ubicacion_id: ubicacionDamaged.id_ubicacion,
+                    ubicacion_nombre: ubicacionDamaged.ubicacion_nombre,
+                    caja_codigo: null,
+                    caja_id: null,
+                    tipo_stock: 'damaged', // IMPORTANTE: tipo_stock = 'damaged'
+                    stock_actual: ubicacionDamaged.cantidad_suelto,
+                    disponibilidad_futura: ubicacionDamaged.cantidad_suelto - 1,
+                    id_producto: 0 // Se actualizará
+                  };
+                  
+                  // Buscar información del producto
+                  const productoResponse = await apiClient.get(`/inventory/search/${sku.trim()}`) as ApiResponse<BusquedaStockResponse>;
+                  if (productoResponse && productoResponse.success && productoResponse.data) {
+                    newItem.id_producto = productoResponse.data.producto.id_producto;
+                    newItem.sku = productoResponse.data.producto.sku;
+                    newItem.ean = productoResponse.data.producto.ean;
+                    newItem.descripcion = productoResponse.data.producto.descripcion;
+                  }
+                  
+                  setTempItems([...tempItems, newItem]);
+                  setSuccess(`✅ Producto agregado por merma (damaged) - ${newItem.descripcion || sku.trim()}`);
+                  setTimeout(() => setSuccess(null), 3000);
+                  
+                  // Limpiar búsqueda
+                  setSkuInput('');
+                  setProductoEncontrado(null);
+                  setErrorProducto(null);
+                  setUbicacionRecomendada(null);
+                  
+                  // Auto-focus en SKU
+                  setTimeout(() => {
+                    const skuInputElement = document.querySelector('input[placeholder*="SKU"], input[placeholder*="EAN"]') as HTMLInputElement;
+                    if (skuInputElement) {
+                      skuInputElement.focus();
+                    }
+                  }, 100);
+                } else if (ubicacionDamaged.cajas.length > 0) {
+                  // Si hay cajas, usar la primera caja
+                  const primeraCaja = ubicacionDamaged.cajas[0];
+                  
+                  // Buscar información completa de la caja
+                  const cajaResponse = await apiClient.get(`/inventory/search-box/${primeraCaja.codigo_caja}`) as ApiResponse<any>;
+                  
+                  if (cajaResponse && cajaResponse.success && cajaResponse.data) {
+                    const productoEnCaja = cajaResponse.data.productos.find((p: ProductoEnCaja) => p.sku === sku.trim());
+                    
+                    if (productoEnCaja) {
+                      const newItem: MovementItem = {
+                        id: Date.now() + Math.random(),
+                        sku: productoEnCaja.sku,
+                        ean: productoEnCaja.ean,
+                        descripcion: productoEnCaja.descripcion,
+                        cantidad: 1,
+                        ubicacion_id: ubicacionDamaged.id_ubicacion,
+                        ubicacion_nombre: ubicacionDamaged.ubicacion_nombre,
+                        caja_codigo: primeraCaja.codigo_caja,
+                        caja_id: primeraCaja.id_caja,
+                        tipo_stock: 'damaged', // IMPORTANTE: tipo_stock = 'damaged'
+                        stock_actual: productoEnCaja.cantidad,
+                        disponibilidad_futura: productoEnCaja.cantidad - 1,
+                        id_producto: productoEnCaja.id_producto
+                      };
+                      
+                      setTempItems([...tempItems, newItem]);
+                      setSuccess(`✅ Producto agregado por merma (damaged) desde caja ${primeraCaja.codigo_caja} - ${productoEnCaja.descripcion}`);
+                      setTimeout(() => setSuccess(null), 3000);
+                      
+                      // Limpiar búsqueda
+                      setSkuInput('');
+                      setProductoEncontrado(null);
+                      setErrorProducto(null);
+                      setUbicacionRecomendada(null);
+                      
+                      // Auto-focus en SKU
+                      setTimeout(() => {
+                        const skuInputElement = document.querySelector('input[placeholder*="SKU"], input[placeholder*="EAN"]') as HTMLInputElement;
+                        if (skuInputElement) {
+                          skuInputElement.focus();
+                        }
+                      }, 100);
+                    }
+                  }
+                }
+                
+                setBuscandoProducto(false);
+                return;
+              } else {
+                // Usuario canceló
+                console.log('❌ [DEBUG VENTAS] Usuario canceló la confirmación de stock damaged');
+                setErrorProducto('No hay stock general disponible para este producto');
+                setBuscandoProducto(false);
+                return;
+              }
+            }
+            
             if (result.tipo_resultado === 'suelto_agregado' && result.item) {
               // Auto-agregar suelto de Bodega Oficina
               const newItem: MovementItem = {
@@ -963,8 +1099,141 @@ export function Movements() {
               setTimeout(() => setSuccess(null), 4000);
             }
           } else {
+            // Si result.success es false, verificar si es porque no hay stock pero hay damaged
+            console.log('⚠️ [DEBUG VENTAS] Result.success es false:', result);
+            console.log('⚠️ [DEBUG VENTAS] Error:', result.error);
+            console.log('⚠️ [DEBUG VENTAS] Tipo resultado:', result.tipo_resultado);
+            
+            // Si el error es INSUFFICIENT_STOCK, verificar si hay stock damaged en la respuesta
+            if (result.error === 'INSUFFICIENT_STOCK') {
+              // Buscar stock damaged directamente desde el endpoint de búsqueda
+              console.log('🔍 [DEBUG VENTAS] Buscando stock damaged directamente...');
+              const stockResponse = await apiClient.get(`/inventory/search/${sku.trim()}`) as ApiResponse<BusquedaStockResponse>;
+              
+              if (stockResponse && stockResponse.success && stockResponse.data) {
+                if (stockResponse.data.stock_total === 0 && stockResponse.data.tiene_stock_damaged && stockResponse.data.stock_damaged && stockResponse.data.stock_damaged.length > 0) {
+                  console.log('✅ [DEBUG VENTAS] Stock damaged encontrado directamente desde búsqueda');
+                  
+                  // Calcular total de stock damaged
+                  const totalDamaged = stockResponse.data.stock_damaged.reduce((sum, ub) => {
+                    const sueltosTotal = ub.cantidad_suelto;
+                    const cajasTotal = ub.cajas.reduce((s, c) => s + c.cantidad, 0);
+                    return sum + sueltosTotal + cajasTotal;
+                  }, 0);
+                  
+                  // Preguntar al usuario si desea sacar por merma/validación
+                  const confirmarDamaged = window.confirm(
+                    `⚠️ No hay stock general disponible.\n\n` +
+                    `Sin embargo, hay ${totalDamaged} unidad(es) en merma (damaged).\n\n` +
+                    `¿Deseas sacar este producto por merma/validación?`
+                  );
+                  
+                  if (confirmarDamaged) {
+                    // Usar la primera ubicación con stock damaged disponible
+                    const ubicacionDamaged = stockResponse.data.stock_damaged[0];
+                    
+                    // Si hay sueltos, usar sueltos; si no, usar la primera caja
+                    if (ubicacionDamaged.cantidad_suelto > 0) {
+                      // Agregar como suelto damaged
+                      const newItem: MovementItem = {
+                        id: Date.now() + Math.random(),
+                        sku: stockResponse.data.producto.sku,
+                        ean: stockResponse.data.producto.ean,
+                        descripcion: stockResponse.data.producto.descripcion,
+                        cantidad: 1,
+                        ubicacion_id: ubicacionDamaged.id_ubicacion,
+                        ubicacion_nombre: ubicacionDamaged.ubicacion_nombre,
+                        caja_codigo: null,
+                        caja_id: null,
+                        tipo_stock: 'damaged', // IMPORTANTE: tipo_stock = 'damaged'
+                        stock_actual: ubicacionDamaged.cantidad_suelto,
+                        disponibilidad_futura: ubicacionDamaged.cantidad_suelto - 1,
+                        id_producto: stockResponse.data.producto.id_producto
+                      };
+                      
+                      setTempItems([...tempItems, newItem]);
+                      setSuccess(`✅ Producto agregado por merma (damaged) - ${stockResponse.data.producto.descripcion}`);
+                      setTimeout(() => setSuccess(null), 3000);
+                      
+                      // Limpiar búsqueda
+                      setSkuInput('');
+                      setProductoEncontrado(null);
+                      setErrorProducto(null);
+                      setUbicacionRecomendada(null);
+                      
+                      // Auto-focus en SKU
+                      setTimeout(() => {
+                        const skuInputElement = document.querySelector('input[placeholder*="SKU"], input[placeholder*="EAN"]') as HTMLInputElement;
+                        if (skuInputElement) {
+                          skuInputElement.focus();
+                        }
+                      }, 100);
+                      
+                      setBuscandoProducto(false);
+                      return;
+                    } else if (ubicacionDamaged.cajas.length > 0) {
+                      // Si hay cajas, usar la primera caja
+                      const primeraCaja = ubicacionDamaged.cajas[0];
+                      
+                      // Buscar información completa de la caja
+                      const cajaResponse = await apiClient.get(`/inventory/search-box/${primeraCaja.codigo_caja}`) as ApiResponse<any>;
+                      
+                      if (cajaResponse && cajaResponse.success && cajaResponse.data) {
+                        const productoEnCaja = cajaResponse.data.productos.find((p: ProductoEnCaja) => p.sku === stockResponse.data.producto.sku);
+                        
+                        if (productoEnCaja) {
+                          const newItem: MovementItem = {
+                            id: Date.now() + Math.random(),
+                            sku: productoEnCaja.sku,
+                            ean: productoEnCaja.ean,
+                            descripcion: productoEnCaja.descripcion,
+                            cantidad: 1,
+                            ubicacion_id: ubicacionDamaged.id_ubicacion,
+                            ubicacion_nombre: ubicacionDamaged.ubicacion_nombre,
+                            caja_codigo: primeraCaja.codigo_caja,
+                            caja_id: primeraCaja.id_caja,
+                            tipo_stock: 'damaged', // IMPORTANTE: tipo_stock = 'damaged'
+                            stock_actual: productoEnCaja.cantidad,
+                            disponibilidad_futura: productoEnCaja.cantidad - 1,
+                            id_producto: productoEnCaja.id_producto
+                          };
+                          
+                          setTempItems([...tempItems, newItem]);
+                          setSuccess(`✅ Producto agregado por merma (damaged) desde caja ${primeraCaja.codigo_caja} - ${productoEnCaja.descripcion}`);
+                          setTimeout(() => setSuccess(null), 3000);
+                          
+                          // Limpiar búsqueda
+                          setSkuInput('');
+                          setProductoEncontrado(null);
+                          setErrorProducto(null);
+                          setUbicacionRecomendada(null);
+                          
+                          // Auto-focus en SKU
+                          setTimeout(() => {
+                            const skuInputElement = document.querySelector('input[placeholder*="SKU"], input[placeholder*="EAN"]') as HTMLInputElement;
+                            if (skuInputElement) {
+                              skuInputElement.focus();
+                            }
+                          }, 100);
+                          
+                          setBuscandoProducto(false);
+                          return;
+                        }
+                      }
+                    }
+                  } else {
+                    // Usuario canceló
+                    setErrorProducto('No hay stock general disponible para este producto');
+                    setBuscandoProducto(false);
+                    return;
+                  }
+                }
+              }
+            }
+            
             setErrorProducto(result.message || 'Error al procesar producto');
           }
+          setBuscandoProducto(false);
           return;
         }
         
@@ -1070,29 +1339,134 @@ export function Movements() {
                   skuInputElement.focus();
                 }
               }, 100);
-            } else {
-              // No hay sueltos en ubicación 4, buscar en otras ubicaciones
-              const otrasUbicaciones = response.data.stock_disponible.filter(s => 
-                s.id_ubicacion !== 4 && s.cantidad_suelto > 0
-              );
-              
-              if (otrasUbicaciones.length > 0) {
-                setUbicacionesDisponibles(otrasUbicaciones.map(u => ({
-                  id_ubicacion: u.id_ubicacion,
-                  ubicacion_nombre: u.ubicacion_nombre,
-                  cantidad_suelto: u.cantidad_suelto,
-                  cajas: [],
-                  es_bodega_oficina: false
-                })));
-                setShowModalOtrasUbicaciones(true);
-                setUbicacionSeleccionadaModal(null);
-                setMostrandoCajasUbicacion(false);
-                setSuccess('⚠️ No hay stock suelto en Bodega Oficina, pero hay stock en otras ubicaciones');
-                setTimeout(() => setSuccess(null), 4000);
               } else {
-                setErrorProducto('❌ No hay stock suelto disponible de este producto en ninguna ubicación');
+                // No hay sueltos en ubicación 4, verificar si hay stock damaged
+                if (response.data.stock_total === 0 && response.data.tiene_stock_damaged && response.data.stock_damaged && response.data.stock_damaged.length > 0) {
+                  // Calcular total de stock damaged
+                  const totalDamaged = response.data.stock_damaged.reduce((sum, ub) => {
+                    const sueltosTotal = ub.cantidad_suelto;
+                    const cajasTotal = ub.cajas.reduce((s, c) => s + c.cantidad, 0);
+                    return sum + sueltosTotal + cajasTotal;
+                  }, 0);
+                  
+                  // Preguntar al usuario si desea sacar por merma/validación
+                  const confirmarDamaged = window.confirm(
+                    `⚠️ No hay stock general disponible.\n\n` +
+                    `Sin embargo, hay ${totalDamaged} unidad(es) en merma (damaged).\n\n` +
+                    `¿Deseas sacar este producto por merma/validación?`
+                  );
+                  
+                  if (confirmarDamaged) {
+                    // Usar la primera ubicación con stock damaged disponible
+                    const ubicacionDamaged = response.data.stock_damaged[0];
+                    
+                    // Si hay sueltos, usar sueltos; si no, usar la primera caja
+                    if (ubicacionDamaged.cantidad_suelto > 0) {
+                      // Agregar como suelto
+                      const newItem: MovementItem = {
+                        id: Date.now() + Math.random(),
+                        sku: productoDetallado.sku,
+                        ean: productoDetallado.ean,
+                        descripcion: productoDetallado.descripcion,
+                        marca: productoDetallado.marca,
+                        modelo: productoDetallado.modelo,
+                        cantidad: 1,
+                        ubicacion_id: ubicacionDamaged.id_ubicacion,
+                        ubicacion_nombre: ubicacionDamaged.ubicacion_nombre,
+                        caja_codigo: null,
+                        caja_id: null,
+                        tipo_stock: 'damaged', // IMPORTANTE: tipo_stock = 'damaged'
+                        stock_actual: ubicacionDamaged.cantidad_suelto,
+                        disponibilidad_futura: ubicacionDamaged.cantidad_suelto - 1,
+                        id_producto: productoDetallado.id_producto
+                      };
+                      
+                      setTempItems([...tempItems, newItem]);
+                      setSuccess(`✅ Producto agregado por merma (damaged) - ${productoDetallado.descripcion}`);
+                      setTimeout(() => setSuccess(null), 3000);
+                      
+                      // Limpiar búsqueda
+                      setSkuInput('');
+                      setProductoEncontrado(null);
+                      setErrorProducto(null);
+                      setUbicacionRecomendada(null);
+                      
+                      setBuscandoProducto(false);
+                      return;
+                    } else if (ubicacionDamaged.cajas.length > 0) {
+                      // Si hay cajas, usar la primera caja
+                      const primeraCaja = ubicacionDamaged.cajas[0];
+                      
+                      // Buscar información completa de la caja
+                      const cajaResponse = await apiClient.get(`/inventory/search-box/${primeraCaja.codigo_caja}`) as ApiResponse<any>;
+                      
+                      if (cajaResponse && cajaResponse.success && cajaResponse.data) {
+                        const productoEnCaja = cajaResponse.data.productos.find((p: ProductoEnCaja) => p.sku === productoDetallado.sku);
+                        
+                        if (productoEnCaja) {
+                          const newItem: MovementItem = {
+                            id: Date.now() + Math.random(),
+                            sku: productoDetallado.sku,
+                            ean: productoDetallado.ean,
+                            descripcion: productoDetallado.descripcion,
+                            marca: productoDetallado.marca,
+                            modelo: productoDetallado.modelo,
+                            cantidad: 1,
+                            ubicacion_id: ubicacionDamaged.id_ubicacion,
+                            ubicacion_nombre: ubicacionDamaged.ubicacion_nombre,
+                            caja_codigo: primeraCaja.codigo_caja,
+                            caja_id: primeraCaja.id_caja,
+                            tipo_stock: 'damaged', // IMPORTANTE: tipo_stock = 'damaged'
+                            stock_actual: productoEnCaja.cantidad,
+                            disponibilidad_futura: productoEnCaja.cantidad - 1,
+                            id_producto: productoDetallado.id_producto
+                          };
+                          
+                          setTempItems([...tempItems, newItem]);
+                          setSuccess(`✅ Producto agregado por merma (damaged) desde caja ${primeraCaja.codigo_caja} - ${productoDetallado.descripcion}`);
+                          setTimeout(() => setSuccess(null), 3000);
+                          
+                          // Limpiar búsqueda
+                          setSkuInput('');
+                          setProductoEncontrado(null);
+                          setErrorProducto(null);
+                          setUbicacionRecomendada(null);
+                          
+                          setBuscandoProducto(false);
+                          return;
+                        }
+                      }
+                    }
+                  } else {
+                    // Usuario canceló
+                    setErrorProducto('No hay stock general disponible para este producto');
+                    setBuscandoProducto(false);
+                    return;
+                  }
+                }
+                
+                // No hay sueltos en ubicación 4, buscar en otras ubicaciones
+                const otrasUbicaciones = response.data.stock_disponible.filter(s => 
+                  s.id_ubicacion !== 4 && s.cantidad_suelto > 0
+                );
+                
+                if (otrasUbicaciones.length > 0) {
+                  setUbicacionesDisponibles(otrasUbicaciones.map(u => ({
+                    id_ubicacion: u.id_ubicacion,
+                    ubicacion_nombre: u.ubicacion_nombre,
+                    cantidad_suelto: u.cantidad_suelto,
+                    cajas: [],
+                    es_bodega_oficina: false
+                  })));
+                  setShowModalOtrasUbicaciones(true);
+                  setUbicacionSeleccionadaModal(null);
+                  setMostrandoCajasUbicacion(false);
+                  setSuccess('⚠️ No hay stock suelto en Bodega Oficina, pero hay stock en otras ubicaciones');
+                  setTimeout(() => setSuccess(null), 4000);
+                } else {
+                  setErrorProducto('❌ No hay stock suelto disponible de este producto en ninguna ubicación');
+                }
               }
-            }
           } else {
             setErrorProducto(response?.message || 'Producto no encontrado');
           }
@@ -1115,13 +1489,144 @@ export function Movements() {
             setUbicacionInput(response.data.ubicacion_recomendada.id_ubicacion.toString());
           }
           
-          // Mensaje con información del stock
-          const stockMsg = response.data.stock_total > 0 
-            ? `✅ Producto encontrado - Stock total: ${response.data.stock_total} unidades`
-            : '✅ Producto encontrado - Sin stock disponible';
-          setSuccess(stockMsg);
-          setTimeout(() => setSuccess(null), 4000);
+          // DEBUG: Log para verificar datos recibidos
+          console.log('🔍 [DEBUG] Respuesta de búsqueda:', {
+            stock_total: response.data.stock_total,
+            tiene_stock_damaged: response.data.tiene_stock_damaged,
+            stock_damaged: response.data.stock_damaged,
+            stock_damaged_length: response.data.stock_damaged?.length
+          });
+          
+          // Si no hay stock general pero hay stock damaged, preguntar al usuario
+          if (response.data.stock_total === 0 && response.data.tiene_stock_damaged && response.data.stock_damaged && response.data.stock_damaged.length > 0) {
+            console.log('✅ [DEBUG] Detectado stock damaged, mostrando confirmación...');
+            // Calcular total de stock damaged
+            const totalDamaged = response.data.stock_damaged.reduce((sum, ub) => {
+              const sueltosTotal = ub.cantidad_suelto;
+              const cajasTotal = ub.cajas.reduce((s, c) => s + c.cantidad, 0);
+              return sum + sueltosTotal + cajasTotal;
+            }, 0);
+            
+            // Preguntar al usuario si desea sacar por merma/validación
+            const confirmarDamaged = window.confirm(
+              `⚠️ No hay stock general disponible.\n\n` +
+              `Sin embargo, hay ${totalDamaged} unidad(es) en merma (damaged).\n\n` +
+              `¿Deseas sacar este producto por merma/validación?`
+            );
+            
+            if (confirmarDamaged) {
+              // Usar la primera ubicación con stock damaged disponible
+              const ubicacionDamaged = response.data.stock_damaged[0];
+              
+              // Si hay sueltos, usar sueltos; si no, usar la primera caja
+              if (ubicacionDamaged.cantidad_suelto > 0) {
+                // Agregar como suelto
+                const newItem: MovementItem = {
+                  id: Date.now(),
+                  sku: response.data.producto.sku,
+                  ean: response.data.producto.ean,
+                  descripcion: response.data.producto.descripcion,
+                  cantidad: 1,
+                  ubicacion_id: ubicacionDamaged.id_ubicacion,
+                  ubicacion_nombre: ubicacionDamaged.ubicacion_nombre,
+                  caja_codigo: null,
+                  caja_id: null,
+                  tipo_stock: 'damaged', // IMPORTANTE: tipo_stock = 'damaged'
+                  stock_actual: ubicacionDamaged.cantidad_suelto,
+                  disponibilidad_futura: ubicacionDamaged.cantidad_suelto - 1,
+                  id_producto: response.data.producto.id_producto
+                };
+                
+                setTempItems([...tempItems, newItem]);
+                setSuccess(`✅ Producto agregado por merma (damaged) - ${response.data.producto.descripcion}`);
+                setTimeout(() => setSuccess(null), 3000);
+                
+                // Limpiar búsqueda
+                setSkuInput('');
+                setProductoEncontrado(null);
+                setErrorProducto(null);
+                setUbicacionRecomendada(null);
+              } else if (ubicacionDamaged.cajas.length > 0) {
+                // Si hay cajas, usar la primera caja
+                const primeraCaja = ubicacionDamaged.cajas[0];
+                
+                // Buscar información completa de la caja
+                const cajaResponse = await apiClient.get(`/inventory/search-box/${primeraCaja.codigo_caja}`) as ApiResponse<any>;
+                
+                if (cajaResponse && cajaResponse.success && cajaResponse.data) {
+                  const productoEnCaja = cajaResponse.data.productos.find((p: ProductoEnCaja) => p.sku === response.data.producto.sku);
+                  
+                  if (productoEnCaja) {
+                    const newItem: MovementItem = {
+                      id: Date.now(),
+                      sku: response.data.producto.sku,
+                      ean: response.data.producto.ean,
+                      descripcion: response.data.producto.descripcion,
+                      cantidad: 1,
+                      ubicacion_id: ubicacionDamaged.id_ubicacion,
+                      ubicacion_nombre: ubicacionDamaged.ubicacion_nombre,
+                      caja_codigo: primeraCaja.codigo_caja,
+                      caja_id: primeraCaja.id_caja,
+                      tipo_stock: 'damaged', // IMPORTANTE: tipo_stock = 'damaged'
+                      stock_actual: productoEnCaja.cantidad,
+                      disponibilidad_futura: productoEnCaja.cantidad - 1,
+                      id_producto: response.data.producto.id_producto
+                    };
+                    
+                    setTempItems([...tempItems, newItem]);
+                    setSuccess(`✅ Producto agregado por merma (damaged) desde caja ${primeraCaja.codigo_caja} - ${response.data.producto.descripcion}`);
+                    setTimeout(() => setSuccess(null), 3000);
+                    
+                    // Limpiar búsqueda
+                    setSkuInput('');
+                    setProductoEncontrado(null);
+                    setErrorProducto(null);
+                    setUbicacionRecomendada(null);
+                  }
+                }
+              }
+              
+              setBuscandoProducto(false);
+              return;
+            } else {
+              // Usuario canceló, mostrar mensaje
+              console.log('❌ [DEBUG] Usuario canceló la confirmación de stock damaged');
+              setErrorProducto('No hay stock general disponible para este producto');
+              setBuscandoProducto(false);
+              return;
+            }
+          } else {
+            // No hay stock damaged o no se cumplió la condición
+            console.log('⚠️ [DEBUG] No se detectó stock damaged o condición no cumplida:', {
+              stock_total: response.data.stock_total,
+              tiene_stock_damaged: response.data.tiene_stock_damaged,
+              stock_damaged_exists: !!response.data.stock_damaged,
+              stock_damaged_length: response.data.stock_damaged?.length
+            });
+            
+            // Mensaje con información del stock
+            let stockMsg = '';
+            if (response.data.stock_total > 0) {
+              stockMsg = `✅ Producto encontrado - Stock total: ${response.data.stock_total} unidades`;
+            } else if (response.data.tiene_stock_damaged && response.data.stock_damaged && response.data.stock_damaged.length > 0) {
+              // Si hay stock damaged pero no se mostró el modal (por alguna razón), mostrar mensaje informativo
+              const totalDamaged = response.data.stock_damaged.reduce((sum, ub) => {
+                const sueltosTotal = ub.cantidad_suelto;
+                const cajasTotal = ub.cajas.reduce((s, c) => s + c.cantidad, 0);
+                return sum + sueltosTotal + cajasTotal;
+              }, 0);
+              stockMsg = `⚠️ No hay stock general, pero hay ${totalDamaged} unidad(es) en merma (damaged). Presiona Enter nuevamente para agregar.`;
+            } else {
+              stockMsg = '✅ Producto encontrado - Sin stock disponible';
+            }
+            setSuccess(stockMsg);
+            setTimeout(() => setSuccess(null), 4000);
+          }
+          
+          setBuscandoProducto(false);
         } else {
+          // Si la respuesta no es exitosa, verificar si es porque no hay stock pero hay damaged
+          console.log('⚠️ [DEBUG] Respuesta no exitosa o sin datos:', response);
           const errorMsg = response?.message || 'Producto no encontrado o sin stock disponible';
           setErrorProducto(errorMsg);
         }
@@ -1135,6 +1640,107 @@ export function Movements() {
             setProductoEncontrado(stockResponse.data.producto);
             const stockTotal = stockResponse.data.stock_total || 0;
             setStockGeneral(stockTotal);
+            
+            // Si no hay stock general pero hay stock damaged, preguntar al usuario (para movimientos de salida)
+            if (stockTotal === 0 && stockResponse.data.tiene_stock_damaged && stockResponse.data.stock_damaged && stockResponse.data.stock_damaged.length > 0 && (MOVIMIENTOS_SALIDA.includes(tipoMovimiento) || tipoMovimiento === 'traslado_bodegas')) {
+              // Calcular total de stock damaged
+              const totalDamaged = stockResponse.data.stock_damaged.reduce((sum, ub) => {
+                const sueltosTotal = ub.cantidad_suelto;
+                const cajasTotal = ub.cajas.reduce((s, c) => s + c.cantidad, 0);
+                return sum + sueltosTotal + cajasTotal;
+              }, 0);
+              
+              // Preguntar al usuario si desea sacar por merma/validación
+              const confirmarDamaged = window.confirm(
+                `⚠️ No hay stock general disponible.\n\n` +
+                `Sin embargo, hay ${totalDamaged} unidad(es) en merma (damaged).\n\n` +
+                `¿Deseas sacar este producto por merma/validación?`
+              );
+              
+              if (confirmarDamaged) {
+                // Usar la primera ubicación con stock damaged disponible
+                const ubicacionDamaged = stockResponse.data.stock_damaged[0];
+                
+                // Si hay sueltos, usar sueltos; si no, usar la primera caja
+                if (ubicacionDamaged.cantidad_suelto > 0) {
+                  // Agregar como suelto
+                  const newItem: MovementItem = {
+                    id: Date.now(),
+                    sku: stockResponse.data.producto.sku,
+                    ean: stockResponse.data.producto.ean,
+                    descripcion: stockResponse.data.producto.descripcion,
+                    cantidad: 1,
+                    ubicacion_id: ubicacionDamaged.id_ubicacion,
+                    ubicacion_nombre: ubicacionDamaged.ubicacion_nombre,
+                    caja_codigo: null,
+                    caja_id: null,
+                    tipo_stock: 'damaged', // IMPORTANTE: tipo_stock = 'damaged'
+                    stock_actual: ubicacionDamaged.cantidad_suelto,
+                    disponibilidad_futura: ubicacionDamaged.cantidad_suelto - 1,
+                    id_producto: stockResponse.data.producto.id_producto
+                  };
+                  
+                  setTempItems([...tempItems, newItem]);
+                  setSuccess(`✅ Producto agregado por merma (damaged) - ${stockResponse.data.producto.descripcion}`);
+                  setTimeout(() => setSuccess(null), 3000);
+                  
+                  // Limpiar búsqueda
+                  setSkuInput('');
+                  setProductoEncontrado(null);
+                  setErrorProducto(null);
+                  setUbicacionRecomendada(null);
+                  
+                  setBuscandoProducto(false);
+                  return;
+                } else if (ubicacionDamaged.cajas.length > 0) {
+                  // Si hay cajas, usar la primera caja
+                  const primeraCaja = ubicacionDamaged.cajas[0];
+                  
+                  // Buscar información completa de la caja
+                  const cajaResponse = await apiClient.get(`/inventory/search-box/${primeraCaja.codigo_caja}`) as ApiResponse<any>;
+                  
+                  if (cajaResponse && cajaResponse.success && cajaResponse.data) {
+                    const productoEnCaja = cajaResponse.data.productos.find((p: ProductoEnCaja) => p.sku === stockResponse.data.producto.sku);
+                    
+                    if (productoEnCaja) {
+                      const newItem: MovementItem = {
+                        id: Date.now(),
+                        sku: stockResponse.data.producto.sku,
+                        ean: stockResponse.data.producto.ean,
+                        descripcion: stockResponse.data.producto.descripcion,
+                        cantidad: 1,
+                        ubicacion_id: ubicacionDamaged.id_ubicacion,
+                        ubicacion_nombre: ubicacionDamaged.ubicacion_nombre,
+                        caja_codigo: primeraCaja.codigo_caja,
+                        caja_id: primeraCaja.id_caja,
+                        tipo_stock: 'damaged', // IMPORTANTE: tipo_stock = 'damaged'
+                        stock_actual: productoEnCaja.cantidad,
+                        disponibilidad_futura: productoEnCaja.cantidad - 1,
+                        id_producto: stockResponse.data.producto.id_producto
+                      };
+                      
+                      setTempItems([...tempItems, newItem]);
+                      setSuccess(`✅ Producto agregado por merma (damaged) desde caja ${primeraCaja.codigo_caja} - ${stockResponse.data.producto.descripcion}`);
+                      setTimeout(() => setSuccess(null), 3000);
+                      
+                      // Limpiar búsqueda
+                      setSkuInput('');
+                      setProductoEncontrado(null);
+                      setErrorProducto(null);
+                      setUbicacionRecomendada(null);
+                      
+                      setBuscandoProducto(false);
+                      return;
+                    }
+                  }
+                }
+              } else {
+                // Usuario canceló, mostrar mensaje
+                setErrorProducto('No hay stock general disponible para este producto');
+                setBuscandoProducto(false);
+                return;
+              }
+            }
             
             // Auto-seleccionar ubicación si no está seleccionada (para ingresos)
             if (MOVIMIENTOS_INGRESO_MERCANCIA.includes(tipoMovimiento) && !ubicacionInput) {
@@ -6028,20 +6634,99 @@ export function Movements() {
                       <div 
                         key={caja.id_caja}
                         onClick={async () => {
-                          // Guardar caja seleccionada para escaneo
-                          setCajaSeleccionadaParaEscaneo({
-                            id_caja: caja.id_caja,
-                            codigo_caja: caja.codigo_caja,
-                            cantidad: caja.cantidad,
-                            id_ubicacion: 4,
-                            ubicacion_nombre: 'Bodega Oficina'
-                          });
-                          setCantidadEscaneadaCaja(0);
-                          setSkuEscaneadoCaja(productoEncontrado.sku);
-                          setShowModalMultiplesCajas(false);
-                          setFiltroCodigoCaja('');
-                          setSuccess(`✅ Caja ${caja.codigo_caja} seleccionada. Escanea productos para contar cantidad.`);
-                          setTimeout(() => setSuccess(null), 3000);
+                          try {
+                            // Buscar información completa de la caja para obtener el producto
+                            const cajaResponse = await apiClient.get(`/inventory/search-box/${caja.codigo_caja}`) as ApiResponse<any>;
+                            
+                            if (cajaResponse && cajaResponse.success && cajaResponse.data) {
+                              const productoEnCaja = cajaResponse.data.productos.find((p: ProductoEnCaja) => p.sku === productoEncontrado.sku);
+                              
+                              if (productoEnCaja) {
+                                // Agregar el item a la lista directamente
+                                const newItem: MovementItem = {
+                                  id: Date.now(),
+                                  sku: productoEncontrado.sku,
+                                  ean: productoEncontrado.ean,
+                                  descripcion: productoEncontrado.descripcion,
+                                  cantidad: 1,
+                                  ubicacion_id: 4,
+                                  ubicacion_nombre: 'Bodega Oficina',
+                                  caja_codigo: caja.codigo_caja,
+                                  caja_id: caja.id_caja,
+                                  tipo_stock: 'general',
+                                  stock_actual: productoEnCaja.cantidad,
+                                  disponibilidad_futura: productoEnCaja.cantidad - 1,
+                                  id_producto: productoEncontrado.id_producto || productoEnCaja.id_producto
+                                };
+                                
+                                // Verificar si ya existe un item con el mismo SKU, ubicación y caja
+                                const itemExistenteIndex = tempItems.findIndex(item => 
+                                  item.sku === newItem.sku &&
+                                  item.ubicacion_id === newItem.ubicacion_id &&
+                                  item.caja_codigo === newItem.caja_codigo &&
+                                  item.tipo_stock === newItem.tipo_stock
+                                );
+                                
+                                if (itemExistenteIndex !== -1) {
+                                  // Si existe, sumar las cantidades
+                                  const itemExistente = tempItems[itemExistenteIndex];
+                                  const nuevaCantidad = itemExistente.cantidad + 1;
+                                  
+                                  if (nuevaCantidad > productoEnCaja.cantidad) {
+                                    setError(`⚠️ Cantidad excede el stock disponible. Disponible: ${productoEnCaja.cantidad} piezas`);
+                                    return;
+                                  }
+                                  
+                                  const itemsActualizados = [...tempItems];
+                                  itemsActualizados[itemExistenteIndex] = {
+                                    ...itemExistente,
+                                    cantidad: nuevaCantidad,
+                                    disponibilidad_futura: productoEnCaja.cantidad - nuevaCantidad,
+                                    showPlusOne: true
+                                  };
+                                  
+                                  setTempItems(itemsActualizados);
+                                  
+                                  // Ocultar animación después de 1 segundo
+                                  setTimeout(() => {
+                                    setTempItems(prev => prev.map(item => 
+                                      item.id === itemsActualizados[itemExistenteIndex].id ? { ...item, showPlusOne: false } : item
+                                    ));
+                                  }, 1000);
+                                  
+                                  setSuccess(`✅ +1 unidad agregada desde caja ${caja.codigo_caja} - Total: ${nuevaCantidad}`);
+                                } else {
+                                  // Si no existe, agregar nuevo item
+                                  setTempItems([...tempItems, newItem]);
+                                  setSuccess(`✅ Producto agregado desde caja ${caja.codigo_caja} (cantidad: 1)`);
+                                }
+                                
+                                setTimeout(() => setSuccess(null), 2000);
+                                
+                                // Limpiar búsqueda
+                                setSkuInput('');
+                                setProductoEncontrado(null);
+                                setErrorProducto(null);
+                                setShowModalMultiplesCajas(false);
+                                setFiltroCodigoCaja('');
+                                
+                                // Auto-focus en SKU para siguiente escaneo
+                                setTimeout(() => {
+                                  const skuInputElement = document.querySelector('input[placeholder*="SKU"], input[placeholder*="EAN"]') as HTMLInputElement;
+                                  if (skuInputElement) {
+                                    skuInputElement.focus();
+                                  }
+                                }, 100);
+                              } else {
+                                setError('No se encontró el producto en la caja seleccionada');
+                              }
+                            } else {
+                              setError('Error al obtener información de la caja');
+                            }
+                          } catch (error) {
+                            console.error('Error al agregar producto desde caja:', error);
+                            setError('Error al agregar producto desde la caja seleccionada');
+                          }
                         }}
                         style={{
                           padding: '16px',
@@ -6243,22 +6928,101 @@ export function Movements() {
                               <div 
                                 key={caja.id_caja}
                                 onClick={async () => {
-                                  // Guardar caja seleccionada para escaneo
-                                  setCajaSeleccionadaParaEscaneo({
-                                    id_caja: caja.id_caja,
-                                    codigo_caja: caja.codigo_caja,
-                                    cantidad: caja.cantidad,
-                                    id_ubicacion: ubicacionSeleccionadaModal.id_ubicacion,
-                                    ubicacion_nombre: ubicacionSeleccionadaModal.ubicacion_nombre
-                                  });
-                                  setCantidadEscaneadaCaja(0);
-                                  setSkuEscaneadoCaja(productoEncontrado.sku);
-                                  setShowModalOtrasUbicaciones(false);
-                                  setUbicacionSeleccionadaModal(null);
-                                  setMostrandoCajasUbicacion(false);
-                                  setFiltroCodigoCaja('');
-                                  setSuccess(`✅ Caja ${caja.codigo_caja} seleccionada. Escanea productos para contar cantidad.`);
-                                  setTimeout(() => setSuccess(null), 3000);
+                                  try {
+                                    // Buscar información completa de la caja para obtener el producto
+                                    const cajaResponse = await apiClient.get(`/inventory/search-box/${caja.codigo_caja}`) as ApiResponse<any>;
+                                    
+                                    if (cajaResponse && cajaResponse.success && cajaResponse.data) {
+                                      const productoEnCaja = cajaResponse.data.productos.find((p: ProductoEnCaja) => p.sku === productoEncontrado.sku);
+                                      
+                                      if (productoEnCaja) {
+                                        // Agregar el item a la lista directamente
+                                        const newItem: MovementItem = {
+                                          id: Date.now(),
+                                          sku: productoEncontrado.sku,
+                                          ean: productoEncontrado.ean,
+                                          descripcion: productoEncontrado.descripcion,
+                                          cantidad: 1,
+                                          ubicacion_id: ubicacionSeleccionadaModal.id_ubicacion,
+                                          ubicacion_nombre: ubicacionSeleccionadaModal.ubicacion_nombre,
+                                          caja_codigo: caja.codigo_caja,
+                                          caja_id: caja.id_caja,
+                                          tipo_stock: 'general',
+                                          stock_actual: productoEnCaja.cantidad,
+                                          disponibilidad_futura: productoEnCaja.cantidad - 1,
+                                          id_producto: productoEncontrado.id_producto || productoEnCaja.id_producto
+                                        };
+                                        
+                                        // Verificar si ya existe un item con el mismo SKU, ubicación y caja
+                                        const itemExistenteIndex = tempItems.findIndex(item => 
+                                          item.sku === newItem.sku &&
+                                          item.ubicacion_id === newItem.ubicacion_id &&
+                                          item.caja_codigo === newItem.caja_codigo &&
+                                          item.tipo_stock === newItem.tipo_stock
+                                        );
+                                        
+                                        if (itemExistenteIndex !== -1) {
+                                          // Si existe, sumar las cantidades
+                                          const itemExistente = tempItems[itemExistenteIndex];
+                                          const nuevaCantidad = itemExistente.cantidad + 1;
+                                          
+                                          if (nuevaCantidad > productoEnCaja.cantidad) {
+                                            setError(`⚠️ Cantidad excede el stock disponible. Disponible: ${productoEnCaja.cantidad} piezas`);
+                                            return;
+                                          }
+                                          
+                                          const itemsActualizados = [...tempItems];
+                                          itemsActualizados[itemExistenteIndex] = {
+                                            ...itemExistente,
+                                            cantidad: nuevaCantidad,
+                                            disponibilidad_futura: productoEnCaja.cantidad - nuevaCantidad,
+                                            showPlusOne: true
+                                          };
+                                          
+                                          setTempItems(itemsActualizados);
+                                          
+                                          // Ocultar animación después de 1 segundo
+                                          setTimeout(() => {
+                                            setTempItems(prev => prev.map(item => 
+                                              item.id === itemsActualizados[itemExistenteIndex].id ? { ...item, showPlusOne: false } : item
+                                            ));
+                                          }, 1000);
+                                          
+                                          setSuccess(`✅ +1 unidad agregada desde caja ${caja.codigo_caja} - Total: ${nuevaCantidad}`);
+                                        } else {
+                                          // Si no existe, agregar nuevo item
+                                          setTempItems([...tempItems, newItem]);
+                                          setSuccess(`✅ Producto agregado desde caja ${caja.codigo_caja} (cantidad: 1)`);
+                                        }
+                                        
+                                        setTimeout(() => setSuccess(null), 2000);
+                                        
+                                        // Limpiar búsqueda
+                                        setSkuInput('');
+                                        setProductoEncontrado(null);
+                                        setErrorProducto(null);
+                                        setShowModalOtrasUbicaciones(false);
+                                        setUbicacionSeleccionadaModal(null);
+                                        setMostrandoCajasUbicacion(false);
+                                        setFiltroCodigoCaja('');
+                                        
+                                        // Auto-focus en SKU para siguiente escaneo
+                                        setTimeout(() => {
+                                          const skuInputElement = document.querySelector('input[placeholder*="SKU"], input[placeholder*="EAN"]') as HTMLInputElement;
+                                          if (skuInputElement) {
+                                            skuInputElement.focus();
+                                          }
+                                        }, 100);
+                                      } else {
+                                        setError('No se encontró el producto en la caja seleccionada');
+                                      }
+                                    } else {
+                                      setError('Error al obtener información de la caja');
+                                    }
+                                  } catch (error) {
+                                    console.error('Error al agregar producto desde caja:', error);
+                                    setError('Error al agregar producto desde la caja seleccionada');
+                                  }
                                 }}
                                 style={{
                                   padding: '16px',

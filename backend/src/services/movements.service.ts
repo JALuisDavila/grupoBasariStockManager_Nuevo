@@ -2607,7 +2607,7 @@ export interface AutoAddSaleItemResponse {
   success: boolean;
   message?: string;
   error?: string;
-  tipo_resultado: 'suelto_agregado' | 'multiple_cajas' | 'otras_ubicaciones' | 'sin_stock';
+  tipo_resultado: 'suelto_agregado' | 'multiple_cajas' | 'otras_ubicaciones' | 'sin_stock' | 'stock_damaged';
   item?: {
     id_producto: number;
     sku: string;
@@ -2620,7 +2620,7 @@ export interface AutoAddSaleItemResponse {
     ubicacion_nombre: string;
     caja_codigo: null;
     caja_id: null;
-    tipo_stock: 'general';
+    tipo_stock: 'general' | 'damaged';
     stock_actual: number;
     disponibilidad_futura: number;
   };
@@ -2630,6 +2630,8 @@ export interface AutoAddSaleItemResponse {
     cantidad: number;
   }>;
   otras_ubicaciones?: StockDisponible[];
+  stock_damaged?: StockDisponible[]; // Stock damaged disponible cuando no hay stock general
+  tiene_stock_damaged?: boolean; // Flag para indicar si hay stock damaged
 }
 
 export async function autoAddSaleItem(pais: string, request: AutoAddSaleItemRequest): Promise<AutoAddSaleItemResponse> {
@@ -2749,7 +2751,48 @@ export async function autoAddSaleItem(pais: string, request: AutoAddSaleItemRequ
       };
     }
     
-    // 7. Sin stock disponible
+    // 7. Si NO hay stock general en ninguna ubicación (ni sueltos ni cajas), verificar stock damaged
+    // IMPORTANTE: Verificar stock damaged ANTES de retornar "sin_stock"
+    console.log('🔍 [VENTAS] Verificando stock damaged. Stock total:', stockTotal);
+    console.log('🔍 [VENTAS] Stock disponible:', stockResponse.data.stock_disponible?.length || 0, 'ubicaciones');
+    console.log('🔍 [VENTAS] Tiene stock damaged?', stockResponse.data.tiene_stock_damaged);
+    console.log('🔍 [VENTAS] Stock damaged data:', stockResponse.data.stock_damaged);
+    console.log('🔍 [VENTAS] Stock damaged length:', stockResponse.data.stock_damaged?.length || 0);
+    
+    // Si no hay stock general (stockTotal === 0), SIEMPRE verificar stock damaged
+    if (stockTotal === 0) {
+      console.log('⚠️ [VENTAS] Stock total es 0, verificando stock damaged...');
+      
+      // Verificar si hay stock damaged disponible
+      if (stockResponse.data.tiene_stock_damaged && stockResponse.data.stock_damaged && stockResponse.data.stock_damaged.length > 0) {
+        console.log('✅ [VENTAS] Stock damaged encontrado:', stockResponse.data.stock_damaged.length, 'ubicaciones');
+        
+        // Calcular total de stock damaged para el log
+        const totalDamaged = stockResponse.data.stock_damaged.reduce((sum, ub) => {
+          const sueltosTotal = ub.cantidad_suelto;
+          const cajasTotal = ub.cajas.reduce((s, c) => s + c.cantidad, 0);
+          return sum + sueltosTotal + cajasTotal;
+        }, 0);
+        console.log('✅ [VENTAS] Total stock damaged:', totalDamaged, 'unidades');
+        
+        return {
+          success: true,
+          message: `No hay stock general, pero hay ${totalDamaged} unidad(es) en merma (damaged) disponible`,
+          tipo_resultado: 'stock_damaged',
+          stock_damaged: stockResponse.data.stock_damaged,
+          tiene_stock_damaged: true
+        };
+      } else {
+        console.log('⚠️ [VENTAS] No hay stock general ni stock damaged disponible');
+        console.log('⚠️ [VENTAS] tiene_stock_damaged:', stockResponse.data.tiene_stock_damaged);
+        console.log('⚠️ [VENTAS] stock_damaged existe?', !!stockResponse.data.stock_damaged);
+        console.log('⚠️ [VENTAS] stock_damaged length:', stockResponse.data.stock_damaged?.length || 0);
+      }
+    } else {
+      console.log('ℹ️ [VENTAS] Hay stock general disponible, no se verifica stock damaged');
+    }
+    
+    // 8. Sin stock disponible (ni general ni damaged)
     return {
       success: false,
       error: 'INSUFFICIENT_STOCK',
