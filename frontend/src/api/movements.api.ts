@@ -366,7 +366,7 @@ export interface AutoAddSaleItemResponse {
   success: boolean;
   message?: string;
   error?: string;
-  tipo_resultado: 'suelto_agregado' | 'multiple_cajas' | 'otras_ubicaciones' | 'sin_stock';
+  tipo_resultado: 'suelto_agregado' | 'multiple_cajas' | 'otras_ubicaciones' | 'sin_stock' | 'stock_damaged';
   item?: {
     id_producto: number;
     sku: string;
@@ -379,7 +379,7 @@ export interface AutoAddSaleItemResponse {
     ubicacion_nombre: string;
     caja_codigo: null;
     caja_id: null;
-    tipo_stock: 'general';
+    tipo_stock: 'general' | 'damaged';
     stock_actual: number;
     disponibilidad_futura: number;
   };
@@ -400,6 +400,19 @@ export interface AutoAddSaleItemResponse {
     }>;
     es_bodega_oficina: boolean;
   }>;
+  stock_damaged?: Array<{
+    id_ubicacion: number;
+    ubicacion_nombre: string;
+    cantidad_suelto: number;
+    cajas: Array<{
+      id_caja: number;
+      codigo_caja: string;
+      cantidad: number;
+      tipo: string;
+    }>;
+    es_bodega_oficina: boolean;
+  }>; // Stock damaged disponible cuando no hay stock general
+  tiene_stock_damaged?: boolean; // Flag para indicar si hay stock damaged
 }
 
 /**

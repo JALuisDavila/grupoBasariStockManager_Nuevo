@@ -46,6 +46,8 @@ export interface BusquedaStockResponse {
   stock_total: number;
   stock_disponible: StockDisponible[];
   ubicacion_recomendada?: StockDisponible;
+  stock_damaged?: StockDisponible[]; // Stock damaged disponible cuando no hay stock general
+  tiene_stock_damaged?: boolean; // Flag para indicar si hay stock damaged
 }
 
 export interface ProductoEnCaja {
@@ -983,6 +985,107 @@ export async function buscarStockProducto(pais: string, sku: string): Promise<Ap
       console.log('   - Cajas:', ubicacionRecomendada.cajas.length);
     }
 
+    // Si no hay stock general, buscar stock damaged
+    let stockDamaged: StockDisponible[] = [];
+    let tieneStockDamaged = false;
+    
+    if (stockTotal === 0) {
+      console.log('⚠️ No hay stock general, buscando stock damaged...');
+      
+      // Buscar stock damaged
+      const { data: stockDamagedData, error: errorDamaged } = await db
+        .from('stock')
+        .select(`
+          id_stock,
+          cantidad,
+          id_ubicacion,
+          id_caja,
+          tipo,
+          ubicaciones:id_ubicacion (
+            id_ubicacion,
+            nombre
+          ),
+          cajas:id_caja (
+            id_caja,
+            codigo_caja,
+            estatus
+          )
+        `)
+        .eq('id_producto', producto.id_producto)
+        .eq('tipo', 'damaged')
+        .gt('cantidad', 0);
+
+      if (errorDamaged) {
+        console.error('❌ Error al buscar stock damaged:', errorDamaged);
+      } else if (stockDamagedData && stockDamagedData.length > 0) {
+        console.log('✅ Stock damaged encontrado:', stockDamagedData.length, 'registros');
+        console.log('📊 Datos de stock damaged:', JSON.stringify(stockDamagedData, null, 2));
+        
+        // Agrupar stock damaged por ubicación (similar a stock general)
+        const ubicacionesDamagedMap = new Map<number, StockDisponible>();
+        
+        stockDamagedData.forEach((item: any) => {
+          const ubicacionId = item.id_ubicacion;
+          const ubicacionNombre = item.ubicaciones?.nombre || 'Sin ubicación';
+          
+          if (!ubicacionesDamagedMap.has(ubicacionId)) {
+            ubicacionesDamagedMap.set(ubicacionId, {
+              id_ubicacion: ubicacionId,
+              ubicacion_nombre: ubicacionNombre,
+              cantidad_suelto: 0,
+              cajas: [],
+              es_bodega_oficina: ubicacionId === BODEGA_OFICINA_ID
+            });
+          }
+          
+          const ubicacion = ubicacionesDamagedMap.get(ubicacionId)!;
+          
+          // Si es suelto (id_caja es null)
+          if (!item.id_caja) {
+            ubicacion.cantidad_suelto += item.cantidad;
+            console.log(`  📦 Suelto damaged: ${item.cantidad} unidades en ${ubicacionNombre}`);
+          } else {
+            // Para stock damaged, incluir todas las cajas independientemente del estatus
+            // (las cajas con stock damaged pueden estar inactivas)
+            if (item.cajas) {
+              ubicacion.cajas.push({
+                id_caja: item.cajas.id_caja,
+                codigo_caja: item.cajas.codigo_caja,
+                cantidad: item.cantidad,
+                tipo: item.tipo
+              });
+              console.log(`  📦 Caja damaged: ${item.cantidad} unidades en caja ${item.cajas.codigo_caja} (estatus: ${item.cajas.estatus}) en ${ubicacionNombre}`);
+            } else {
+              // Si no hay información de caja, crear una entrada básica
+              ubicacion.cajas.push({
+                id_caja: item.id_caja,
+                codigo_caja: `Caja-${item.id_caja}`,
+                cantidad: item.cantidad,
+                tipo: item.tipo
+              });
+              console.log(`  📦 Caja damaged (sin info): ${item.cantidad} unidades en caja ID ${item.id_caja} en ${ubicacionNombre}`);
+            }
+          }
+        });
+        
+        stockDamaged = Array.from(ubicacionesDamagedMap.values())
+          .filter(u => u.cantidad_suelto > 0 || u.cajas.length > 0);
+        
+        tieneStockDamaged = stockDamaged.length > 0;
+        
+        if (tieneStockDamaged) {
+          console.log('✅ Stock damaged disponible en', stockDamaged.length, 'ubicaciones');
+          stockDamaged.forEach(ub => {
+            console.log(`  📍 ${ub.ubicacion_nombre}: ${ub.cantidad_suelto} sueltos, ${ub.cajas.length} cajas`);
+          });
+        } else {
+          console.log('⚠️ Stock damaged encontrado pero no hay ubicaciones válidas después del filtrado');
+        }
+      } else {
+        console.log('⚠️ No se encontró stock damaged para este producto');
+      }
+    }
+
     return {
       success: true,
       message: 'Stock encontrado',
@@ -995,7 +1098,9 @@ export async function buscarStockProducto(pais: string, sku: string): Promise<Ap
         },
         stock_total: stockTotal,
         stock_disponible: stockDisponible,
-        ubicacion_recomendada: ubicacionRecomendada
+        ubicacion_recomendada: ubicacionRecomendada,
+        stock_damaged: tieneStockDamaged ? stockDamaged : undefined,
+        tiene_stock_damaged: tieneStockDamaged
       }
     };
 
